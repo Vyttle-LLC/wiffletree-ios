@@ -1,0 +1,132 @@
+import Foundation
+import Observation
+import WebKit
+import WiffletreeKit
+
+/// What becomes of a page's navigation.
+enum PageNavigation: Equatable {
+    case allow
+    /// A host page meant for a new window, which the sheet does not have.
+    case openInPlace(URL)
+    /// A web link, opened only once the person agrees: a script can activate a link too.
+    case ask(URL)
+    case cancel
+
+    init(to url: URL?, isLink: Bool, opensNewWindow: Bool) {
+        switch (url, url?.scheme?.lowercased()) {
+        case (let url?, HostPage.scheme):
+            self = opensNewWindow ? .openInPlace(url) : .allow
+        case (let url?, "http"), (let url?, "https"):
+            self = isLink ? .ask(url) : .cancel
+        default:
+            self = .cancel
+        }
+    }
+}
+
+/// One viewer's web page, its files read from the host by `reader`. It loads nothing from the
+/// web and keeps no website data.
+@MainActor
+@Observable
+final class PageBrowser {
+    let reader: HostPageReader
+    private(set) var page: WebPage?
+    /// The web link waiting for the person to agree to leave the app. While one waits, the page's
+    /// further links are dropped, so a page can neither replace what is shown nor queue more.
+    var webLink: URL?
+    /// Why the page last asked for did not open.
+    var problem: (any Error)?
+
+    init(reader: HostPageReader) {
+        self.reader = reader
+    }
+
+    func open(_ path: String) async throws {
+        var configuration = WebPage.Configuration()
+        configuration.websiteDataStore = .nonPersistent()
+        let files = HostFiles(reader: reader) { [weak self] in self?.problem = $0 }
+        configuration.urlSchemeHandlers = [URLScheme(HostPage.scheme)!: files]
+        // Without the blocker the page could reach the web, so it does not open.
+        guard let blocker = try await WKContentRuleListStore.default()?.compileContentRuleList(
+            forIdentifier: "block-the-web", encodedContentRuleList: Self.blockTheWeb
+        ) else { throw WKError(.contentRuleListStoreCompileFailed) }
+        configuration.userContentController.add(blocker)
+        try Task.checkCancellation()
+        let page = WebPage(configuration: configuration, navigationDecider: Navigations { [weak self] in
+            self?.follow($0) ?? .cancel
+        })
+        self.page = page
+        _ = page.load(HostPage.url(for: path))
+    }
+
+    func close() {
+        page?.stopLoading()
+        Task { [reader] in await reader.close() }
+    }
+
+    private func follow(_ navigation: PageNavigation) -> WKNavigationActionPolicy {
+        switch navigation {
+        case .allow:
+            problem = nil
+            return .allow
+        case .openInPlace(let url):
+            _ = page?.load(url)
+        case .ask(let url):
+            if webLink == nil { webLink = url }
+        case .cancel:
+            break
+        }
+        return .cancel
+    }
+
+    /// Blocks every load from the web, such as a page's http(s) styles, scripts and sockets. Rule
+    /// filters have no `|`, so each scheme pair has its own rule.
+    private static let blockTheWeb = #"""
+        [{"trigger": {"url-filter": "^https?://"}, "action": {"type": "block"}},
+         {"trigger": {"url-filter": "^wss?://"}, "action": {"type": "block"}}]
+        """#
+}
+
+/// Answers each of the page's requests with the host's file at its path, and says when a whole
+/// page could not be read.
+private struct HostFiles: URLSchemeHandler {
+    let reader: HostPageReader
+    let onPageFailure: @MainActor @Sendable (any Error) -> Void
+
+    func reply(for request: URLRequest) -> AsyncThrowingStream<URLSchemeTaskResult, any Error> {
+        AsyncThrowingStream { continuation in
+            let read = Task {
+                do {
+                    guard let url = request.url, let path = HostPage.path(of: url) else { throw HostPageError.notOnHost }
+                    let data = try await reader.contents(of: path)
+                    try Task.checkCancellation()
+                    let mimeType = HostPage.mimeType(of: path)
+                    continuation.yield(.response(URLResponse(
+                        url: url, mimeType: mimeType, expectedContentLength: data.count,
+                        textEncodingName: mimeType.hasPrefix("text/") ? "utf-8" : nil
+                    )))
+                    continuation.yield(.data(data))
+                    continuation.finish()
+                } catch {
+                    if request.url == request.mainDocumentURL, !(error is CancellationError), !Task.isCancelled {
+                        await onPageFailure(error)
+                    }
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in read.cancel() }
+        }
+    }
+}
+
+private struct Navigations: WebPage.NavigationDeciding {
+    let follow: (PageNavigation) -> WKNavigationActionPolicy
+
+    func decidePolicy(
+        for action: WebPage.NavigationAction, preferences: inout WebPage.NavigationPreferences
+    ) async -> WKNavigationActionPolicy {
+        follow(PageNavigation(
+            to: action.request.url, isLink: action.navigationType == .linkActivated, opensNewWindow: action.target == nil
+        ))
+    }
+}

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import WiffletreeKit
 
@@ -36,8 +37,32 @@ struct HostPageTests {
         #expect(HostPage.path(of: URL(string: "wiffletree-host:///a/%00.css")!) == nil)
     }
 
-    @Test func theScopeIsTheFolderAboveTheOpenedFiles() {
-        let scope = HostPage.Scope(opening: "/Users/me/project/mockups/index.html")
+    @Test(arguments: [
+        // A file directly in a base stays within it, even with a base above that one.
+        ("/w/projects/X/mockup.html", ["/w/projects/X"], "/w/projects/X"),
+        ("/w/projects/X/mockup.html", ["/w", "/w/projects/X", "/w/projects"], "/w/projects/X"),
+        // A folder below its base reaches one up: the terminal project and this repository.
+        ("/w/projects/terminal/mockups/index.html", ["/w/projects/terminal"], "/w/projects/terminal"),
+        ("/repo/design/mockups/ticket.html", ["/repo"], "/repo/design"),
+        ("/repo/../repo/design/mockups/ticket.html", ["/repo/"], "/repo/design"),
+        // No base holds it, not even one whose name it starts with.
+        ("/other/mockups/index.html", ["/repo"], "/other/mockups"),
+        ("/repo-two/mockups/index.html", ["/repo"], "/repo-two/mockups"),
+        ("/Users/x.html", [], "/Users"),
+    ])
+    func theScopeNeverClimbsAboveTheInnermostBase(path: String, bases: [String], root: String) {
+        #expect(HostPage.Scope(opening: path, bases: bases).root == root)
+    }
+
+    @Test(arguments: [("mockups/index.html", []), ("/../x.html", []), ("/x.html", []), ("/x.html", ["/"]), ("/a/x.html", ["/"])])
+    func theScopeIsNeverTheWholeDisk(path: String, bases: [String]) {
+        let scope = HostPage.Scope(opening: path, bases: bases)
+        #expect(scope.root != "/")
+        for outside in ["/x.html", "/etc/hosts", "/mockups/index.html"] { #expect(!scope.contains(outside)) }
+    }
+
+    @Test func theScopeHoldsWhatIsUnderItsFolder() {
+        let scope = HostPage.Scope(opening: "/Users/me/project/mockups/index.html", bases: ["/Users/me/project"])
         #expect(scope.root == "/Users/me/project")
         #expect(scope.contains("/Users/me/project/mockups/phone.html"))
         #expect(scope.contains("/Users/me/project/mockups/assets/terminal.js"))
@@ -48,7 +73,7 @@ struct HostPageTests {
     }
 
     @Test func escapesLeaveTheScope() throws {
-        let scope = HostPage.Scope(opening: "/repo/design/mockups/index.html")
+        let scope = HostPage.Scope(opening: "/repo/design/mockups/index.html", bases: ["/repo"])
         let page = HostPage.url(for: "/repo/design/mockups/index.html")
         for escape in ["../../secret.txt", "%2e%2e/%2e%2e/secret.txt", "../../../../../etc/passwd"] {
             let url = try #require(URL(string: escape, relativeTo: page)).absoluteURL
@@ -78,8 +103,46 @@ struct HostPageReaderTests {
         return DemoHostConnection(options: options)
     }()
 
+    private func reader(
+        of path: String = "/p/mockups/index.html", base: String = "/p",
+        connection: @escaping @Sendable () async throws -> any HostConnection
+    ) -> HostPageReader {
+        HostPageReader(scope: HostPage.Scope(opening: path, bases: [base]), maxBytes: Upload.sizeLimit, connection: connection)
+    }
+
+    @Test func aSymlinkOutOfTheScopeIsRefusedAndOneWithinItIsServed() async throws {
+        let host = PageHost(
+            files: ["/p/mockups/secret.css": Data("no".utf8), "/p/mockups/styles.css": Data("yes".utf8)],
+            links: ["/p/mockups/secret.css": "/other/secret.css", "/p/mockups/styles.css": "/p/shared/styles.css"]
+        )
+        let reader = reader { host }
+        await #expect(throws: HostPageError.outOfScope("/p/mockups/secret.css")) {
+            try await reader.contents(of: "/p/mockups/secret.css")
+        }
+        #expect(try await reader.contents(of: "/p/mockups/styles.css") == Data("yes".utf8))
+    }
+
+    @Test func aProjectReachedThroughASymlinkStillOpens() async throws {
+        let host = PageHost(
+            files: ["/p/mockups/index.html": Data("<p>".utf8)],
+            links: ["/p": "/private/p", "/p/mockups/index.html": "/private/p/mockups/index.html"]
+        )
+        #expect(try await reader { host }.contents(of: "/p/mockups/index.html") == Data("<p>".utf8))
+    }
+
+    @Test func eachReadUsesTheCurrentConnection() async throws {
+        let old = PageHost(files: ["/p/mockups/index.html": Data("<p>".utf8)])
+        let new = PageHost(files: ["/p/styles.css": Data("p {}".utf8)])
+        let current = Mutex<PageHost>(old)
+        let reader = reader { current.withLock { $0 } }
+        _ = try await reader.contents(of: "/p/mockups/index.html")
+        current.withLock { $0 = new }
+        #expect(try await reader.contents(of: "/p/styles.css") == Data("p {}".utf8))
+        #expect(old.reads == ["/p/mockups/index.html"])
+    }
+
     @Test func theDemoServesTheMockupItsStylesAndItsLinkedPage() async throws {
-        let reader = HostPageReader(connection: demo, opening: DemoFiles.mockup, maxBytes: Upload.sizeLimit)
+        let reader = reader(of: DemoFiles.mockup, base: DemoFiles.tidepool) { [demo] in demo }
         let html = String(decoding: try await reader.contents(of: DemoFiles.mockup), as: UTF8.self)
         #expect(html.contains("<link rel=\"stylesheet\" href=\"station.css\">"))
 
@@ -94,7 +157,7 @@ struct HostPageReaderTests {
     }
 
     @Test func itRefusesMissingAndOutOfScopeFiles() async throws {
-        let reader = HostPageReader(connection: demo, opening: DemoFiles.mockup, maxBytes: Upload.sizeLimit)
+        let reader = reader(of: DemoFiles.mockup, base: DemoFiles.tidepool) { [demo] in demo }
         await #expect(throws: HostPageError.notFound("\(DemoFiles.tidepool)/design/missing.css")) {
             try await reader.contents(of: "\(DemoFiles.tidepool)/design/missing.css")
         }
@@ -105,7 +168,7 @@ struct HostPageReaderTests {
 
     @Test func itNeverServesAFileThatRunsWhenOpened() async throws {
         let host = PageHost(files: ["/p/mockups/index.html": Data("<p>".utf8), "/p/mockups/build.command": Data("rm".utf8)])
-        let reader = HostPageReader(connection: host, opening: "/p/mockups/index.html", maxBytes: 1024)
+        let reader = reader { host }
         await #expect(throws: HostPageError.runsWhenOpened("/p/mockups/build.command")) {
             try await reader.contents(of: "/p/mockups/build.command")
         }
@@ -114,7 +177,7 @@ struct HostPageReaderTests {
 
     @Test func itReadsEachFileOnceAndNothingOnceClosed() async throws {
         let host = PageHost(files: ["/p/mockups/index.html": Data("<p>".utf8), "/p/styles.css": Data("p {}".utf8)])
-        let reader = HostPageReader(connection: host, opening: "/p/mockups/index.html", maxBytes: 1024)
+        let reader = reader { host }
         _ = try await reader.contents(of: "/p/styles.css")
         #expect(try await reader.contents(of: "/p/styles.css") == Data("p {}".utf8))
         #expect(host.reads == ["/p/styles.css"])
@@ -131,7 +194,7 @@ struct HostPageReaderTests {
             // Answers regardless of the caller's cancellation, as a host session does.
             await Task.detached { for await _ in closing {} }.value
         }
-        let reader = HostPageReader(connection: host, opening: "/p/mockups/index.html", maxBytes: 1024)
+        let reader = reader { host }
         let load = Task { try await reader.contents(of: "/p/mockups/index.html") }
         for await _ in resolving {}
         await reader.close()
@@ -149,8 +212,12 @@ private final class PageHost: HostConnection, @unchecked Sendable {
 
     private let whileResolving: @Sendable () async -> Void
 
-    init(files: [String: Data], whileResolving: @escaping @Sendable () async -> Void = {}) {
+    private let links: [String: String]
+
+    /// - Parameter links: Where paths lead once symlinks are resolved; others lead to themselves.
+    init(files: [String: Data], links: [String: String] = [:], whileResolving: @escaping @Sendable () async -> Void = {}) {
         self.files = files
+        self.links = links
         self.whileResolving = whileResolving
     }
 
@@ -169,7 +236,9 @@ private final class PageHost: HostConnection, @unchecked Sendable {
         case let command as ReadFileCommand:
             lock.withLock { readPaths.append(command.path) }
             guard let data = files[command.path] else { throw ConnectionError.commandFailed("No such file") }
-            return FileContents(path: command.path, data: data.base64EncodedString()) as! Command.Reply
+            return FileContents(path: links[command.path] ?? command.path, data: data.base64EncodedString()) as! Command.Reply
+        case let command as ListFolderCommand:
+            return FolderListing(path: links[command.path] ?? command.path) as! Command.Reply
         default:
             throw ConnectionError.commandFailed("Not served")
         }

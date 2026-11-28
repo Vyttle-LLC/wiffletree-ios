@@ -92,6 +92,17 @@ public struct ReadFileCommand: HostCommand {
     }
 }
 
+/// Where a folder under the host's roots is once its symlinks are resolved. Needs `folders`.
+public struct ListFolderCommand: HostCommand {
+    public typealias Reply = FolderListing
+    public static let type = "list_folder"
+    public let path: String
+
+    public init(path: String) {
+        self.path = path
+    }
+}
+
 /// Which `references` name a file on the host: each as written when absolute or under `~/`, or
 /// else under the first of `bases` that holds it. Answered with one `ResolvedPath` or nil per
 /// reference, in order. Reads no file's contents. Needs `files`.

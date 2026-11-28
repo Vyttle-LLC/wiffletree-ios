@@ -746,6 +746,16 @@ public struct ResolvedPath: Decodable, Equatable, Sendable {
     }
 }
 
+/// `list_folder`'s reply.
+public struct FolderListing: Decodable, Sendable {
+    /// The path once the host resolved it.
+    public let path: String
+
+    public init(path: String) {
+        self.path = path
+    }
+}
+
 /// `read_file`'s reply.
 public struct FileContents: Decodable, Sendable {
     /// The path once the host resolved it.

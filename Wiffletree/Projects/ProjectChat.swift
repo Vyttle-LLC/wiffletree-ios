@@ -335,9 +335,15 @@ final class ProjectChat {
         return copy
     }
 
-    /// A reader of the web page at `path` and the files it links to, for one viewer.
+    /// A reader of the web page at `path` and the files it links to, for one viewer. Every project
+    /// home and agent's folder on the host bounds it, so a page stays within whichever holds it.
     func pageReader(opening path: String) -> HostPageReader {
-        HostPageReader(connection: host.connection, opening: path, maxBytes: Upload.sizeLimit)
+        let homes = host.snapshot?.projects.map(\.home) ?? []
+        let folders = host.snapshot?.runtimes.flatMap { [$0.workdir, $0.directory] } ?? []
+        let scope = HostPage.Scope(opening: path, bases: (homes + folders).compactMap(\.self))
+        return HostPageReader(scope: scope, maxBytes: Upload.sizeLimit) { [host] in
+            try await host.connectionForPages
+        }
     }
 
     func removeCopy(_ copy: URL) {

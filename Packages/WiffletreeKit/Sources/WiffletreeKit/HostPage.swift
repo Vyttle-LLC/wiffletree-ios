@@ -63,21 +63,35 @@ public enum HostPage {
     ]
 
     /// What a page may load from the host: anything under the folder above the folder of the file
-    /// opened from the chat. That covers the pages beside it and in folders below it, and files
-    /// shared one level up, such as `mockups/index.html` with `mockups/styles.css`,
-    /// `mockups/phone.html` and `../styles.css`. The host still refuses paths outside its roots.
+    /// opened from the chat, but never above the innermost link base (a project home, a ticket
+    /// worktree, an agent's directory) that holds the file. With no such base, only the file's own
+    /// folder. That covers `design/mockups/*.html` with `../styles.css` and a project's
+    /// `mockups/`, while a page directly in a project's home stays within that project. The scope
+    /// is never `/`: a path that gives no folder, or `/`, gives a scope that holds nothing.
     public struct Scope: Equatable, Sendable {
-        public let root: String
+        public let root: String?
 
-        public init(opening path: String) {
-            let folder = (HostPage.normalized(path) ?? "/") as NSString
-            root = (folder.deletingLastPathComponent as NSString).deletingLastPathComponent
+        public init(opening path: String, bases: [String]) {
+            guard let path = HostPage.normalized(path) else {
+                self.init(root: nil)
+                return
+            }
+            let folder = (path as NSString).deletingLastPathComponent
+            let base = bases.compactMap(HostPage.normalized)
+                .filter { Scope(root: $0).contains(path) }
+                .max { $0.utf8.count < $1.utf8.count }
+            let widens = base != nil && base != folder
+            self.init(root: widens ? (folder as NSString).deletingLastPathComponent : folder)
+        }
+
+        init(root: String?) {
+            self.root = root == "/" ? nil : root
         }
 
         /// Whether the scope holds `path`, which must already be normalized, as
         /// `HostPage.path(of:)` gives it.
         public func contains(_ path: String) -> Bool {
-            root == "/" || path.hasPrefix(root + "/")
+            root.map { path.hasPrefix($0 + "/") } ?? false
         }
     }
 }
@@ -103,20 +117,27 @@ public enum HostPageError: Error, Equatable, LocalizedError {
 
 /// Reads one viewer's page files from the host: each file in scope once, kept for the viewer's
 /// life, so moving between pages does not fetch shared styles again. It refuses files outside the
-/// scope and files the host says would run when opened. `close()` cancels the reads in flight.
+/// scope, symlinks to files outside it, and files the host says would run when opened. Each
+/// request goes to the host's current connection, so a page still works after a reconnect.
+/// `close()` cancels the reads in flight.
 public actor HostPageReader {
     public nonisolated let scope: HostPage.Scope
-    private let connection: any HostConnection
+    private let connection: @Sendable () async throws -> any HostConnection
     private let maxBytes: Int
+    /// The scope with its folder's symlinks resolved, once the host has said where that is.
+    private var canonicalScope: HostPage.Scope?
     /// Each file's read, by path: finished ones are the cache. A failed read is dropped, so the
     /// page can ask again.
     private var reads: [String: Task<Data, any Error>] = [:]
     private var isClosed = false
 
-    public init(connection: any HostConnection, opening path: String, maxBytes: Int) {
-        self.connection = connection
-        self.scope = HostPage.Scope(opening: path)
+    /// - Parameter connection: The host's connection now, asked for with each request.
+    public init(
+        scope: HostPage.Scope, maxBytes: Int, connection: @escaping @Sendable () async throws -> any HostConnection
+    ) {
+        self.scope = scope
         self.maxBytes = maxBytes
+        self.connection = connection
     }
 
     /// The bytes of the file at the absolute `path`.
@@ -124,15 +145,15 @@ public actor HostPageReader {
         guard !isClosed else { throw HostPageError.closed }
         guard let path = HostPage.normalized(path) else { throw HostPageError.notOnHost }
         guard scope.contains(path) else { throw HostPageError.outOfScope(path) }
-        let read = reads[path] ?? Task { [connection, maxBytes] in
-            guard let file = try await connection.request(ResolvePathsCommand(references: [path], bases: [])).first ?? nil else {
+        let read = reads[path] ?? Task {
+            guard let file = try await request(ResolvePathsCommand(references: [path], bases: [])).first ?? nil else {
                 throw HostPageError.notFound(path)
             }
             guard !file.runsWhenOpened else { throw HostPageError.runsWhenOpened(path) }
-            // A request waits for its reply even when cancelled, so the viewer may have closed.
-            try Task.checkCancellation()
-            let contents = try await connection.request(ReadFileCommand(path: path, maxBytes: maxBytes))
-            try Task.checkCancellation()
+            let canonicalScope = try await resolvedScope()
+            let contents = try await request(ReadFileCommand(path: path, maxBytes: maxBytes))
+            // `resolve_paths` answers the path as written; only `read_file` says where it led.
+            guard canonicalScope.contains(contents.path) else { throw HostPageError.outOfScope(path) }
             guard let bytes = contents.bytes else { throw ConnectionError.unexpectedMessage("the contents of \(path)") }
             return bytes
         }
@@ -143,6 +164,24 @@ public actor HostPageReader {
             if reads[path] == read { reads[path] = nil }
             throw error
         }
+    }
+
+    /// The scope as the host resolves it, so a project reached through a symlink still opens.
+    private func resolvedScope() async throws -> HostPage.Scope {
+        if let canonicalScope { return canonicalScope }
+        let resolved = HostPage.Scope(root: try await request(ListFolderCommand(path: scope.root ?? "/")).path)
+        canonicalScope = resolved
+        return resolved
+    }
+
+    /// Nothing is sent once cancelled. A request already sent waits for its reply even so, so a
+    /// reply may come after the viewer closed.
+    private func request<Command: HostCommand>(_ command: Command) async throws -> Command.Reply {
+        let connection = try await connection()
+        try Task.checkCancellation()
+        let reply = try await connection.request(command)
+        try Task.checkCancellation()
+        return reply
     }
 
     /// Cancels the reads in flight and refuses later ones.

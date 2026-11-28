@@ -91,6 +91,17 @@ final class LiveHost: Identifiable {
         openAttentionCount + (snapshot?.terminalNotes.count ?? 0)
     }
 
+    /// The connection a web page's files come from now. Pages need `folders` to check symlinks,
+    /// and a connected host that does not list it is too old.
+    var connectionForPages: any HostConnection {
+        get throws {
+            guard !isConnected || capabilities.contains("folders") else {
+                throw ConnectionError.commandFailed("Update Wiffletree on \(name) to open web pages.")
+            }
+            return connection
+        }
+    }
+
     /// The host's events from now on, for screens that fetch more than the snapshot, such as a
     /// conversation's steps. The stream ends when the connection does.
     func events() -> AsyncStream<HostEvent> {

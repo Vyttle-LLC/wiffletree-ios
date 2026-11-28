@@ -55,7 +55,7 @@
           <div class="points">
             <div><svg class="i"><use href="#i-clock"/></svg><p><b>One look covers 5 minutes</b><span>Even when the connection drops and returns. Reading never asks.</span></p></div>
             <div><svg class="i"><use href="#i-mac"/></svg><p><b>Allowed once on the Mac</b><span>Use Screen Sharing from a computer to allow it. Keep this iPhone beside you to compare keys.</span></p></div>
-            <div><svg class="i"><use href="#i-warn"/></svg><p><b>No passcode instead</b><span>If you reset Face ID or add a face, you read only until you allow a new key on the Mac.</span></p></div>
+            <div><svg class="i"><use href="#i-warn"/></svg><p><b>No passcode instead</b><span>If you reset Face ID or add a face, you only read until you use your recovery code or allow a new key.</span></p></div>
           </div>
           <button class="btn filled"><svg class="i"><use href="#i-faceid"/></svg>Continue</button>
         </div>
@@ -249,15 +249,36 @@
           <div class="sheet-title">This Face ID key no longer works</div>
           <div class="section-foot" style="padding:0 24px 14px;font-size:15px">Face ID was reset or a face was added, so Studio Mac can't accept this iPhone's old key. You can still read. Your message is kept.</div>
           <div class="list" style="margin-bottom:14px">
-            <div class="row has-icon"><span class="badge step accent">1</span><div class="main">Ask with a new key<span class="sub">Here, with Face ID</span></div></div>
-            <div class="row has-icon"><span class="badge step accent">2</span><div class="main">Allow it on Studio Mac<span class="sub">From a computer, over Screen Sharing</span></div></div>
+            <div class="row"><div class="main">Use your recovery code<span class="sub">From anywhere. It works once.</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+            <div class="row"><div class="main">Ask Studio Mac<span class="sub">You allow the new key from a computer, over Screen Sharing.</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
           </div>
-          <div style="padding:0 16px 4px"><button class="btn filled"><svg class="i"><use href="#i-faceid"/></svg>Ask with a new key</button></div>
-          <div style="padding:0 16px"><button class="btn plain">Not now</button></div>
+          <div style="padding:0 16px"><button class="btn plain">Keep reading</button></div>
         </div>
       </div>
     </div>
-    <figcaption><b>10 · Recovery: a new face</b>It says plainly that Screen Sharing is needed, before you start. Terminal uses the same key, so it waits too.</figcaption>
+    <figcaption><b>10 · Recovery: a new face</b>Two ways back, with what each needs. Terminal has its own key, and the code doesn't restore it: that waits for Screen Sharing.</figcaption>
+  </figure>
+
+  <figure class="shot">
+    <div class="phones">
+      <div class="phone">
+        <div class="nav"><div class="lead">Cancel</div><div class="title">Recovery code</div><div class="trail"></div></div>
+        <div class="content">
+          <div class="section-head">Code from Studio Mac</div>
+          <div class="list"><div class="row"><div class="main keyid" style="line-height:1.6;white-space:normal">7QK4-M2XD-9TVB-R0HC<br>W3NE-6YPA-ZJ</div></div></div>
+          <div class="section-foot">It works once. Make the next one on Studio Mac when you can reach it over Screen Sharing.</div>
+          <div class="section-head">What it does</div>
+          <div class="list">
+            <div class="row"><div class="main">Replaces this iPhone's Control key</div></div>
+            <div class="row"><div class="main">Leaves a note in your Inbox<span class="sub">So you'd see it if it wasn't you</span></div></div>
+            <div class="row"><div class="main">Doesn't restore Terminal</div></div>
+          </div>
+          <div style="padding:22px 16px 0"><button class="btn filled"><svg class="i"><use href="#i-faceid"/></svg>Continue with Face ID</button></div>
+          <div class="section-foot" style="color:var(--red);padding-top:12px"><svg class="i"><use href="#i-warn"/></svg> If it's refused: "Studio Mac didn't accept that code. Nothing changed."</div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>10b · Recovery: the code</b>The new key signs with the new face before the Mac accepts the code. Your waiting message is still kept.</figcaption>
   </figure>
 
   <figure class="shot">
@@ -313,16 +334,16 @@
           </div>
           <div class="section-foot">Reading doesn't ask. Someone holding this unlocked iPhone can act until the 5 minutes end, and can read at any time.</div>
           <div class="section-head">Terminal</div>
-          <div class="list"><div class="row"><div class="main">Terminal<span class="sub">Uses this key, and asks every time it opens</span></div><span class="value">Off</span></div></div>
+          <div class="list"><div class="row"><div class="main">Terminal<span class="sub">Has its own key, and asks when it opens</span></div><span class="value">Off</span></div></div>
           <div class="section-head">If Face ID changes</div>
-          <div class="list"><div class="row"><div class="main">You'll need Screen Sharing<span class="sub">To allow a new key. Test that it reaches Studio Mac before you need it.</span></div></div></div>
+          <div class="list"><div class="row"><div class="main">Recovery code<span class="sub">Made on Studio Mac 28 Nov. Without it you need Screen Sharing.</span></div><span class="value">Unused</span></div></div>
           <div class="section-head">&nbsp;</div>
           <div class="list"><div class="row destructive">Forget this key</div></div>
           <div class="section-foot">Needs Face ID. This iPhone then reads only.</div>
         </div>
       </div>
     </div>
-    <figcaption><b>13 · Settings</b>Set up and required. Forgetting the key needs a check, so a copy of the pairing key can't do it. Turning Terminal off no longer forgets it.</figcaption>
+    <figcaption><b>13 · Settings</b>Set up and required. Forgetting the key needs a check, so a copy of the pairing key can't do it. Turning Terminal off, here or from another device, leaves this key alone.</figcaption>
   </figure>
 
   <figure class="shot">

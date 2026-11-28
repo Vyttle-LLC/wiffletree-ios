@@ -27,10 +27,11 @@
         <div class="side"><div class="h">This Mac</div><div class="e">General</div><div class="e">Appearance</div><div class="e on">Remote access</div><div class="e">Disk</div></div>
         <div class="main">
           <div class="mcard new">
-            <div class="mrow"><svg class="i"><use href="#i-faceid"/></svg><span class="t grow">Michael's iPhone asks to use this Face ID key</span></div>
-            <div class="keypair"><span class="keyid">3f2a·91c0</span><span class="hint">Is this exactly what the iPhone in your hand shows?<br>Asked 1 minute ago from 192.168.2.14.</span></div>
-            <div class="hint">Allow it only if they match. Allowing lets that iPhone pass the Face ID check for Control. It does not turn on Terminal. Wiffletree can't tell from here whether the key is really protected by a face; it trusts the app you set it up with.</div>
-            <div class="mrow"><span class="grow"></span><span class="mbtn">Decline</span><span class="mbtn primary">They match, Allow</span></div>
+            <div class="mrow"><svg class="i"><use href="#i-faceid"/></svg><span class="t grow">Michael's iPhone asks for Control and Terminal</span></div>
+            <div class="keypair"><span class="keyid">3f2a·91c0</span><span class="hint" style="flex:1"><b>Control</b><br>Is this exactly what the iPhone in your hand shows?</span><span class="state green"><svg class="i"><use href="#i-check"/></svg>Allow</span></div>
+            <div class="keypair"><span class="keyid">c81d·5e07</span><span class="hint" style="flex:1"><b>Terminal</b>, a separate key<br>Check this one too.</span><span class="state subtle"><span class="ring"></span>Don't allow</span></div>
+            <div class="hint">Asked 1 minute ago from 192.168.2.14. Allow only keys that match. Wiffletree can't tell from here whether the key is really protected by a face; it trusts the app you set it up with.</div>
+            <div class="mrow"><span class="grow"></span><span class="mbtn">Decline</span><span class="mbtn primary">It matches, allow Control</span></div>
           </div>
           <div class="mcard">
             <div class="mrow"><span class="t grow">Require Face ID for Control</span><span class="mswitch"></span></div>
@@ -39,7 +40,7 @@
         </div>
       </div>
     </div>
-    <figcaption><b>M1 · A request</b>The key id is compared by eye with the phone's. The button says what you are confirming. The address is where the request came from, for information only. It shows whatever network that was; nothing depends on it.</figcaption>
+    <figcaption><b>M1 · A request</b>Control and Terminal have separate keys; one card may allow either or both. Each key id is compared by eye with the phone's. The button says what you are confirming. The address is where the request came from, for information only. It shows whatever network that was; nothing depends on it.</figcaption>
   </figure>
 
   <figure class="desk">
@@ -52,15 +53,32 @@
         <p>Devices without an allowed key can only read until you allow one here. Choose any that shouldn't need it.</p>
         <div class="pick">
           <span>Michael's iPhone<small>Key 3f2a·91c0 · Control</small></span><span class="state green"><svg class="i"><use href="#i-check"/></svg>Face ID</span>
-          <span>MacBook Air<small>Control · no key</small></span><span class="segm"><span>Read only</span><span class="on">Not required</span></span>
+          <span>MacBook Air<small>Control · no key</small></span><span class="segm"><span class="on">Read only</span><span>Not required</span></span>
           <span>Old iPhone<small>Control · no key</small></span><span class="segm"><span class="on">Read only</span><span>Not required</span></span>
         </div>
-        <p><b style="color:var(--text)">MacBook Air stays unprotected.</b> Anyone using it, or with a copy of its key, can run agents here.</p>
-        <p>If Face ID on your iPhone changes, you'll need Screen Sharing to allow a new key. Keep this session open until the iPhone has sent one message.</p>
+        <p><b style="color:var(--text)">Not required leaves the door open.</b> Anyone using that device, or with a copy of its key, can run agents here without your face, so the iPhone's check protects little.</p>
+        <p><b style="color:var(--text)">Recovery code: saved.</b> Keep this session open until the iPhone has sent one message.</p>
         <div class="acts"><span class="mbtn">Cancel</span><span class="mbtn primary">Require Face ID</span></div>
       </div>
     </div>
-    <figcaption><b>M2 · Switching it on</b>Read only is the default for every device without a key, since the Mac can't tell what kind of device each one is. Not required is chosen per device and says what it means. Switching on is refused while no key is allowed, so it can't lock out every device by mistake.</figcaption>
+    <figcaption><b>M2 · Switching it on</b>Read only is the default for every device without a key, since the Mac can't tell what kind of device each one is. Not required is chosen per device and says what it means. Switching on is refused while no key is allowed, so it can't lock out every device by mistake. A Mac could get the same check with Touch ID later.</figcaption>
+  </figure>
+
+  <figure class="desk">
+    <div class="mac">
+      <div class="tb"><div class="lights"><span></span><span></span><span></span></div><b>Settings</b></div>
+      <div class="body" style="min-height:360px"><div class="side"><div class="h">This Mac</div><div class="e on">Remote access</div></div><div class="main"></div></div>
+      <div class="scrim"></div>
+      <div class="msheet">
+        <h3>Save your recovery code</h3>
+        <p>If Face ID on your iPhone changes, this brings Control back from anywhere, once. It's shown only now.</p>
+        <div class="keypair"><span class="keyid" style="font-size:20px;line-height:1.5;white-space:normal">7QK4-M2XD-9TVB-R0HC<br>W3NE-6YPA-ZJ</span></div>
+        <p><b style="color:var(--text)">Keep it where your iPhone's passcode alone doesn't open it,</b> such as on paper. Someone with this code and your iPhone, or a copy of its pairing key, can control your agents.</p>
+        <p>It needs an iPhone already paired and allowed here. It doesn't help with a replaced iPhone or broken Face ID, and it doesn't restore Terminal.</p>
+        <div class="acts"><span class="mbtn">Skip</span><span class="mbtn primary">I saved it</span></div>
+      </div>
+    </div>
+    <figcaption><b>M2b · The recovery code</b>Made after the first key is allowed, or with New code later. Skip is allowed, and means Screen Sharing is the only way back. The Mac keeps only a hash.</figcaption>
   </figure>
 
   <figure class="desk">
@@ -82,12 +100,14 @@
               <span>Old iPhone</span><span class="segm"><span class="on">Control</span><span>View only</span></span><span><span class="state subtle"><svg class="i"><use href="#i-eye"/></svg>No key</span><small>Reads only until you allow one</small></span><span>3 weeks ago</span><span class="mbtn danger">Remove</span>
               <span>Kitchen iPad</span><span class="segm"><span>Control</span><span class="on">View only</span></span><span class="state subtle">View only</span><span>3 days ago</span><span class="mbtn danger">Remove</span>
             </div>
+            <div class="mrow"><span class="grow">Recovery code · made today, unused</span><span class="mbtn">New code…</span></div>
+            <div class="hint"><b>MacBook Air can control agents without a check, so anyone after your agents would use it.</b></div>
             <div class="hint"><b>Programs running as you on this Mac, agents included, aren't limited by this.</b></div>
           </div>
         </div>
       </div>
     </div>
-    <figcaption><b>M3 · Enrolled devices</b>Each row says whether it is protected, in words. Forget key drops that phone to reading at once, without unpairing it.</figcaption>
+    <figcaption><b>M3 · Enrolled devices</b>Drawn with one Mac exempted, to show the warning that then stays. Each row says whether it is protected, in words. Forget key drops that phone to reading at once, without unpairing it.</figcaption>
   </figure>
 
   <figure class="desk">

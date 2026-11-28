@@ -466,7 +466,7 @@ struct TerminalSessionTests {
     }
 
     /// Received 1 MiB and drew none of it when the link dropped; the host replays it in steps.
-    /// The view draws it all, at once or after a while, long before the host has sent it again.
+    /// The view draws it all, at once or after a while, and acks it before it is sent again.
     @Test(arguments: [false, true])
     func drawingFarPastTheReplayStillReachesTheEnd(stalls: Bool) async throws {
         var (session, events, connection) = try await open()
@@ -493,7 +493,7 @@ struct TerminalSessionTests {
             await session.drew(upTo: output.end)
         }
         #expect(shown == more.count)
-        // Nothing beyond what was sent was ever acknowledged, and the last byte was.
+        // Nothing beyond what was ever sent was acknowledged, and the last byte was.
         try await eventually { await host.terminals.acks.last == UInt64(size * 2) }
         #expect(await host.terminals.refusedAcks == 0)
     }

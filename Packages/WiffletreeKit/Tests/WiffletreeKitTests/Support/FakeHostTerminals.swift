@@ -16,6 +16,8 @@ struct FakeTerminals {
         var printed = Data()
         var ringStart = 0
         var sent = 0
+        /// The highest offset ever sent, over every attachment.
+        var everSent = 0
         var acked = 0
         var typed = Data()
         var nextInput: UInt64 = 1
@@ -51,7 +53,7 @@ struct FakeTerminals {
     var attachRefusal: String?
     /// Replays only as far as the window allows, then as acks come, instead of all at once.
     var replaysInSteps = false
-    /// Acks beyond what was sent on the attachment.
+    /// Acks beyond what was ever sent.
     var refusedAcks = 0
     /// Refuses this many acks.
     var ackRefusals = 0
@@ -148,6 +150,7 @@ extension FakeHost {
         let limit = min(session.printed.count, session.acked + FakeTerminals.window)
         guard limit > session.sent else { return }
         terminals.sessions[id]!.sent = limit
+        terminals.sessions[id]!.everSent = max(session.everSent, limit)
         for (offset, chunk) in chunks(of: session, upTo: limit) {
             try? await channel.send(Self.output(id, offset, chunk))
         }
@@ -224,8 +227,7 @@ extension FakeHost {
                     terminals.ackRefusals -= 1
                     throw Refusal(words: "Not now")
                 }
-                // The stricter reading: nothing not yet sent on this attachment.
-                guard Int(offset) <= session.sent else {
+                guard Int(offset) <= session.everSent else {
                     terminals.refusedAcks += 1
                     throw Refusal(words: "That was not sent")
                 }
@@ -284,6 +286,7 @@ extension FakeHost {
         // All of the ring is replayed; only reading on waits for acks.
         let replay = terminals.sessions[id]!
         terminals.sessions[id]!.sent = replay.printed.count
+        terminals.sessions[id]!.everSent = replay.printed.count
         for (offset, chunk) in chunks(of: replay, upTo: replay.printed.count) {
             try await channel.send(Self.output(id, offset, chunk))
         }

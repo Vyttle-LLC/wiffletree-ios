@@ -75,8 +75,6 @@ public actor TerminalSession {
         var size: TerminalSize
         /// How much the host took as drawn. Each attach sets it to its `from`.
         var acked: UInt64
-        /// Where the output sent over this attachment ends, what the view already had included.
-        var sent: UInt64
         var isSendingInput = false
         var isSendingAck = false
         var isSendingSize = false
@@ -92,7 +90,6 @@ public actor TerminalSession {
             self.inbox = inbox
             self.size = size
             acked = from
-            sent = from
         }
     }
 
@@ -399,8 +396,6 @@ public actor TerminalSession {
         switch message {
         case .output(let message):
             let output = message.output
-            if let attachment { attachment.sent = max(attachment.sent, output.end) }
-            sendAck()
             guard passOver(output) == false else { return }
             skip(to: output.offset)
             let fresh = output.bytes.data.dropFirst(Int(clamping: received - output.offset))
@@ -496,15 +491,16 @@ public actor TerminalSession {
         eventSink.yield(.paused(.refused(error.localizedDescription)))
     }
 
-    /// Acknowledges what was drawn and sent over this attachment, the latest only while an earlier
-    /// one is on its way. A refused one goes again, or the host could stop sending for good.
+    /// Acknowledges what was drawn, the latest only while an earlier one is on its way. A refused
+    /// one goes again, or the host could stop sending for good.
     private func sendAck() {
         guard let attachment, !attachment.isSendingAck else { return }
         attachment.isSendingAck = true
         Task {
             defer { attachment.isSendingAck = false }
             var delay = Self.firstRetry
-            while self.attachment === attachment, case let offset = min(drawn, attachment.sent), attachment.acked < offset {
+            while self.attachment === attachment, attachment.acked < drawn {
+                let offset = drawn
                 do {
                     _ = try await attachment.link.terminalRequest(TerminalAckCommand(terminalID: id, offset: offset))
                     attachment.acked = offset

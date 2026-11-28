@@ -465,6 +465,51 @@ struct TerminalSessionTests {
         #expect(await output(3, from: &events) == bytes("new"))
     }
 
+    /// Received 1 MiB and drew none of it when the link dropped; the host replays it in steps.
+    /// The view draws it all, at once or after a while, long before the host has sent it again.
+    @Test(arguments: [false, true])
+    func drawingFarPastTheReplayStillReachesTheEnd(stalls: Bool) async throws {
+        var (session, events, connection) = try await open()
+        defer { connection.close() }
+        let size = FakeTerminals.ringLimit
+        await host.dropConnections(thenPrint: Data(repeating: 7, count: size), in: session.id)
+        #expect(await output(size, from: &events).count == size)
+        await host.setTerminals { $0.replaysInSteps = true }
+        await host.dropConnections()
+        _ = await through(.attached, &events)
+        #expect(await host.terminals.froms == [0, 0])
+        if stalls {
+            _ = try await terminals.status()
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(await host.terminals.acks.isEmpty)
+        }
+        await session.drew(upTo: UInt64(size))
+        let more = Data(repeating: 8, count: size)
+        await host.printed(more, in: session.id)
+        var shown = 0
+        while shown < more.count, let event = await events.next() {
+            guard case .output(let output) = event else { continue }
+            shown += output.data.count
+            await session.drew(upTo: output.end)
+        }
+        #expect(shown == more.count)
+        // Nothing beyond what was sent was ever acknowledged, and the last byte was.
+        try await eventually { await host.terminals.acks.last == UInt64(size * 2) }
+        #expect(await host.terminals.refusedAcks == 0)
+    }
+
+    @Test func aRefusedAckIsNeverTheLast() async throws {
+        var (session, events, connection) = try await open()
+        defer { connection.close() }
+        await host.setTerminals { $0.ackRefusals = 2 }
+        await host.printed(Data(count: FakeTerminals.window + 10), in: session.id)
+        _ = await output(FakeTerminals.window, from: &events)
+        // Nothing more is drawn or sent until the host takes this one.
+        await session.drew(upTo: UInt64(FakeTerminals.window))
+        #expect(await output(10, from: &events).count == 10)
+        #expect(await host.terminals.acks == Array(repeating: UInt64(FakeTerminals.window), count: 3))
+    }
+
     // MARK: - Token and signature
 
     @Test func aReconnectUsesTheTokenWithoutASignature() async throws {

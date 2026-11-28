@@ -49,6 +49,12 @@ struct FakeTerminals {
     var inputs: [Data] = []
     /// Refuses the next attach with these words.
     var attachRefusal: String?
+    /// Replays only as far as the window allows, then as acks come, instead of all at once.
+    var replaysInSteps = false
+    /// Acks beyond what was sent on the attachment.
+    var refusedAcks = 0
+    /// Refuses this many acks.
+    var ackRefusals = 0
     /// Sent to the connection just before the reply to its next attach, such as old output.
     var beforeAttachReply: [String] = []
     /// Sends output before the reply to `open`.
@@ -214,7 +220,15 @@ extension FakeHost {
                 let session = try attached(terminalID, channel)
                 let offset = (command["offset"] as! NSNumber).uint64Value
                 terminals.acks.append(offset)
-                guard Int(offset) <= session.sent else { throw Refusal(words: "That was not sent") }
+                if terminals.ackRefusals > 0 {
+                    terminals.ackRefusals -= 1
+                    throw Refusal(words: "Not now")
+                }
+                // The stricter reading: nothing not yet sent on this attachment.
+                guard Int(offset) <= session.sent else {
+                    terminals.refusedAcks += 1
+                    throw Refusal(words: "That was not sent")
+                }
                 terminals.sessions[terminalID]!.acked = max(session.acked, Int(offset))
                 try await answer()
                 await pump(terminalID)
@@ -266,6 +280,7 @@ extension FakeHost {
         terminals.sessions[id]!.sent = from
         terminals.sessions[id]!.acked = from
         try await answer(["attached": ["from": from, "next_input": session.nextInput, "resume_token": session.token.base64EncodedString()] as [String: Any]])
+        if terminals.replaysInSteps { return await pump(id) }
         // All of the ring is replayed; only reading on waits for acks.
         let replay = terminals.sessions[id]!
         terminals.sessions[id]!.sent = replay.printed.count

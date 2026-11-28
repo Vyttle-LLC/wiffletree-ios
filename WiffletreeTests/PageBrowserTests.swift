@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Synchronization
 import Testing
 import WebKit
@@ -88,9 +89,10 @@ struct PageBrowserTests {
         "/q/secret.txt": "secret",
     ]
 
-    private func eventually(_ condition: () -> Bool) async throws {
-        for _ in 0..<500 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
-        try #require(condition())
+    /// Waits long enough for a simulator that is slow to start a page's process.
+    private func eventually(sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async throws {
+        for _ in 0..<2000 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(condition(), sourceLocation: sourceLocation)
     }
 
     private func chat(_ connect: @escaping () -> PageHost) async throws -> (LiveHost, ProjectChat) {
@@ -192,6 +194,45 @@ struct PageBrowserTests {
         for try await _ in open.load(html: "<body>", baseURL: URL(string: route == "Preconnect" ? "http://localhost" : "https://localhost")!) {}
         _ = try await open.callJavaScript(script)
         try await eventually { server.connections > 0 }
+    }
+
+    /// WebKit connects to a link before it asks whether to follow it, so asking is not enough. A
+    /// `.localhost` name resolves to this device, yet goes to the proxy as any other name does.
+    @Test(arguments: ["", "download"])
+    func aScriptedWebLinkConnectsToNoNamedHost(attribute: String) async throws {
+        let server = try await LoopbackServer()
+        let script = """
+            const a = document.createElement('a'); a.href = 'https://secret.localhost:\(server.port)/'; \
+            if ('\(attribute)') a.setAttribute('\(attribute)', ''); document.body.append(a); a.click();
+            """
+        let (browser, page) = try await opened()
+        _ = try await page.callJavaScript(script)
+        try await eventually { browser.webLink != nil }
+        try await Task.sleep(for: .seconds(2))
+        #expect(server.connections == 0)
+
+        let open = WebPage()
+        for try await _ in open.load(html: "<body>", baseURL: URL(string: "http://localhost")!) {}
+        _ = try? await open.callJavaScript(script)
+        try await eventually { server.connections > 0 }
+    }
+
+    /// Only a person's long press shows the leak, so this checks that its preview is off.
+    @Test func aLongPressPreviewsNoLink() async throws {
+        let (host, chat) = try await chat { PageHost(files: files) }
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(
+            rootView: PageViewer(chat: chat, file: OpenedFile(path: index)).environment(host)
+        )
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func webView(in view: UIView) -> WKWebView? {
+            view as? WKWebView ?? view.subviews.lazy.compactMap(webView(in:)).first
+        }
+        try await eventually { webView(in: window) != nil }
+        try await eventually { webView(in: window)?.url != nil }
+        #expect(webView(in: window)?.allowsLinkPreview == false)
     }
 
     @Test func aMissingPageSaysSoAndKeepsTheCurrentOne() async throws {

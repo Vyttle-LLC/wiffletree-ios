@@ -5,7 +5,7 @@ import WiffletreeKit
 
 /// An HTML file from the host as a web page, with Back, Share and progress. The styles, scripts,
 /// images and pages it links to come from the host as the page asks for them, kept while the
-/// sheet is open. Nothing loads from the web, and a web link opens in Safari only once the person
+/// sheet is open. The page is kept from the web, and a web link opens in Safari only once the person
 /// agrees: the mockups this shows are self-contained.
 struct PageViewer: View {
     @Environment(LiveHost.self) private var host
@@ -63,6 +63,8 @@ struct PageViewer: View {
             )
         } else if let page = browser?.page {
             WebView(page)
+                // A long press on a web link would load it for its preview.
+                .webViewLinkPreviews(.disabled)
                 .ignoresSafeArea(edges: .bottom)
                 .overlay(alignment: .top) {
                     if page.isLoading {

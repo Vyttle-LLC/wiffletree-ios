@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Observation
 import WebKit
 import WiffletreeKit
@@ -24,8 +25,8 @@ enum PageNavigation: Equatable {
     }
 }
 
-/// One viewer's web page, its files read from the host by `reader`. It loads nothing from the
-/// web and keeps no website data.
+/// One viewer's web page, its files read from the host by `reader`. It keeps no website data, and
+/// the web is blocked for it as `open(_:)` says.
 @MainActor
 @Observable
 final class PageBrowser {
@@ -44,6 +45,14 @@ final class PageBrowser {
     func open(_ path: String) async throws {
         var configuration = WebPage.Configuration()
         configuration.websiteDataStore = .nonPersistent()
+        // WebKit connects to a web link, and resolves its host, before it asks whether to follow
+        // it. A proxy that is not there keeps it from both, except for loopback, the phone's own
+        // addresses and IPv4 link-local ones (169.254.x.x), which go around a proxy.
+        configuration.websiteDataStore.proxyConfigurations = [Self.deadProxy]
+        // Takes WebRTC and WebTransport, which content rules do not cover, from the page, its
+        // frames and its workers, and WebGL and WebAssembly with them. Only ever set true: on iOS
+        // setting false without the web-browser entitlement raises an exception.
+        configuration.defaultNavigationPreferences.isLockdownModeEnabled = true
         let files = HostFiles(reader: reader) { [weak self] in self?.problem = $0 }
         configuration.urlSchemeHandlers = [URLScheme(HostPage.scheme)!: files]
         // Without the blocker the page could reach the web, so it does not open.
@@ -78,6 +87,12 @@ final class PageBrowser {
         }
         return .cancel
     }
+
+    private static let deadProxy: ProxyConfiguration = {
+        var proxy = ProxyConfiguration(socksv5Proxy: .hostPort(host: "127.0.0.1", port: 1))
+        proxy.allowFailover = false
+        return proxy
+    }()
 
     /// Blocks every load from the web, such as a page's http(s) styles, scripts and sockets. Rule
     /// filters have no `|`, so each scheme pair has its own rule.
@@ -125,10 +140,7 @@ private struct Navigations: WebPage.NavigationDeciding {
     func decidePolicy(
         for action: WebPage.NavigationAction, preferences: inout WebPage.NavigationPreferences
     ) async -> WKNavigationActionPolicy {
-        // Content rules do not cover WebRTC and WebTransport. Lockdown Mode removes them from the
-        // page, its frames and its workers; it also removes WebGL and WebAssembly.
-        preferences.isLockdownModeEnabled = true
-        return follow(PageNavigation(
+        follow(PageNavigation(
             to: action.request.url, isLink: action.navigationType == .linkActivated, opensNewWindow: action.target == nil
         ))
     }

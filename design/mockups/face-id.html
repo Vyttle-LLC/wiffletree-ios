@@ -75,14 +75,14 @@
           <p>Prove it's you before this iPhone can message agents, answer or approve.</p>
           <div class="points">
             <div><svg class="i"><use href="#i-clock"/></svg><p><b>One look covers 5 minutes</b><span>Even when the connection drops and returns. It asks again sooner if the app or Studio Mac's Wiffletree restarts. Reading never asks.</span></p></div>
-            <div><svg class="i"><use href="#i-mac"/></svg><p><b>Allowed once on the Mac</b><span>Use Screen Sharing from a computer to allow it. Keep this iPhone beside you to compare keys.</span></p></div>
+            <div><svg class="i"><use href="#i-mac"/></svg><p><b>Allowed once on the Mac</b><span>Over Screen Sharing on a computer, in Remote access, choose Set up Face ID for this iPhone. Scan its code here.</span></p></div>
             <div><svg class="i"><use href="#i-warn"/></svg><p><b>No passcode instead</b><span>If you reset Face ID or add a face, you only read until you use your recovery code or allow a new key.</span></p></div>
           </div>
-          <button class="btn filled"><svg class="i"><use href="#i-faceid"/></svg>Continue</button>
+          <button class="btn filled"><svg class="i"><use href="#i-qr"/></svg>Scan the Mac's code</button>
         </div>
       </div>
     </div>
-    <figcaption><b>2 · Enrolment: what it means</b>It says the cost before asking. Continue makes the key and tries it here with one Face ID, so a phone whose Face ID doesn't work finds out before asking the Mac. Setting up Terminal too takes a second Face ID, for its own key.</figcaption>
+    <figcaption><b>2 · Enrolment: what it means</b>It says the cost before asking. After the scan, the app makes the key and tries it here with one Face ID, so a phone whose Face ID doesn't work finds out before the Mac is told. Setting up Terminal too takes a second Face ID, for its own key.</figcaption>
   </figure>
 
   <figure class="shot">
@@ -90,14 +90,14 @@
       <div class="phone">
         <div class="nav"><div class="lead"><span class="back"><svg class="i"><use href="#i-back"/></svg>Studio Mac</span></div><div class="title">Face ID</div><div class="trail"></div></div>
         <div class="content">
-          <div class="section-head">Waiting for Studio Mac</div>
+          <div class="section-head">Scanned just now</div>
           <div class="list">
-            <div class="keyid big">3f2a·91c0</div>
-            <div class="key-foot"><b style="color:var(--text)">Control.</b> Allow this key, and no other.</div>
-            <div class="row"><div class="main">Terminal's own key<span class="sub">Asked for too, with its own Face ID</span></div><span class="value keyid">c81d·5e07</span></div>
-            <div class="row"><div class="main">Asked</div><span class="state yellow"><svg class="i"><use href="#i-clock"/></svg>1 min ago</span></div>
+            <div class="row"><div class="main"><b>Studio Mac has this iPhone's key</b><span class="sub">Now click Allow on Studio Mac</span></div><svg class="i" style="color:var(--green);font-size:24px"><use href="#i-check"/></svg></div>
           </div>
-          <div class="section-foot">1. Open Studio Mac over Screen Sharing.<br>2. In Wiffletree, open Settings › Remote access.<br>3. If it shows exactly this key, Allow it. If it shows another, Decline and remove this iPhone there: something else has its pairing key.</div>
+          <div class="section-head">If it says this instead</div>
+          <div class="list">
+            <div class="row"><div class="main"><b>This code was already used</b><span class="sub">Something else used it first. Click Decline on Studio Mac, remove this iPhone there and pair again.</span></div><svg class="i" style="color:var(--red);font-size:24px"><use href="#i-warn"/></svg></div>
+          </div>
           <div class="section-head">Until then</div>
           <div class="list"><div class="row"><div class="main">Control works as before<span class="sub">Studio Mac doesn't require Face ID yet</span></div></div></div>
           <div class="section-head">&nbsp;</div>
@@ -105,7 +105,7 @@
         </div>
       </div>
     </div>
-    <figcaption><b>3 · Enrolment: compare the key</b>The key id is the whole defence if someone already has a copy of the pairing key, so it is the largest thing here.</figcaption>
+    <figcaption><b>3 · Enrolment: after the scan</b>Both answers are drawn; you see one. The phone's word comes before Allow on the Mac. There is no id to compare: the code is made when you ask for it, so keys made earlier don't help anyone.</figcaption>
   </figure>
 
   <!-- The prompt -->
@@ -213,7 +213,7 @@
         </div>
       </div>
     </div>
-    <figcaption><b>7 · Failed, draft kept</b>After Cancel or a failure. The draft and any photos are still there, also if iOS ended the app meanwhile. The app doesn't prompt again until you tap.</figcaption>
+    <figcaption><b>7 · Failed, draft kept</b>After Cancel or a failure. The draft and any photos are still there, also if iOS ended the app meanwhile, because they and the message's id are saved to disk before sending (ticket A1). A retry can't send it twice. The app doesn't prompt again until you tap.</figcaption>
   </figure>
 
   <figure class="shot">
@@ -272,7 +272,7 @@
           <div class="section-foot" style="padding:0 24px 14px;font-size:15px">Face ID was reset or a face was added, so Studio Mac can't accept this iPhone's old key. You can still read. Your message is kept.</div>
           <div class="list" style="margin-bottom:14px">
             <div class="row"><div class="main">Use your recovery code<span class="sub">From anywhere. It works once.</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
-            <div class="row"><div class="main">Ask Studio Mac<span class="sub">You allow the new key from a computer, over Screen Sharing.</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+            <div class="row"><div class="main">Scan a new code from Studio Mac<span class="sub">Shown on a computer, over Screen Sharing.</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
           </div>
           <div style="padding:0 16px"><button class="btn plain">Keep reading</button></div>
         </div>
@@ -292,7 +292,7 @@
           <div class="section-head">What it does</div>
           <div class="list">
             <div class="row"><div class="main">Replaces this iPhone's Control key</div></div>
-            <div class="row"><div class="main">Leaves a note in your Inbox<span class="sub">So you'd see it if it wasn't you</span></div></div>
+            <div class="row"><div class="main">Leaves a note in the Inbox<span class="sub">Only Studio Mac itself can dismiss it. Someone with Control could still have an agent erase it.</span></div></div>
             <div class="row"><div class="main">Doesn't restore Terminal</div></div>
           </div>
           <div style="padding:22px 16px 0"><button class="btn filled"><svg class="i"><use href="#i-faceid"/></svg>Continue with Face ID</button></div>
@@ -300,7 +300,7 @@
         </div>
       </div>
     </div>
-    <figcaption><b>10b · Recovery: the code</b>The iPhone makes a new key and tries it with your new face before sending the code. Your waiting message is still kept.</figcaption>
+    <figcaption><b>10b · Recovery: the code</b>The iPhone makes a new key and tries it with your new face before sending the code. The code is for this iPhone on this Mac, and dies if its key is forgotten there. Your waiting message is still kept.</figcaption>
   </figure>
 
   <figure class="shot">
@@ -361,7 +361,7 @@
           <div class="list"><div class="row"><div class="main">Recovery code<span class="sub">Made on Studio Mac 28 Nov. Without it you need Screen Sharing.</span></div><span class="value">Unused</span></div></div>
           <div class="section-head">&nbsp;</div>
           <div class="list"><div class="row destructive">Forget this key</div></div>
-          <div class="section-foot">Needs Face ID. This iPhone then reads only.</div>
+          <div class="section-foot">Needs Face ID. This iPhone then reads only on Studio Mac, and its recovery code stops working. Other Macs aren't affected.</div>
         </div>
       </div>
     </div>

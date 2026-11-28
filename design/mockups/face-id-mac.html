@@ -27,10 +27,11 @@
         <div class="side"><div class="h">This Mac</div><div class="e">General</div><div class="e">Appearance</div><div class="e on">Remote access</div><div class="e">Disk</div></div>
         <div class="main">
           <div class="mcard new">
-            <div class="mrow"><svg class="i"><use href="#i-faceid"/></svg><span class="t grow">Set up Face ID for Michael's iPhone</span><span class="hint">1:42 left</span></div>
-            <div class="keypair"><div class="fake-qr" style="position:static;transform:none;opacity:1;width:140px;height:140px;flex:none"></div><span class="hint" style="flex:1"><b>Scan this with that iPhone</b><br>In Wiffletree on the iPhone: Settings › Studio Mac › Set up Face ID. The code works once, only for that iPhone, and only while this shows. Don't share your screen with anyone else.</span></div>
-            <div class="hint">Wiffletree can't tell from here whether the key is really protected by a face; it trusts the app you set it up with.</div>
-            <div class="mrow"><span class="grow"></span><span class="mbtn">Cancel</span><span class="mbtn">New code</span></div>
+            <div class="mrow"><svg class="i"><use href="#i-faceid"/></svg><span class="t grow">Michael's iPhone asks for Control and Terminal</span></div>
+            <div class="keypair"><span class="keyid" style="font-size:22px">3f2a·91c0·7be2·04d1·a9c3</span><span class="hint" style="flex:1"><b>Control</b><br>Does all of it match the iPhone?</span><span class="state green"><svg class="i"><use href="#i-check"/></svg>Allow</span></div>
+            <div class="keypair"><span class="keyid" style="font-size:22px">c81d·5e07·b264·19fa·703e</span><span class="hint" style="flex:1"><b>Terminal</b><br>And all of this one?</span><span class="state subtle"><span class="ring"></span>Don't allow</span></div>
+            <div class="hint">Asked 1 minute ago from 192.168.2.14. <b>Compare every group with the iPhone in your hand.</b> Wiffletree can't tell from here whether a key is really protected by a face; it trusts the app you set it up with.</div>
+            <div class="mrow"><span class="grow"></span><span class="mbtn">Decline</span><span class="mbtn primary">All 20 match, allow Control</span></div>
           </div>
           <div class="mcard">
             <div class="mrow"><span class="t grow">Require Face ID for Control</span><span class="mswitch"></span></div>
@@ -39,7 +40,7 @@
         </div>
       </div>
     </div>
-    <figcaption><b>M1 · The code</b>From Set up Face ID on that iPhone's row. The secret is made at the click and lasts 2 minutes, so keys made earlier can't fit it. Terminal has a separate key and its own card.</figcaption>
+    <figcaption><b>M1 · A request</b>Two keys, two ids, two ticks, on one card. Allow names the full id of each ticked key as shown here, and is refused if that request has changed. The address is for information only.</figcaption>
   </figure>
 
   <figure class="desk">
@@ -96,7 +97,7 @@
               <span class="hd">Device</span><span class="hd">Can</span><span class="hd">Face ID</span><span class="hd">Last connected</span><span></span>
               <span>Michael's iPhone<small>Terminal off</small></span><span class="segm"><span class="on">Control</span><span>View only</span></span><span><span class="state green"><svg class="i"><use href="#i-check"/></svg>Key <span class="keyid">3f2a·91c0</span></span><small>Checked 2 min ago · Forget key…</small></span><span>Connected now</span><span class="mbtn danger">Remove</span>
               <span>MacBook Air</span><span class="segm"><span class="on">Control</span><span>View only</span></span><span><span class="state yellow"><svg class="i"><use href="#i-warn"/></svg>Not required</span><small>Not protected · Change…</small></span><span>Yesterday</span><span class="mbtn danger">Remove</span>
-              <span>Old iPhone</span><span class="segm"><span class="on">Control</span><span>View only</span></span><span><span class="state subtle"><svg class="i"><use href="#i-eye"/></svg>No key</span><small>Reads only · Set up Face ID…</small></span><span>3 weeks ago</span><span class="mbtn danger">Remove</span>
+              <span>Old iPhone</span><span class="segm"><span class="on">Control</span><span>View only</span></span><span><span class="state subtle"><svg class="i"><use href="#i-eye"/></svg>No key</span><small>Reads only until you allow one</small></span><span>3 weeks ago</span><span class="mbtn danger">Remove</span>
               <span>Kitchen iPad</span><span class="segm"><span>Control</span><span class="on">View only</span></span><span class="state subtle">View only</span><span>3 days ago</span><span class="mbtn danger">Remove</span>
             </div>
             <div class="mrow"><span class="grow">Recovery code for Michael's iPhone · made today, unused</span><span class="mbtn">New code…</span></div>
@@ -116,15 +117,15 @@
         <div class="side"><div class="h">This Mac</div><div class="e on">Remote access</div></div>
         <div class="main">
           <div class="mcard warn">
-            <div class="mrow"><svg class="i"><use href="#i-faceid"/></svg><span class="t grow">The code was scanned. What does the iPhone in your hand say?</span></div>
-            <div class="keypair"><span class="hint"><b>"Studio Mac has this iPhone's key"</b><br>Allow.<br><br><b>"This code was already used", or anything else</b><br>Decline. Something else used the code first, so it has this iPhone's pairing key. Remove the iPhone, pair it again, and treat this Mac as possibly compromised.</span></div>
-            <div class="hint">Scanned 5 seconds ago. Connected from 192.168.2.14.</div>
-            <div class="mrow"><span class="mbtn danger">Remove this iPhone…</span><span class="grow"></span><span class="mbtn">Decline</span><span class="mbtn">It says Studio Mac has its key, Allow</span></div>
+            <div class="mrow"><svg class="i" style="color:var(--yellow)"><use href="#i-warn"/></svg><span class="t grow">Michael's iPhone asked again with another Control key. Nothing was allowed</span></div>
+            <div class="keypair"><span class="keyid" style="font-size:22px">b07e·45d8·2c19·f36a·8e04</span><span class="hint">Replaces <span class="keyid" style="font-size:13px">3f2a·91c0·7be2·04d1·a9c3</span><br>Asked 10 seconds ago from 192.168.2.31.</span></div>
+            <div class="hint">That request changed, so compare again. If you didn't just start over on the iPhone, something else has its pairing key: Decline, remove the iPhone, pair it again, and treat this Mac as possibly compromised.</div>
+            <div class="mrow"><span class="mbtn danger">Remove this iPhone…</span><span class="grow"></span><span class="mbtn">Decline</span><span class="mbtn">All 20 match, Allow</span></div>
           </div>
         </div>
       </div>
     </div>
-    <figcaption><b>M4 · Allow, after the phone's word</b>Follows M1 once a right proof arrives; without one, nothing appears to approve. Allow isn't highlighted, so you read the phone first. After a change of faces it is the same, and the old key stays until you allow.</figcaption>
+    <figcaption><b>M4 · A replaced request</b>Also what you see if you click Allow on M1 just after the request was replaced: the host refuses, because Allow named the first key's full id. The tick is cleared and Allow isn't highlighted. After a change of faces, the old key stays until you allow the new one.</figcaption>
   </figure>
 
 </main>

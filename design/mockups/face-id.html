@@ -20,6 +20,27 @@
 </div>
 <main class="gallery">
 
+  <!-- The cheaper first step -->
+  <figure class="shot">
+    <div class="phones">
+      <div class="phone">
+        <div class="nav"><div class="lead">Not now</div><div></div><div class="trail"></div></div>
+        <div class="explainer" style="padding-top:0">
+          <div class="art"><svg class="i"><use href="#i-lock"/></svg></div>
+          <h2>Make this iPhone's key harder to copy</h2>
+          <p>A new pairing key can stay in the Secure Enclave. You pair with each Mac again.</p>
+          <div class="points">
+            <div><svg class="i"><use href="#i-mac"/></svg><p><b>Open Studio Mac over Screen Sharing</b><span>On a computer, in Settings › Remote access, choose Connect a phone.</span></p></div>
+            <div><svg class="i"><use href="#i-qr"/></svg><p><b>Scan its QR code</b><span>Within 2 minutes. The old pairing keeps working until this succeeds.</span></p></div>
+            <div><svg class="i"><use href="#i-trash"/></svg><p><b>Remove the old entry there</b><span>Until you do, a copy of the old key still works.</span></p></div>
+          </div>
+          <button class="btn filled"><svg class="i"><use href="#i-qr"/></svg>Scan QR code</button>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>0 · The cheaper first step: pair again</b>No Face ID, and no change on the Mac. It stops the key being copied later. It does nothing about someone holding this unlocked iPhone.</figcaption>
+  </figure>
+
   <!-- Enrolment -->
   <figure class="shot">
     <div class="phones">
@@ -61,7 +82,7 @@
         </div>
       </div>
     </div>
-    <figcaption><b>2 · Enrolment: what it means</b>It says the cost before asking. Continue makes the key and asks for Face ID once, so a phone whose Face ID doesn't work finds out here.</figcaption>
+    <figcaption><b>2 · Enrolment: what it means</b>It says the cost before asking. Continue makes the key and tries it here with one Face ID, so a phone whose Face ID doesn't work finds out before asking the Mac. Setting up Terminal too takes a second Face ID, for its own key.</figcaption>
   </figure>
 
   <figure class="shot">
@@ -72,7 +93,8 @@
           <div class="section-head">Waiting for Studio Mac</div>
           <div class="list">
             <div class="keyid big">3f2a·91c0</div>
-            <div class="key-foot">Allow this key, and no other.</div>
+            <div class="key-foot"><b style="color:var(--text)">Control.</b> Allow this key, and no other.</div>
+            <div class="row"><div class="main">Terminal's own key<span class="sub">Asked for too, with its own Face ID</span></div><span class="value keyid">c81d·5e07</span></div>
             <div class="row"><div class="main">Asked</div><span class="state yellow"><svg class="i"><use href="#i-clock"/></svg>1 min ago</span></div>
           </div>
           <div class="section-foot">1. Open Studio Mac over Screen Sharing.<br>2. In Wiffletree, open Settings › Remote access.<br>3. If it shows exactly this key, Allow it. If it shows another, Decline and remove this iPhone there: something else has its pairing key.</div>
@@ -278,7 +300,7 @@
         </div>
       </div>
     </div>
-    <figcaption><b>10b · Recovery: the code</b>The new key signs with the new face before the Mac accepts the code. Your waiting message is still kept.</figcaption>
+    <figcaption><b>10b · Recovery: the code</b>The iPhone makes a new key and tries it with your new face before sending the code. Your waiting message is still kept.</figcaption>
   </figure>
 
   <figure class="shot">

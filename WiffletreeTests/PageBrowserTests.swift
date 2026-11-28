@@ -71,20 +71,65 @@ private final class PageHost: HostConnection {
     }
 }
 
+/// A page with some of `PageBrowser`'s settings changed, to see what one of them does alone. It
+/// follows no links, as the app's does not.
+@MainActor
+private struct LoopbackPage {
+    @MainActor
+    final class Decided {
+        var links = 0
+    }
+
+    private struct FollowsNoLinks: WebPage.NavigationDeciding {
+        let decided: Decided
+
+        func decidePolicy(
+            for action: WebPage.NavigationAction, preferences: inout WebPage.NavigationPreferences
+        ) async -> WKNavigationActionPolicy {
+            guard action.navigationType == .linkActivated else { return .allow }
+            decided.links += 1
+            return .cancel
+        }
+    }
+
+    let decided = Decided()
+    private let page: WebPage
+    private let base: URL
+
+    init(_ configuration: WebPage.Configuration, at base: String) {
+        page = WebPage(configuration: configuration, navigationDecider: FollowsNoLinks(decided: decided))
+        self.base = URL(string: base)!
+    }
+
+    func run(_ script: String) async throws -> Any? {
+        for try await _ in page.load(html: "<body>", baseURL: base) {}
+        return try await page.callJavaScript(script)
+    }
+}
+
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(1)))
 struct PageBrowserTests {
     private let index = "/p/mockups/index.html"
+    /// Says it runs, then tries WebTransport to the port it is sent.
+    private static let transportWorker = """
+        onmessage = event => { postMessage('runs'); new WebTransport('https://127.0.0.1:' + event.data + '/?secret').ready.catch(() => {}) }
+        """
     private let files = [
         "/p/mockups/index.html": """
             <link rel="stylesheet" href="styles.css"><script src="mockup.js"></script>
             <a id="next" href="phone.html">n</a><a id="blank" target="_blank" href="phone.html">b</a>
             <a id="missing" href="gone.html">m</a>
+            <a id="pdf" href="design.pdf">p</a><a id="zip" href="design.zip">z</a><a id="heic" href="design.heic">h</a>
             <a id="web" href="https://example.com/?one">w</a><a id="other" href="https://example.org/?two">o</a>
             """,
         "/p/mockups/styles.css": "body { color: rgb(1, 2, 3) }",
         "/p/mockups/mockup.js": "window.ran = 'yes'",
         "/p/mockups/phone.html": "<p>Phone</p>",
+        "/p/mockups/worker.js": transportWorker,
+        "/p/mockups/design.pdf": "%PDF-1.4",
+        "/p/mockups/design.zip": "PK",
+        "/p/mockups/design.heic": "heic",
         "/p/mockup.html": "<p>Top</p>",
         "/q/secret.txt": "secret",
     ]
@@ -146,7 +191,7 @@ struct PageBrowserTests {
         let server = try await LoopbackServer()
         let (_, page) = try await opened()
         let load = "return await new Promise(done => { const i = new Image(); i.onload = () => done('loaded'); i.onerror = () => done('failed'); i.src = '\(server.url)/pixel.png' })"
-        _ = try await page.callJavaScript(load)
+        #expect(try await page.callJavaScript(load) as? String == "failed")
         #expect(server.connections == 0)
 
         // The same load without the blocker does arrive, so the check above can fail.
@@ -154,26 +199,45 @@ struct PageBrowserTests {
         for try await _ in open.load(html: "<p>", baseURL: URL(string: "http://127.0.0.1")!) {}
         _ = try await open.callJavaScript(load)
         #expect(server.connections > 0)
+
+        // The rules alone block it too.
+        var configuration = try await PageBrowser.keptFromTheWeb()
+        configuration.loadsSubresources = true
+        let ruled = LoopbackPage(configuration, at: "http://127.0.0.1")
+        let before = server.connections
+        #expect(try await ruled.run(load) as? String == "failed")
+        #expect(server.connections == before)
     }
 
-    /// Scripts that try to reach `port` on this device by what content rules do not cover. A new
-    /// frame and a worker get their own copies of what a page could have lost.
-    private func otherRoutes(to port: UInt16) -> [String: String] {
+    /// Scripts that try to reach `port` on this device by what content rules do not cover, each
+    /// setting `window.reached` just before it does. A new frame and a worker get their own copies
+    /// of what a page could have lost. The worker's file is `worker`.
+    private func otherRoutes(to port: UInt16, worker: String) -> [String: String] {
         let turn = """
+            window.reached = true;
             const p = new realm.RTCPeerConnection({iceServers: [{urls: 'turn:127.0.0.1:\(port)?transport=tcp', username: 'secret', credential: 'b'}]});
             p.createDataChannel('x');
             await p.setLocalDescription(await p.createOffer());
             """
-        let transport = "new realm.WebTransport('https://127.0.0.1:\(port)/?secret').ready.catch(() => {});"
-        let frame = "const f = document.createElement('iframe'); document.body.append(f); const realm = f.contentWindow;"
+        let transport = """
+            window.reached = true;
+            new realm.WebTransport('https://127.0.0.1:\(port)/?secret').ready.catch(() => {});
+            """
+        let frame = """
+            const f = document.createElement('iframe'); document.body.append(f); const realm = f.contentWindow;
+            if (typeof realm.Array != 'function') throw 'no realm';
+            """
         return [
             "WebRTC": "const realm = window; \(turn)", "WebTransport": "const realm = window; \(transport)",
             "WebRTC in a frame": frame + turn, "WebTransport in a frame": frame + transport,
             "WebTransport in a worker": """
-                new Worker(URL.createObjectURL(new Blob([`const realm = self; \(transport)`], {type: 'text/javascript'})));
+                const w = new Worker(\(worker));
+                await new Promise((runs, fails) => { w.onmessage = runs; w.onerror = fails; w.postMessage(\(port)) });
+                window.reached = true;
                 """,
             "Preconnect": """
-                const l = document.createElement('link'); l.rel = 'preconnect'; l.href = 'http://127.0.0.1:\(port)'; document.head.append(l);
+                const l = document.createElement('link'); l.rel = 'preconnect'; l.href = 'http://127.0.0.1:\(port)';
+                document.head.append(l); window.reached = l.isConnected;
                 """,
         ]
     }
@@ -181,30 +245,38 @@ struct PageBrowserTests {
     @Test(arguments: ["WebRTC", "WebTransport", "WebRTC in a frame", "WebTransport in a frame", "WebTransport in a worker", "Preconnect"])
     func aScriptHasNoOtherRouteToTheWeb(route: String) async throws {
         let server = try await LoopbackServer()
-        let script = try #require(otherRoutes(to: server.port)[route])
+        let script = try #require(otherRoutes(to: server.port, worker: "'worker.js'")[route])
         let (browser, page) = try await opened()
         // What the page lacks throws.
         _ = try? await page.callJavaScript(script)
         try await Task.sleep(for: .seconds(2))
+        #expect(try await page.callJavaScript("return window.reached") as? Bool == true)
         #expect(server.connections == 0)
         #expect(browser.page != nil)
 
         // The same script without the page's restrictions does arrive, so the check above can fail.
+        let blob = "URL.createObjectURL(new Blob([`\(Self.transportWorker)`], {type: 'text/javascript'}))"
+        let unrestricted = try #require(otherRoutes(to: server.port, worker: blob)[route])
         let open = WebPage()
         for try await _ in open.load(html: "<body>", baseURL: URL(string: route == "Preconnect" ? "http://localhost" : "https://localhost")!) {}
-        _ = try await open.callJavaScript(script)
+        _ = try await open.callJavaScript(unrestricted)
         try await eventually { server.connections > 0 }
     }
 
+    private func link(to url: String, attribute: String) -> String {
+        """
+        const a = document.createElement('a'); a.href = '\(url)'; \
+        if ('\(attribute)') a.setAttribute('\(attribute)', ''); document.body.append(a); a.click();
+        """
+    }
+
     /// WebKit connects to a link before it asks whether to follow it, so asking is not enough. A
-    /// `.localhost` name resolves to this device, yet goes to the proxy as any other name does.
-    @Test(arguments: ["", "download"])
-    func aScriptedWebLinkConnectsToNoNamedHost(attribute: String) async throws {
+    /// loopback address goes around the proxy; a `.localhost` name resolves to this device, yet
+    /// goes to the proxy as any other name does.
+    @Test(arguments: ["127.0.0.1", "secret.localhost"], ["", "download"])
+    func aScriptedWebLinkConnectsNowhere(host: String, attribute: String) async throws {
         let server = try await LoopbackServer()
-        let script = """
-            const a = document.createElement('a'); a.href = 'https://secret.localhost:\(server.port)/'; \
-            if ('\(attribute)') a.setAttribute('\(attribute)', ''); document.body.append(a); a.click();
-            """
+        let script = link(to: "https://\(host):\(server.port)/", attribute: attribute)
         let (browser, page) = try await opened()
         _ = try await page.callJavaScript(script)
         try await eventually { browser.webLink != nil }
@@ -215,6 +287,35 @@ struct PageBrowserTests {
         for try await _ in open.load(html: "<body>", baseURL: URL(string: "http://localhost")!) {}
         _ = try? await open.callJavaScript(script)
         try await eventually { server.connections > 0 }
+    }
+
+    /// The early connection is blocked twice. This is the proxy alone.
+    @Test(arguments: ["", "download"])
+    func theProxyAloneKeepsALinkFromANamedHost(attribute: String) async throws {
+        let server = try await LoopbackServer()
+        var configuration = try await PageBrowser.keptFromTheWeb()
+        configuration.loadsSubresources = true
+        let page = LoopbackPage(configuration, at: "https://localhost")
+        _ = try await page.run(link(to: "https://secret.localhost:\(server.port)/", attribute: attribute))
+        try await eventually { page.decided.links > 0 }
+        try await Task.sleep(for: .seconds(2))
+        #expect(server.connections == 0)
+
+        configuration.websiteDataStore = .nonPersistent()
+        let unproxied = LoopbackPage(configuration, at: "https://localhost")
+        _ = try await unproxied.run(link(to: "https://secret.localhost:\(server.port)/", attribute: attribute))
+        try await eventually { server.connections > 0 }
+    }
+
+    @Test(arguments: ["pdf", "heic", "zip"])
+    func aLinkToWhatAPageCannotShowSaysSo(type: String) async throws {
+        let (browser, page) = try await opened()
+        try await click(type, on: page)
+        try await eventually { browser.problem != nil }
+        #expect(browser.problem as? HostPageError == .notShowable("/p/mockups/design.\(type)"))
+        try await eventually { !page.isLoading }
+        #expect(page.url == HostPage.url(for: index))
+        #expect(try await page.callJavaScript("return window.ran") as? String == "yes")
     }
 
     /// Only a person's long press shows the leak, so this checks that its preview is off.

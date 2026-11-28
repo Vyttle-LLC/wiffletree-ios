@@ -26,7 +26,7 @@ enum PageNavigation: Equatable {
 }
 
 /// One viewer's web page, its files read from the host by `reader`. It keeps no website data, and
-/// the web is blocked for it as `open(_:)` says.
+/// the web is blocked for it as `keptFromTheWeb()` says.
 @MainActor
 @Observable
 final class PageBrowser {
@@ -43,29 +43,41 @@ final class PageBrowser {
     }
 
     func open(_ path: String) async throws {
-        var configuration = WebPage.Configuration()
-        configuration.websiteDataStore = .nonPersistent()
-        // WebKit connects to a web link, and resolves its host, before it asks whether to follow
-        // it. A proxy that is not there keeps it from both, except for loopback, the phone's own
-        // addresses and IPv4 link-local ones (169.254.x.x), which go around a proxy.
-        configuration.websiteDataStore.proxyConfigurations = [Self.deadProxy]
-        // Takes WebRTC and WebTransport, which content rules do not cover, from the page, its
-        // frames and its workers, and WebGL and WebAssembly with them. Only ever set true: on iOS
-        // setting false without the web-browser entitlement raises an exception.
-        configuration.defaultNavigationPreferences.isLockdownModeEnabled = true
+        var configuration = try await Self.keptFromTheWeb()
         let files = HostFiles(reader: reader) { [weak self] in self?.problem = $0 }
         configuration.urlSchemeHandlers = [URLScheme(HostPage.scheme)!: files]
-        // Without the blocker the page could reach the web, so it does not open.
-        guard let blocker = try await WKContentRuleListStore.default()?.compileContentRuleList(
-            forIdentifier: "block-the-web", encodedContentRuleList: Self.blockTheWeb
-        ) else { throw WKError(.contentRuleListStoreCompileFailed) }
-        configuration.userContentController.add(blocker)
         try Task.checkCancellation()
         let page = WebPage(configuration: configuration, navigationDecider: Navigations { [weak self] in
             self?.follow($0) ?? .cancel
         })
         self.page = page
         _ = page.load(HostPage.url(for: path))
+    }
+
+    /// A page's settings but for its files. Each line blocks what the others may not, so some
+    /// routes to the web are blocked more than once.
+    static func keptFromTheWeb() async throws -> WebPage.Configuration {
+        var configuration = WebPage.Configuration()
+        configuration.websiteDataStore = .nonPersistent()
+        // WebKit connects to a web link, and resolves its host, before it asks whether to follow
+        // it. A proxy that is not there keeps it from both, except for loopback, the phone's own
+        // addresses and IPv4 link-local ones (169.254.x.x), which go around a proxy.
+        configuration.websiteDataStore.proxyConfigurations = [deadProxy]
+        // Blocks loads that go to WebKit's network process and its early connections to links,
+        // even to addresses that go around the proxy. Despite its name, files from the host and
+        // data: URLs still load; blob: URLs do not.
+        configuration.loadsSubresources = false
+        // Takes WebRTC and WebTransport, which content rules do not cover, from the page, its
+        // frames and its workers. Takes with them WebGL, WebAssembly, XSLTProcessor, FileReader,
+        // indexedDB, HEIC images and PDFs. Only ever set true: on iOS setting false without the
+        // web-browser entitlement raises an exception.
+        configuration.defaultNavigationPreferences.isLockdownModeEnabled = true
+        // Without the blocker the page could reach the web, so it does not open.
+        guard let blocker = try await WKContentRuleListStore.default()?.compileContentRuleList(
+            forIdentifier: "block-the-web", encodedContentRuleList: blockTheWeb
+        ) else { throw WKError(.contentRuleListStoreCompileFailed) }
+        configuration.userContentController.add(blocker)
+        return configuration
     }
 
     func close() {
@@ -116,6 +128,9 @@ private struct HostFiles: URLSchemeHandler {
                     let data = try await reader.contents(of: path)
                     try Task.checkCancellation()
                     let mimeType = HostPage.mimeType(of: path)
+                    if request.url == request.mainDocumentURL, Self.isUnshowable(mimeType) {
+                        throw HostPageError.notShowable(path)
+                    }
                     continuation.yield(.response(URLResponse(
                         url: url, mimeType: mimeType, expectedContentLength: data.count,
                         textEncodingName: mimeType.hasPrefix("text/") ? "utf-8" : nil
@@ -131,6 +146,12 @@ private struct HostFiles: URLSchemeHandler {
             }
             continuation.onTermination = { _ in read.cancel() }
         }
+    }
+
+    /// Whether a page of this type would show nothing: a file that is no page, or one that Lockdown
+    /// Mode does not show, though WebKit says it can.
+    private static func isUnshowable(_ mimeType: String) -> Bool {
+        ["application/octet-stream", "application/pdf", "image/heic"].contains(mimeType) || mimeType.hasPrefix("font/")
     }
 }
 

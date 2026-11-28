@@ -102,6 +102,7 @@ public enum HostPageError: Error, Equatable, LocalizedError {
     case outOfScope(String)
     case notFound(String)
     case runsWhenOpened(String)
+    case notShowable(String)
     case closed
 
     public var errorDescription: String? {
@@ -110,6 +111,7 @@ public enum HostPageError: Error, Equatable, LocalizedError {
         case .outOfScope(let path): "\((path as NSString).lastPathComponent) is outside the page's folder."
         case .notFound(let path): "\((path as NSString).lastPathComponent) isn't on the Mac."
         case .runsWhenOpened(let path): "\((path as NSString).lastPathComponent) would run when opened."
+        case .notShowable(let path): "\((path as NSString).lastPathComponent) can't be shown in a page."
         case .closed: "The page was closed."
         }
     }
@@ -144,13 +146,13 @@ public actor HostPageReader {
     public func contents(of path: String) async throws -> Data {
         guard !isClosed else { throw HostPageError.closed }
         guard let path = HostPage.normalized(path) else { throw HostPageError.notOnHost }
-        guard scope.contains(path) else { throw HostPageError.outOfScope(path) }
+        guard let root = scope.root, scope.contains(path) else { throw HostPageError.outOfScope(path) }
         let read = reads[path] ?? Task {
             guard let file = try await request(ResolvePathsCommand(references: [path], bases: [])).first ?? nil else {
                 throw HostPageError.notFound(path)
             }
             guard !file.runsWhenOpened else { throw HostPageError.runsWhenOpened(path) }
-            let canonicalScope = try await resolvedScope()
+            let canonicalScope = try await resolvedScope(at: root)
             let contents = try await request(ReadFileCommand(path: path, maxBytes: maxBytes))
             // `resolve_paths` answers the path as written; only `read_file` says where it led.
             guard canonicalScope.contains(contents.path) else { throw HostPageError.outOfScope(path) }
@@ -167,9 +169,9 @@ public actor HostPageReader {
     }
 
     /// The scope as the host resolves it, so a project reached through a symlink still opens.
-    private func resolvedScope() async throws -> HostPage.Scope {
+    private func resolvedScope(at root: String) async throws -> HostPage.Scope {
         if let canonicalScope { return canonicalScope }
-        let resolved = HostPage.Scope(root: try await request(ListFolderCommand(path: scope.root ?? "/")).path)
+        let resolved = HostPage.Scope(root: try await request(ListFolderCommand(path: root)).path)
         canonicalScope = resolved
         return resolved
     }

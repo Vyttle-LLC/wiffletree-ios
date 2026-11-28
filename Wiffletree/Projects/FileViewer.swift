@@ -11,9 +11,23 @@ struct OpenedFile: Identifiable {
     var name: String { (path as NSString).lastPathComponent }
 }
 
+/// A file from the host: an HTML page as a web page, anything else in Quick Look.
+struct FileViewer: View {
+    let chat: ProjectChat
+    let file: OpenedFile
+
+    var body: some View {
+        if HostPage.isPage(file.path) {
+            PageViewer(chat: chat, file: file)
+        } else {
+            QuickLookViewer(chat: chat, file: file)
+        }
+    }
+}
+
 /// A file from the host in Quick Look, with Share, which saves it to Files or Photos. It loads
 /// with progress, says why when it cannot, and stops waiting for it when dismissed.
-struct FileViewer: View {
+private struct QuickLookViewer: View {
     @Environment(LiveHost.self) private var host
     @Environment(\.dismiss) private var dismiss
     let chat: ProjectChat

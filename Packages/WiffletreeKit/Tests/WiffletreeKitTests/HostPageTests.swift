@@ -122,6 +122,23 @@ struct HostPageReaderTests {
         await reader.close()
         await #expect(throws: HostPageError.closed) { try await reader.contents(of: "/p/mockups/index.html") }
     }
+
+    @Test func closingWhileAFileResolvesNeverReadsIt() async throws {
+        let (resolving, started) = AsyncStream<Void>.makeStream()
+        let (closing, closed) = AsyncStream<Void>.makeStream()
+        let host = PageHost(files: ["/p/mockups/index.html": Data("<p>".utf8)]) {
+            started.finish()
+            // Answers regardless of the caller's cancellation, as a host session does.
+            await Task.detached { for await _ in closing {} }.value
+        }
+        let reader = HostPageReader(connection: host, opening: "/p/mockups/index.html", maxBytes: 1024)
+        let load = Task { try await reader.contents(of: "/p/mockups/index.html") }
+        for await _ in resolving {}
+        await reader.close()
+        closed.finish()
+        await #expect(throws: CancellationError.self) { try await load.value }
+        #expect(host.reads == [])
+    }
 }
 
 /// A host that serves `files` and counts reads; `.command` files run when opened.
@@ -130,7 +147,12 @@ private final class PageHost: HostConnection, @unchecked Sendable {
     private let lock = NSLock()
     private var readPaths: [String] = []
 
-    init(files: [String: Data]) { self.files = files }
+    private let whileResolving: @Sendable () async -> Void
+
+    init(files: [String: Data], whileResolving: @escaping @Sendable () async -> Void = {}) {
+        self.files = files
+        self.whileResolving = whileResolving
+    }
 
     var reads: [String] { lock.withLock { readPaths } }
     var events: AsyncStream<HostEvent> { AsyncStream { $0.finish() } }
@@ -140,6 +162,7 @@ private final class PageHost: HostConnection, @unchecked Sendable {
     func request<Command: HostCommand>(_ command: Command) async throws -> Command.Reply {
         switch command {
         case let command as ResolvePathsCommand:
+            await whileResolving()
             return command.references.map { path in
                 files[path].map { _ in ResolvedPath(path: path, runsWhenOpened: path.hasSuffix(".command")) }
             } as! Command.Reply

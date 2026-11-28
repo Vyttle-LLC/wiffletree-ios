@@ -129,6 +129,8 @@ public actor HostPageReader {
                 throw HostPageError.notFound(path)
             }
             guard !file.runsWhenOpened else { throw HostPageError.runsWhenOpened(path) }
+            // A request waits for its reply even when cancelled, so the viewer may have closed.
+            try Task.checkCancellation()
             let contents = try await connection.request(ReadFileCommand(path: path, maxBytes: maxBytes))
             try Task.checkCancellation()
             guard let bytes = contents.bytes else { throw ConnectionError.unexpectedMessage("the contents of \(path)") }

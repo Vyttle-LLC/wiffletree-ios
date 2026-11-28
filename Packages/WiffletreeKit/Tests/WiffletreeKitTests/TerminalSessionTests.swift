@@ -443,6 +443,8 @@ struct TerminalSessionTests {
         for _ in 0..<5 {
             await host.dropConnections(thenPrint: flood, in: session.id)
             for event in await through(.attached, &events) { take(event) }
+            // The whole replay comes before the answer to a later command.
+            _ = try await terminals.status()
         }
         // Typing still reaches the shell, though nothing is drawn.
         try await session.send(bytes("x"))

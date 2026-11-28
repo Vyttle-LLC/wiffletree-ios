@@ -125,7 +125,10 @@ private struct Navigations: WebPage.NavigationDeciding {
     func decidePolicy(
         for action: WebPage.NavigationAction, preferences: inout WebPage.NavigationPreferences
     ) async -> WKNavigationActionPolicy {
-        follow(PageNavigation(
+        // Content rules do not cover WebRTC and WebTransport. Lockdown Mode removes them from the
+        // page, its frames and its workers; it also removes WebGL and WebAssembly.
+        preferences.isLockdownModeEnabled = true
+        return follow(PageNavigation(
             to: action.request.url, isLink: action.navigationType == .linkActivated, opensNewWindow: action.target == nil
         ))
     }

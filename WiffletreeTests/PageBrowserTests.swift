@@ -154,6 +154,46 @@ struct PageBrowserTests {
         #expect(server.connections > 0)
     }
 
+    /// Scripts that try to reach `port` on this device by what content rules do not cover. A new
+    /// frame and a worker get their own copies of what a page could have lost.
+    private func otherRoutes(to port: UInt16) -> [String: String] {
+        let turn = """
+            const p = new realm.RTCPeerConnection({iceServers: [{urls: 'turn:127.0.0.1:\(port)?transport=tcp', username: 'secret', credential: 'b'}]});
+            p.createDataChannel('x');
+            await p.setLocalDescription(await p.createOffer());
+            """
+        let transport = "new realm.WebTransport('https://127.0.0.1:\(port)/?secret').ready.catch(() => {});"
+        let frame = "const f = document.createElement('iframe'); document.body.append(f); const realm = f.contentWindow;"
+        return [
+            "WebRTC": "const realm = window; \(turn)", "WebTransport": "const realm = window; \(transport)",
+            "WebRTC in a frame": frame + turn, "WebTransport in a frame": frame + transport,
+            "WebTransport in a worker": """
+                new Worker(URL.createObjectURL(new Blob([`const realm = self; \(transport)`], {type: 'text/javascript'})));
+                """,
+            "Preconnect": """
+                const l = document.createElement('link'); l.rel = 'preconnect'; l.href = 'http://127.0.0.1:\(port)'; document.head.append(l);
+                """,
+        ]
+    }
+
+    @Test(arguments: ["WebRTC", "WebTransport", "WebRTC in a frame", "WebTransport in a frame", "WebTransport in a worker", "Preconnect"])
+    func aScriptHasNoOtherRouteToTheWeb(route: String) async throws {
+        let server = try await LoopbackServer()
+        let script = try #require(otherRoutes(to: server.port)[route])
+        let (browser, page) = try await opened()
+        // What the page lacks throws.
+        _ = try? await page.callJavaScript(script)
+        try await Task.sleep(for: .seconds(2))
+        #expect(server.connections == 0)
+        #expect(browser.page != nil)
+
+        // The same script without the page's restrictions does arrive, so the check above can fail.
+        let open = WebPage()
+        for try await _ in open.load(html: "<body>", baseURL: URL(string: route == "Preconnect" ? "http://localhost" : "https://localhost")!) {}
+        _ = try await open.callJavaScript(script)
+        try await eventually { server.connections > 0 }
+    }
+
     @Test func aMissingPageSaysSoAndKeepsTheCurrentOne() async throws {
         let (browser, page) = try await opened()
         try await click("missing", on: page)

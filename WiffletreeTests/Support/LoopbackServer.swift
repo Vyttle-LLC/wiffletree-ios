@@ -4,7 +4,7 @@ import Synchronization
 
 /// Counts the connections a web page makes to this device, closing each.
 final class LoopbackServer: Sendable {
-    let url: String
+    let port: UInt16
     private let listener: NWListener
     private let count: CountBox
 
@@ -25,8 +25,10 @@ final class LoopbackServer: Sendable {
         for await _ in ready {}
         self.listener = listener
         self.count = count
-        url = "http://127.0.0.1:\(listener.port!.rawValue)"
+        port = listener.port!.rawValue
     }
+
+    var url: String { "http://127.0.0.1:\(port)" }
 
     var connections: Int { count.value.withLock { $0 } }
 

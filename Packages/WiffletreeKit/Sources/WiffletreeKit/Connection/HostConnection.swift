@@ -16,12 +16,6 @@ public protocol HostConnection: Sendable {
     /// The app is back in the foreground: try again now if waiting, else check the connection
     /// survived the time the app was suspended.
     func reconnectNow()
-    /// The live connection for a terminal to run over, or why there is none, as `request` waits
-    /// for it. Throws `terminalNotOffered` when the host does not offer the `terminal` capability.
-    func terminalLink() async throws -> any TerminalLink
-    /// `terminalLink`, waiting for as many tries as it takes to connect, and for a connection
-    /// other than `dropped`.
-    func terminalLink(after dropped: (any TerminalLink)?) async throws -> any TerminalLink
     /// Ends the connection and both streams for good.
     func close()
     /// Whether this is the built-in demo host, which the app marks as such.
@@ -118,15 +112,18 @@ public final class RemoteHostConnection: HostConnection {
     }
 
     /// Starts connecting at once. Call `close()` when done; until then the connection keeps
-    /// trying.
+    /// trying. `terminals` is the only way to this host's terminals: the connection itself
+    /// refuses their commands, so whoever holds it for anything else cannot reach them.
     public init(
         host: PairedHost,
         deviceKey: DeviceKey,
         store: any PairedHostStore,
         appVersion: String,
         dialer: any ChannelDialer = NetworkDialer(),
-        options: Options = Options()
+        options: Options = Options(),
+        terminals: TerminalAccess? = nil
     ) {
+        defer { terminals?.run(over: self) }
         (events, eventSink) = AsyncStream.makeStream()
         (states, stateSink) = AsyncStream.makeStream()
         self.deviceKey = deviceKey
@@ -152,12 +149,16 @@ public final class RemoteHostConnection: HostConnection {
         try await currentSession().request(command)
     }
 
-    public func terminalLink() async throws -> any TerminalLink {
-        try await terminalLink(on: currentSession())
+    /// The live connection for a terminal to run over, or why there is none, as `request` waits
+    /// for it.
+    func terminalLink() async throws -> HostSession {
+        try await currentSession()
     }
 
-    public func terminalLink(after dropped: (any TerminalLink)?) async throws -> any TerminalLink {
-        let session = try await withCheckedThrowingContinuation { continuation in
+    /// `terminalLink`, waiting for as many tries as it takes to connect, and for a connection
+    /// other than `dropped`.
+    func terminalLink(after dropped: HostSession?) async throws -> HostSession {
+        try await withCheckedThrowingContinuation { continuation in
             let ready: Result<HostSession, ConnectionError>? = shared.withLock { shared in
                 if let session = shared.session, session !== dropped { return .success(session) }
                 switch shared.state {
@@ -170,12 +171,6 @@ public final class RemoteHostConnection: HostConnection {
             }
             if let ready { continuation.resume(with: ready.mapError { $0 }) }
         }
-        return try terminalLink(on: session)
-    }
-
-    private func terminalLink(on session: HostSession) throws(ConnectionError) -> any TerminalLink {
-        guard session.offersTerminals else { throw .terminalNotOffered }
-        return session
     }
 
     public func reconnectNow() {

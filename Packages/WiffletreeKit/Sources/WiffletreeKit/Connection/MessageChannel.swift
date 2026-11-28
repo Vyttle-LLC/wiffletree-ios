@@ -56,7 +56,8 @@ public enum ConnectionError: Error, Equatable, Sendable {
     case notConnected
     /// A step waited too long for the host.
     case timedOut
-    /// The host does not offer terminals to this device. Nothing was sent.
+    /// The host does not offer terminals to this device, or a terminal's command came by another
+    /// way than `TerminalAccess`. Nothing was sent.
     case terminalNotOffered
 }
 

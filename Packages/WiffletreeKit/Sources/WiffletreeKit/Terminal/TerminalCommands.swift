@@ -1,15 +1,14 @@
 import Foundation
 
-/// A terminal command, sent only to a host that offers the `terminal` capability.
-public protocol TerminalCommand: HostCommand {}
+/// A terminal command. Only `HostSession.terminalRequest` sends one.
+protocol TerminalCommand: HostCommand {}
 
 // MARK: - Setting up
 
 /// Whether this device may use terminals, and those it has open.
-public struct TerminalStatusCommand: TerminalCommand {
-    public typealias Reply = TerminalStatus
-    public static let type = "terminal_status"
-    public init() {}
+struct TerminalStatusCommand: TerminalCommand {
+    typealias Reply = TerminalStatus
+    static let type = "terminal_status"
 }
 
 public struct TerminalStatus: Decodable, Equatable, Sendable {
@@ -39,26 +38,21 @@ public struct TerminalStatus: Decodable, Equatable, Sendable {
 
 /// Asks the human at the host to let this device use terminals with a key. It replaces the
 /// device's earlier request; a key already enrolled stays in force until the new one is allowed.
-public struct TerminalEnrollCommand: TerminalCommand {
-    public struct Reply: Decodable, Equatable, Sendable {
-        public let keyID: KeyID
+struct TerminalEnrollCommand: TerminalCommand {
+    struct Reply: Decodable, Sendable {
+        let keyID: KeyID
         private enum CodingKeys: String, CodingKey { case keyID = "keyId" }
     }
 
-    public static let type = "terminal_enroll"
-    public let publicKey: TerminalBytes
-
-    /// - Parameter publicKey: SEC1 uncompressed, 65 bytes.
-    public init(publicKey: Data) {
-        self.publicKey = TerminalBytes(publicKey)
-    }
+    static let type = "terminal_enroll"
+    /// SEC1 uncompressed, 65 bytes.
+    let publicKey: TerminalBytes
 }
 
 /// Forgets this device's key and request, turns its switch off and ends its terminals.
-public struct TerminalForgetCommand: TerminalCommand {
-    public typealias Reply = NoReply
-    public static let type = "terminal_forget"
-    public init() {}
+struct TerminalForgetCommand: TerminalCommand {
+    typealias Reply = NoReply
+    static let type = "terminal_forget"
 }
 
 // MARK: - A session, which `TerminalSession` drives

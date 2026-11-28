@@ -47,7 +47,7 @@ struct TerminalProtocolTests {
     @Test func commandsEncodeAsTheContractNamesThem() throws {
         let bytes = TerminalBytes(Data([1, 2, 3]))
         #expect(try json(TerminalStatusCommand()) == ["type": "terminal_status"])
-        #expect(try json(TerminalEnrollCommand(publicKey: Data([1, 2, 3]))) == ["type": "terminal_enroll", "public_key": "AQID"])
+        #expect(try json(TerminalEnrollCommand(publicKey: bytes)) == ["type": "terminal_enroll", "public_key": "AQID"])
         #expect(try json(TerminalForgetCommand()) == ["type": "terminal_forget"])
         #expect(try json(TerminalNonceCommand()) == ["type": "terminal_nonce"])
         #expect(try json(TerminalOpenCommand(nonce: bytes, signature: bytes, cols: 80, rows: 24))
@@ -73,12 +73,15 @@ struct TerminalProtocolTests {
         func message(_ json: String) throws -> TerminalMessage? {
             try HostJSON.decoder.decode(InboundFrame.self, from: Data(json.utf8)).terminalMessage
         }
-        #expect(try message(#"{"terminal_closed":{"terminal_id":"t","reason":"swallowed_by_a_whale","exit_status":null,"later":1}}"#)
-            == .closed(TerminalClosed(terminalID: "t", reason: .unknown)))
-        #expect(try message(#"{"terminal_closed":{"terminal_id":"t","reason":"exited","exit_status":130}}"#)
-            == .closed(TerminalClosed(terminalID: "t", reason: .exited, exitStatus: 130)))
+        func closed(_ json: String) throws -> TerminalClosedMessage? {
+            if case .closed(let closed) = try message(json) { closed } else { nil }
+        }
+        let unknown = try #require(try closed(#"{"terminal_closed":{"terminal_id":"t","reason":"swallowed_by_a_whale","exit_status":null,"later":1}}"#))
+        #expect(unknown.terminalID == "t" && unknown.reason == .unknown && unknown.exitStatus == nil)
+        let exited = try #require(try closed(#"{"terminal_closed":{"terminal_id":"t","reason":"exited","exit_status":130}}"#))
+        #expect(exited.terminalID == "t" && exited.reason == .exited && exited.exitStatus == 130)
         #expect(try message(#"{"terminal_output":{"terminal_id":"t","offset":5,"bytes":"AQID","later":1}}"#)
-            == .output(TerminalOutput(terminalID: "t", offset: 5, bytes: TerminalBytes(Data([1, 2, 3])))))
+            == .output(TerminalOutputMessage(terminalID: "t", offset: 5, bytes: TerminalBytes(Data([1, 2, 3])))))
     }
 
     @Test func nothingTypedShownOrSecretIsInADescription() {
@@ -93,7 +96,7 @@ struct TerminalProtocolTests {
             TerminalOpenCommand(nonce: secret, signature: secret, cols: 1, rows: 1),
             TerminalAttachCommand(terminalID: "t", from: 0, size: TerminalSize(cols: 1, rows: 1), proof: .token(secret)),
             TerminalAttachCommand.Reply(from: 0, nextInput: 1, resumeToken: secret),
-            TerminalSession.Event.output(TerminalOutput(terminalID: "t", offset: 0, bytes: secret)),
+            TerminalSession.Event.output(TerminalOutput(offset: 0, bytes: secret)),
             queue
         ]
         for value in values { expectNothing(of: "hunter2", in: value) }

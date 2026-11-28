@@ -7,15 +7,15 @@ public protocol TerminalSigner: Sendable {
 }
 
 /// The Face ID signature that opens or attaches to a terminal.
-public enum TerminalSignature {
-    public enum Action: String, Sendable {
+enum TerminalSignature {
+    enum Action: String, Sendable {
         case open, attach
     }
 
     /// What the terminal key signs: a label, then the action, the host's nonce, the host's and the
     /// device's ids as raw bytes and the terminal's id, each behind its length as 4 bytes
     /// big-endian. `terminalID` is empty for `open`.
-    public static func message(action: Action, nonce: Data, hostID: KeyID, deviceID: KeyID, terminalID: String = "") -> Data {
+    static func message(action: Action, nonce: Data, hostID: KeyID, deviceID: KeyID, terminalID: String = "") -> Data {
         var message = Data("wiffletree-terminal-v1".utf8)
         for field in [Data(action.rawValue.utf8), nonce, hostID.bytes, deviceID.bytes, Data(terminalID.utf8)] {
             message.appendWithLength(field)

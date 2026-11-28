@@ -32,7 +32,7 @@ public actor TerminalSession {
     }
 
     public enum Ending: Equatable, Sendable {
-        case closed(TerminalClosed.Reason, exitStatus: Int? = nil)
+        case closed(TerminalEndReason,exitStatus: Int? = nil)
         /// The connection stopped for good. The shell may live on until the host's away limit.
         case connectionStopped(ConnectionError)
     }
@@ -40,7 +40,7 @@ public actor TerminalSession {
     public nonisolated let id: String
     public nonisolated let events: AsyncStream<Event>
     private let eventSink: AsyncStream<Event>.Continuation
-    private let connection: any HostConnection
+    private let connection: RemoteHostConnection
     private let signer: any TerminalSigner
     private var size: TerminalSize
     private var resumeToken: TerminalBytes?
@@ -49,14 +49,14 @@ public actor TerminalSession {
     private var received: UInt64
     private var drawn: UInt64 = 0
     private var attachment: Attachment?
-    private var droppedLink: (any TerminalLink)?
+    private var droppedLink: HostSession?
     private var paused: CheckedContinuation<Void, Never>?
     private var isClosing = false
     private var hasEnded = false
 
     /// This session's hold on one link. It is replaced by each attach, even on the same link.
     private final class Attachment {
-        let link: any TerminalLink
+        let link: HostSession
         let inbox: TerminalInbox
         var size: TerminalSize
         var acked: UInt64 = 0
@@ -66,14 +66,14 @@ public actor TerminalSession {
         /// Why the host takes no more input, when it refused some.
         var refusal: String?
 
-        init(link: any TerminalLink, inbox: TerminalInbox, size: TerminalSize) {
+        init(link: HostSession, inbox: TerminalInbox, size: TerminalSize) {
             self.link = link
             self.inbox = inbox
             self.size = size
         }
     }
 
-    private init(id: String, received: UInt64, connection: any HostConnection, signer: any TerminalSigner, size: TerminalSize) {
+    private init(id: String, received: UInt64, connection: RemoteHostConnection, signer: any TerminalSigner, size: TerminalSize) {
         self.id = id
         self.received = received
         self.connection = connection
@@ -83,14 +83,14 @@ public actor TerminalSession {
     }
 
     /// Opens a new shell, asking the signer once. Throws the signer's error, or the host's refusal.
-    public static func open(on connection: any HostConnection, signer: any TerminalSigner, size: TerminalSize) async throws -> TerminalSession {
+    static func open(on connection: RemoteHostConnection, signer: any TerminalSigner, size: TerminalSize) async throws -> TerminalSession {
         let link = try await connection.terminalLink()
         let inbox = await TerminalInbox(on: link)
         do {
-            let nonce = try await link.request(TerminalNonceCommand()).nonce
+            let nonce = try await link.terminalRequest(TerminalNonceCommand()).nonce
             let message = TerminalSignature.message(action: .open, nonce: nonce.data, hostID: link.hostID, deviceID: link.deviceID)
             let signature = TerminalBytes(try await signer.sign(message))
-            let opened = try await link.request(TerminalOpenCommand(nonce: nonce, signature: signature, cols: size.cols, rows: size.rows))
+            let opened = try await link.terminalRequest(TerminalOpenCommand(nonce: nonce, signature: signature, cols: size.cols, rows: size.rows))
             let session = TerminalSession(id: opened.terminalID, received: 0, connection: connection, signer: signer, size: size)
             let attachment = Attachment(link: link, inbox: inbox, size: size)
             await session.start(attachment, resumeToken: opened.resumeToken)
@@ -103,7 +103,7 @@ public actor TerminalSession {
 
     /// A shell this device left open, such as one `terminal_status` names after the app was
     /// killed. It attaches once connected, asking the signer, and shows what the host still has.
-    public static func attach(to id: String, on connection: any HostConnection, signer: any TerminalSigner, size: TerminalSize) -> TerminalSession {
+    static func attach(to id: String, on connection: RemoteHostConnection, signer: any TerminalSigner, size: TerminalSize) -> TerminalSession {
         let session = TerminalSession(id: id, received: 0, connection: connection, signer: signer, size: size)
         Task { await session.run() }
         return session
@@ -112,7 +112,7 @@ public actor TerminalSession {
     // MARK: - What the screen does
 
     /// Types `bytes`. They are kept until the host has applied them, across drops.
-    public func type(_ bytes: Data) {
+    public func send(_ bytes: Data) {
         guard !hasEnded else { return }
         input.append(bytes)
         sendInput()
@@ -139,7 +139,7 @@ public actor TerminalSession {
     public func close() async throws {
         guard !hasEnded else { return }
         do {
-            _ = try await connection.request(TerminalCloseCommand(terminalID: id))
+            _ = try await connection.terminalLink().terminalRequest(TerminalCloseCommand(terminalID: id))
         } catch let error as ConnectionError where error == TerminalRefusal.ended {
             // Its own message says why, when this session is attached to hear it.
             if attachment == nil { end(.closed(.unknown)) }
@@ -192,7 +192,7 @@ public actor TerminalSession {
     private func attach() async {
         guard !hasEnded else { return }
         eventSink.yield(.reattaching)
-        let link: any TerminalLink
+        let link: HostSession
         do {
             link = try await connection.terminalLink(after: droppedLink)
         } catch {
@@ -214,7 +214,9 @@ public actor TerminalSession {
             let failure = error as? ConnectionError
             let dropped = failure?.isLost == true
             if dropped { droppedLink = link }
-            if case .commandFailed(let words) = failure, failure != TerminalRefusal.faceIDNeeded {
+            if failure == .terminalNotOffered {
+                end(.connectionStopped(.terminalNotOffered))
+            } else if case .commandFailed(let words) = failure, failure != TerminalRefusal.faceIDNeeded {
                 await pause(.refused(words))
             } else if askedFaceID {
                 await pause(.faceIDNeeded)
@@ -225,10 +227,10 @@ public actor TerminalSession {
     }
 
     /// Attaches with the resume token, or with a signature when there is none or it is refused.
-    private func reply(toAttachOn link: any TerminalLink, askedFaceID: inout Bool) async throws -> (TerminalAttachCommand.Reply, TerminalSize) {
+    private func reply(toAttachOn link: HostSession, askedFaceID: inout Bool) async throws -> (TerminalAttachCommand.Reply, TerminalSize) {
         func attach(_ proof: TerminalAttachCommand.Proof) async throws -> (TerminalAttachCommand.Reply, TerminalSize) {
             let size = size
-            return (try await link.request(TerminalAttachCommand(terminalID: id, from: received, size: size, proof: proof)), size)
+            return (try await link.terminalRequest(TerminalAttachCommand(terminalID: id, from: received, size: size, proof: proof)), size)
         }
         if let resumeToken {
             do {
@@ -237,7 +239,7 @@ public actor TerminalSession {
                 self.resumeToken = nil
             }
         }
-        let nonce = try await link.request(TerminalNonceCommand()).nonce
+        let nonce = try await link.terminalRequest(TerminalNonceCommand()).nonce
         eventSink.yield(.askingFaceID)
         askedFaceID = true
         let message = TerminalSignature.message(action: .attach, nonce: nonce.data, hostID: link.hostID, deviceID: link.deviceID, terminalID: id)
@@ -247,7 +249,7 @@ public actor TerminalSession {
 
     /// Why the session ended, for a host that answered it has. The reason comes before the reply
     /// to a later `ping`, if the host still remembers it.
-    private func lastReason(from inbox: TerminalInbox, on link: any TerminalLink) async -> TerminalClosed.Reason {
+    private func lastReason(from inbox: TerminalInbox, on link: HostSession) async -> TerminalEndReason {
         _ = try? await link.request(PingCommand())
         inbox.stop()
         for await case .closed(let closed) in inbox.messages where closed.terminalID == id {
@@ -269,11 +271,12 @@ public actor TerminalSession {
     private func receive(_ message: TerminalMessage) {
         guard !hasEnded else { return }
         switch message {
-        case .output(let output):
+        case .output(let message):
+            let output = message.output
             skip(to: output.offset)
             let fresh = output.bytes.data.dropFirst(Int(clamping: received - output.offset))
             guard !fresh.isEmpty else { return }
-            eventSink.yield(.output(TerminalOutput(terminalID: id, offset: received, bytes: TerminalBytes(Data(fresh)))))
+            eventSink.yield(.output(TerminalOutput(offset: received, bytes: TerminalBytes(Data(fresh)))))
             received = output.end
         case .closed(let closed):
             end(.closed(closed.reason, exitStatus: closed.exitStatus))
@@ -309,7 +312,7 @@ public actor TerminalSession {
             defer { attachment.isSendingInput = false }
             while self.attachment === attachment, let piece = input.next() {
                 do {
-                    let reply = try await attachment.link.request(
+                    let reply = try await attachment.link.terminalRequest(
                         TerminalInputCommand(terminalID: id, seq: piece.seq, bytes: piece.bytes))
                     guard self.attachment === attachment else { return }
                     guard reply.nextInput > piece.seq else { throw ConnectionError.unexpectedMessage("the reply to terminal_input") }
@@ -337,7 +340,7 @@ public actor TerminalSession {
             defer { attachment.isSendingAck = false }
             while self.attachment === attachment, attachment.acked < drawn {
                 attachment.acked = drawn
-                _ = try? await attachment.link.request(TerminalAckCommand(terminalID: id, offset: drawn))
+                _ = try? await attachment.link.terminalRequest(TerminalAckCommand(terminalID: id, offset: drawn))
             }
         }
     }
@@ -349,7 +352,7 @@ public actor TerminalSession {
             defer { attachment.isSendingSize = false }
             while self.attachment === attachment, attachment.size != size {
                 attachment.size = size
-                _ = try? await attachment.link.request(TerminalResizeCommand(terminalID: id, cols: size.cols, rows: size.rows))
+                _ = try? await attachment.link.terminalRequest(TerminalResizeCommand(terminalID: id, cols: size.cols, rows: size.rows))
             }
         }
     }

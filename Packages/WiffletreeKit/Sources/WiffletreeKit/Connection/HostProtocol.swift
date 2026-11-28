@@ -132,6 +132,8 @@ struct RequestLine<Command: HostCommand>: Encodable {
     let version: Int
     let id: String
     let command: Command
+    /// Read once, so what is checked is what is sent.
+    let type = Command.type
 
     private enum CodingKeys: String, CodingKey { case version, id, command }
     private enum TypeKey: String, CodingKey { case type }
@@ -141,9 +143,10 @@ struct RequestLine<Command: HostCommand>: Encodable {
         try container.encode(version, forKey: .version)
         try container.encode(id, forKey: .id)
         let commandEncoder = container.superEncoder(forKey: .command)
-        var type = commandEncoder.container(keyedBy: TypeKey.self)
-        try type.encode(Command.type, forKey: .type)
         try command.encode(to: commandEncoder)
+        // Last, so no field of the command can pass for its type.
+        var typeContainer = commandEncoder.container(keyedBy: TypeKey.self)
+        try typeContainer.encode(type, forKey: .type)
     }
 }
 
@@ -152,8 +155,8 @@ struct InboundFrame: Decodable {
     let id: String?
     let error: String?
     let event: HostEvent?
-    let terminalOutput: TerminalOutput?
-    let terminalClosed: TerminalClosed?
+    let terminalOutput: TerminalOutputMessage?
+    let terminalClosed: TerminalClosedMessage?
 
     var terminalMessage: TerminalMessage? {
         terminalOutput.map(TerminalMessage.output) ?? terminalClosed.map(TerminalMessage.closed)

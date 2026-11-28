@@ -1,0 +1,89 @@
+import Foundation
+import Synchronization
+
+/// The only way to a host's terminals. Give it to the host's connections as they are made, and
+/// to the terminal's own screens; a `HostConnection` does not lead to it. It holds no session,
+/// token or signer.
+public final class TerminalAccess: Sendable {
+    private enum Host {
+        case notConnected
+        case remote(RemoteHostConnection)
+        case demo
+    }
+
+    private let host: Mutex<Host>
+
+    /// Reaches nothing until a `RemoteHostConnection` is made with it, then the latest one.
+    public convenience init() {
+        self.init(.notConnected)
+    }
+
+    private init(_ host: Host) {
+        self.host = Mutex(host)
+    }
+
+    /// The demo host's terminals, which it refuses.
+    public static func demo() -> TerminalAccess {
+        TerminalAccess(.demo)
+    }
+
+    func run(over connection: RemoteHostConnection) {
+        host.withLock { $0 = .remote(connection) }
+    }
+
+    /// Whether this device may use terminals, and those it has open.
+    public func status() async throws -> TerminalStatus {
+        try await connection().terminalLink().terminalRequest(TerminalStatusCommand())
+    }
+
+    /// Asks the human at the host to let this device use terminals with a key, and returns its
+    /// id. It replaces the device's earlier request; a key already enrolled stays in force until
+    /// the new one is allowed.
+    ///
+    /// - Parameter publicKey: SEC1 uncompressed, 65 bytes.
+    public func enroll(publicKey: Data) async throws -> KeyID {
+        try await connection().terminalLink().terminalRequest(TerminalEnrollCommand(publicKey: TerminalBytes(publicKey))).keyID
+    }
+
+    /// Forgets this device's key and request, turns its switch off and ends its terminals.
+    public func forget() async throws {
+        _ = try await connection().terminalLink().terminalRequest(TerminalForgetCommand())
+    }
+
+    /// Opens a new shell, asking the signer once. Throws the signer's error, or the host's refusal.
+    public func open(signer: any TerminalSigner, size: TerminalSize) async throws -> TerminalSession {
+        try await TerminalSession.open(on: connection(), signer: signer, size: size)
+    }
+
+    /// A shell this device left open, such as one `status` names after the app was killed. It
+    /// attaches once connected, asking the signer, and shows what the host still has.
+    public func attach(to id: String, signer: any TerminalSigner, size: TerminalSize) throws -> TerminalSession {
+        TerminalSession.attach(to: id, on: try connection(), signer: signer, size: size)
+    }
+
+    private func connection() throws(ConnectionError) -> RemoteHostConnection {
+        try host.withLock { host throws(ConnectionError) in
+            switch host {
+            case .notConnected: throw .notConnected
+            case .demo: throw DemoHostConnection.notAvailable
+            case .remote(let connection): connection
+            }
+        }
+    }
+}
+
+/// A link's terminal messages, kept from before the command that starts them is sent.
+struct TerminalInbox {
+    let messages: AsyncStream<TerminalMessage>
+    private let sink: AsyncStream<TerminalMessage>.Continuation
+
+    init(on link: HostSession) async {
+        (messages, sink) = AsyncStream.makeStream()
+        await link.deliverTerminalMessages(to: sink)
+    }
+
+    /// Takes no more messages; those that came are still read.
+    func stop() {
+        sink.finish()
+    }
+}

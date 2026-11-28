@@ -3,7 +3,7 @@ import Foundation
 /// One connection a host accepted: the challenge answered and `Hello` exchanged. It matches
 /// responses to requests by id and hands events on in the order they came. It ends when the
 /// channel does; `RemoteHostConnection` then opens another.
-actor HostSession: TerminalLink {
+actor HostSession {
     let welcome: Welcome
     let level: AccessLevel
     nonisolated let hostID: KeyID
@@ -70,12 +70,28 @@ actor HostSession: TerminalLink {
         }
     }
 
-    /// Sends `command` and waits for the response with its id.
+    /// Sends `command` and waits for the response with its id. Refuses a terminal's command,
+    /// whatever type it is written as: only `terminalRequest` sends those.
     func request<Command: HostCommand>(_ command: Command) async throws(ConnectionError) -> Command.Reply {
+        let line = requestLine(command)
+        guard !line.type.hasPrefix("terminal_") else { throw .terminalNotOffered }
+        return try await send(line)
+    }
+
+    /// Sends a terminal's command, only to a host that offers terminals.
+    func terminalRequest<Command: TerminalCommand>(_ command: Command) async throws(ConnectionError) -> Command.Reply {
+        guard welcome.capabilities.contains("terminal") else { throw .terminalNotOffered }
+        return try await send(requestLine(command))
+    }
+
+    private func requestLine<Command: HostCommand>(_ command: Command) -> RequestLine<Command> {
+        RequestLine(version: welcome.protocol, id: UUID().uuidString, command: command)
+    }
+
+    private func send<Command: HostCommand>(_ request: RequestLine<Command>) async throws(ConnectionError) -> Command.Reply {
         if let endedWith { throw endedWith }
-        if command is any TerminalCommand, !offersTerminals { throw .terminalNotOffered }
-        let id = UUID().uuidString
-        guard let line = try? HostJSON.encoder.encode(RequestLine(version: welcome.protocol, id: id, command: command)) else {
+        let id = request.id
+        guard let line = try? HostJSON.encoder.encode(request) else {
             throw .unexpectedMessage("could not encode \(Command.type)")
         }
         let response: Data
@@ -122,8 +138,7 @@ actor HostSession: TerminalLink {
         await reader?.value ?? endedWith ?? .closed
     }
 
-    nonisolated var offersTerminals: Bool { welcome.capabilities.contains("terminal") }
-
+    /// Yields every terminal message from now on, and finishes when the connection drops.
     func deliverTerminalMessages(to sink: AsyncStream<TerminalMessage>.Continuation) {
         guard endedWith == nil else { return sink.finish() }
         let id = UUID()

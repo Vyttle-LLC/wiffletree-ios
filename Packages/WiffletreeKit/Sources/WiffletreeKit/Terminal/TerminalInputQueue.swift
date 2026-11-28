@@ -1,21 +1,27 @@
 import Foundation
 
 /// What was typed and the host has not yet applied. One piece is with the host at a time, and
-/// stays here until the host says it applied it, so a resend keeps its number.
+/// stays here until the host says it applied it. A number, once given, always carries the same
+/// bytes, so a resend never types twice.
 struct TerminalInputQueue {
     struct Piece: Equatable {
-        var seq: UInt64
+        let seq: UInt64
         let bytes: TerminalBytes
     }
 
     /// The most one command may carry.
     static let pieceLimit = 64 * 1024
+    /// The most that may wait, the piece with the host included.
+    static let limit = 1024 * 1024
 
     private var piece: Piece?
     private var unsent = TerminalBytes(Data())
     private var nextSeq: UInt64 = 1
 
-    mutating func append(_ bytes: Data) {
+    /// Takes all of `bytes`, or none of it when too much waits already.
+    mutating func append(_ bytes: Data) throws(TerminalError) {
+        let waiting = unsent.data.count + (piece?.bytes.data.count ?? 0)
+        guard waiting + bytes.count <= Self.limit else { throw .inputFull }
         unsent = TerminalBytes(unsent.data + bytes)
     }
 
@@ -28,10 +34,11 @@ struct TerminalInputQueue {
         return piece
     }
 
-    /// The host applied everything below `next`.
-    mutating func hostExpects(_ next: UInt64) {
+    /// The host applied everything below `next`. It cannot expect a number it already applied,
+    /// which would then carry other bytes.
+    mutating func hostExpects(_ next: UInt64) throws(ConnectionError) {
+        guard next >= nextSeq else { throw .unexpectedMessage("an input number already used") }
         if let piece, piece.seq < next { self.piece = nil }
-        piece?.seq = next
         nextSeq = next
     }
 }

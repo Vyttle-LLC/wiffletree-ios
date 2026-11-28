@@ -50,7 +50,23 @@ public final class TerminalAccess: Sendable {
         _ = try await connection().terminalLink().terminalRequest(TerminalForgetCommand())
     }
 
-    /// Opens a new shell, asking the signer once. Throws the signer's error, or the host's refusal.
+    /// Every device's Terminal switch and open terminals.
+    public func devices() async throws -> [TerminalDevice] {
+        try await connection().terminalLink().terminalRequest(TerminalDevicesCommand()).devices
+    }
+
+    /// Turns a device's Terminal off: forgets its key and request and ends its terminals.
+    public func turnOff(device: KeyID) async throws {
+        _ = try await connection().terminalLink().terminalRequest(TerminalTurnOffCommand(deviceID: device, terminalID: nil))
+    }
+
+    /// Ends one of a device's terminals.
+    public func stop(_ terminalID: String, of device: KeyID) async throws {
+        _ = try await connection().terminalLink().terminalRequest(TerminalTurnOffCommand(deviceID: device, terminalID: terminalID))
+    }
+
+    /// Opens a new shell, asking the signer once. Throws the signer's error, a
+    /// `TerminalError`, or the host's refusal. A network not allowed asks the signer nothing.
     public func open(signer: any TerminalSigner, size: TerminalSize) async throws -> TerminalSession {
         try await TerminalSession.open(on: connection(), signer: signer, size: size)
     }
@@ -69,21 +85,5 @@ public final class TerminalAccess: Sendable {
             case .remote(let connection): connection
             }
         }
-    }
-}
-
-/// A link's terminal messages, kept from before the command that starts them is sent.
-struct TerminalInbox {
-    let messages: AsyncStream<TerminalMessage>
-    private let sink: AsyncStream<TerminalMessage>.Continuation
-
-    init(on link: HostSession) async {
-        (messages, sink) = AsyncStream.makeStream()
-        await link.deliverTerminalMessages(to: sink)
-    }
-
-    /// Takes no more messages; those that came are still read.
-    func stop() {
-        sink.finish()
     }
 }

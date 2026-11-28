@@ -20,6 +20,7 @@ struct TerminalSessionTests {
         var options = RemoteHostConnection.Options()
         options.backoff = Backoff(first: .milliseconds(5), longest: .milliseconds(20))
         options.heartbeat = .seconds(3600)
+        options.pingLimit = .milliseconds(50)
         return RemoteHostConnection(
             host: paired, deviceKey: device, store: InMemoryPairedHostStore([paired]), appVersion: "1.0",
             dialer: FakeDialer(["studio.local": .answer], host: host), options: options, terminals: terminals
@@ -95,7 +96,7 @@ struct TerminalSessionTests {
         await host.offer(["events"])
         let before = await host.commands.count { $0.hasPrefix("terminal_") }
         await host.dropConnections()
-        await session.send(bytes("ls\n"))
+        try await session.send(bytes("ls\n"))
         _ = await through(.ended(.connectionStopped(.terminalNotOffered)), &events)
         #expect(await host.commands.count { $0.hasPrefix("terminal_") } == before)
     }
@@ -146,7 +147,7 @@ struct TerminalSessionTests {
         await host.offer(["events", "terminal"])
         let key = KeyID(publicKey: signer.publicKey)
         var status = try await terminals.status()
-        #expect(!status.enabled && !status.pending && status.keyID == nil && status.appOpen && status.sessions.isEmpty)
+        #expect(!status.enabled && !status.pending && status.keyID == nil && status.networkAllowed && status.sessions.isEmpty)
 
         #expect(try await terminals.enroll(publicKey: signer.publicKey) == key)
         status = try await terminals.status()
@@ -184,7 +185,7 @@ struct TerminalSessionTests {
         defer { connection.close() }
         #expect(signer.messages.count == 1)
         #expect(await host.terminals.sessions[session.id]?.size == [80, 24])
-        await session.send(bytes("echo hi\n"))
+        try await session.send(bytes("echo hi\n"))
         try await eventually { await typed(session.id) == bytes("echo hi\n") }
         await host.printed(bytes("hi\n"), in: session.id)
         #expect(await output(9, from: &events) == bytes("early hi\n"))
@@ -198,12 +199,12 @@ struct TerminalSessionTests {
         signer.cancel(true)
         await #expect(throws: SoftwareSigner.Cancelled.self) { try await terminals.open(signer: signer, size: size) }
         signer.cancel(false)
-        await host.setTerminals { $0.appOpen = false }
-        await #expect(throws: ConnectionError.commandFailed("Open Wiffletree on Studio Mac to use Terminal")) {
+        await host.setTerminals { $0.enabled = false }
+        await #expect(throws: ConnectionError.commandFailed("Terminal is off for this device. Allow it on Studio Mac")) {
             try await terminals.open(signer: signer, size: size)
         }
-        await #expect(throws: ConnectionError.commandFailed("Face ID is needed again")) {
-            await host.setTerminals { $0.appOpen = true }
+        await #expect(throws: TerminalError.faceIDNeeded) {
+            await host.setTerminals { $0.enabled = true }
             return try await terminals.open(signer: SoftwareSigner(), size: size)
         }
         #expect(await host.terminals.sessions.isEmpty)
@@ -217,9 +218,9 @@ struct TerminalSessionTests {
         defer { connection.close() }
         let paste = Data((0..<200_000).map { UInt8(truncatingIfNeeded: $0 / 7) })
         await host.setTerminals { $0.inputFaults = [applied ? .dropAfterApplying : .dropBeforeApplying] }
-        await session.send(paste)
+        try await session.send(paste)
         _ = await through(.reattaching, &events)
-        await session.send(bytes("typed while away"))
+        try await session.send(bytes("typed while away"))
         _ = await through(.attached, &events)
         try await eventually { await typed(session.id).count >= paste.count + 16 }
         #expect(await typed(session.id) == paste + bytes("typed while away"))
@@ -231,22 +232,107 @@ struct TerminalSessionTests {
         let (session, _, connection) = try await open()
         defer { connection.close() }
         await host.setTerminals { $0.inputFaults = [.hold] }
-        await session.send(bytes("a"))
+        try await session.send(bytes("a"))
         try await eventually { await host.terminals.inputSeqs == [1] }
-        await session.send(bytes("b"))
-        await session.send(bytes("c"))
+        try await session.send(bytes("b"))
+        try await session.send(bytes("c"))
         await host.dropConnections()
         try await eventually { await typed(session.id) == bytes("abc") }
         #expect(await host.terminals.inputSeqs == [1, 1, 2])
+    }
+
+    @Test func fullInputGoesAgainUnchangedUntilThereIsRoom() async throws {
+        let (session, _, connection) = try await open()
+        defer { connection.close() }
+        await host.setTerminals { $0.inputFaults = [.full, .full, .full] }
+        let start = ContinuousClock.now
+        try await session.send(bytes("first"))
+        try await eventually { await host.terminals.inputSeqs.count >= 1 }
+        // What is typed meanwhile joins the next number, never the one already sent.
+        try await session.send(bytes(" and"))
+        try await session.send(bytes(" more"))
+        try await eventually { await typed(session.id) == bytes("first and more") }
+        // 100, 200 and 400 ms between the tries.
+        #expect(ContinuousClock.now - start >= .milliseconds(700))
+        #expect(await host.terminals.inputSeqs == [1, 1, 1, 1, 2])
+        #expect(await host.terminals.inputs == Array(repeating: bytes("first"), count: 4) + [bytes(" and more")])
+    }
+
+    @Test(arguments: [true, false])
+    func aDropWhileFullTypesOnce(applied: Bool) async throws {
+        let (session, _, connection) = try await open()
+        defer { connection.close() }
+        await host.setTerminals { $0.inputFaults = [.full, applied ? .dropAfterApplying : .dropBeforeApplying, .full] }
+        try await session.send(bytes("a"))
+        try await eventually { await !host.terminals.inputSeqs.isEmpty }
+        try await session.send(bytes("b"))
+        try await eventually { await typed(session.id) == bytes("ab") }
+        #expect(await host.terminals.inputSeqs == (applied ? [1, 1, 2, 2] : [1, 1, 1, 1, 2]))
+    }
+
+    @Test func typingBeyondWhatMayWaitIsReportedNotDropped() async throws {
+        let (session, _, connection) = try await open()
+        defer { connection.close() }
+        await host.setTerminals { $0.inputFaults = [.hold] }
+        let most = Data(count: TerminalInputQueue.limit)
+        try await session.send(most)
+        try await eventually { await host.terminals.inputSeqs == [1] }
+        await #expect(throws: TerminalError.inputFull) { try await session.send(bytes("x")) }
+        await host.dropConnections()
+        try await eventually { await typed(session.id) == most }
+        try await session.send(bytes("x"))
+        try await eventually { await typed(session.id) == most + bytes("x") }
+    }
+
+    @Test(arguments: [true, false])
+    func closingWorksWhileInputIsFullOrInFlight(full: Bool) async throws {
+        var (session, events, connection) = try await open()
+        defer { connection.close() }
+        await host.setTerminals { $0.inputFaults = full ? Array(repeating: .full, count: 100) : [.hold] }
+        try await session.send(bytes("x"))
+        try await eventually { await !host.terminals.inputSeqs.isEmpty }
+        try await session.close()
+        #expect(await rest(of: &events) == [.ended(.closed(.closed))])
+    }
+
+    @Test func anAttachOnTheSameConnectionPassesOverOldOutput() async throws {
+        var (session, events, connection) = try await open()
+        defer { connection.close() }
+        await host.printed(bytes("seen"), in: session.id)
+        #expect(await output(4, from: &events) == bytes("seen"))
+        await host.setTerminals { $0.inputFaults = [.refuse("Not now")] }
+        try await session.send(bytes("x"))
+        #expect(await events.next() == .paused(.refused("Not now")))
+
+        // Sent on this connection before the reply, at offsets that would otherwise show as a gap.
+        let id = session.id
+        await host.setTerminals { $0.beforeAttachReply = [FakeHost.output(id, 4, Data("old".utf8)), FakeHost.output(id, 90, Data("older".utf8))] }
+        await session.reattach()
+        #expect(await through(.attached, &events) == [.reattaching, .attached])
+        await host.printed(bytes("new"), in: session.id)
+        #expect(await events.next() == .output(TerminalOutput(offset: 4, bytes: TerminalBytes(bytes("new")))))
+        try await eventually { await typed(session.id) == bytes("x") }
+        #expect(await host.terminals.froms == [4])
+        #expect(signer.messages.count == 1)
+    }
+
+    @Test func refusedInputStillHearsTheEnding() async throws {
+        var (session, events, connection) = try await open()
+        defer { connection.close() }
+        await host.setTerminals { $0.inputFaults = [.refuse("No")] }
+        try await session.send(bytes("x"))
+        #expect(await events.next() == .paused(.refused("No")))
+        await host.endTerminal(session.id, reason: "revoked")
+        #expect(await rest(of: &events) == [.ended(.closed(.revoked))])
     }
 
     @Test func refusedInputPausesOnceAndIsKept() async throws {
         var (session, events, connection) = try await open()
         defer { connection.close() }
         await host.setTerminals { $0.inputFaults = [.refuse("Not now")] }
-        await session.send(bytes("x"))
+        try await session.send(bytes("x"))
         #expect(await events.next() == .paused(.refused("Not now")))
-        await session.send(bytes("y"))
+        try await session.send(bytes("y"))
         #expect(await host.terminals.inputSeqs == [1])
         await session.reattach()
         _ = await through(.attached, &events)
@@ -323,7 +409,7 @@ struct TerminalSessionTests {
         try await eventually { await host.terminals.acks == [1000, UInt64(FakeTerminals.window + 10)] }
     }
 
-    @Test func anAckIsRepeatedAfterADropButNotBeyondWhatWasDrawn() async throws {
+    @Test func anAttachStartsTheAcksAtItsFrom() async throws {
         var (session, events, connection) = try await open()
         defer { connection.close() }
         await host.printed(bytes("0123456789"), in: session.id)
@@ -332,7 +418,12 @@ struct TerminalSessionTests {
         try await eventually { await host.terminals.acks == [6] }
         await host.dropConnections()
         _ = await through(.attached, &events)
-        try await eventually { await host.terminals.acks == [6, 6] }
+        // The attach, from 10, already counts these as drawn.
+        await session.drew(upTo: 10)
+        await host.printed(bytes("ab"), in: session.id)
+        _ = await output(2, from: &events)
+        await session.drew(upTo: 12)
+        try await eventually { await host.terminals.acks == [6, 12] }
     }
 
     // MARK: - Token and signature
@@ -348,10 +439,9 @@ struct TerminalSessionTests {
     }
 
     @Test func aRefusedTokenLeadsToOneSignature() async throws {
-        var (session, events, connection) = try await open()
+        var (_, events, connection) = try await open()
         defer { connection.close() }
-        let id = session.id
-        await host.setTerminals { $0.sessions[id]!.tokenExpired = true }
+        await host.setTerminals { $0.now += .seconds(301) }
         await host.dropConnections()
         let seen = await through(.attached, &events)
         #expect(seen.count { $0 == .askingFaceID } == 1)
@@ -365,10 +455,9 @@ struct TerminalSessionTests {
     @Test func aRefusedSignatureTooPausesRatherThanAskingAgain() async throws {
         var (session, events, connection) = try await open()
         defer { connection.close() }
-        let id = session.id
         let key = signer.publicKey
         await host.setTerminals {
-            $0.sessions[id]!.tokenExpired = true
+            $0.now += .seconds(301)
             $0.key = SoftwareSigner().publicKey
         }
         await host.dropConnections()
@@ -384,11 +473,76 @@ struct TerminalSessionTests {
         #expect(signer.messages.count == 3)
     }
 
-    @Test func aCancelledFaceIDPauses() async throws {
+    /// The clock runs as while the app is suspended.
+    @Test func comingBackToTheForegroundWithinFiveMinutesAsksNothing() async throws {
+        var (_, events, connection) = try await open()
+        defer { connection.close() }
+        for minute in 1...4 {
+            await host.setTerminals { $0.now = .seconds(minute * 60 + 59) }
+            // The connection died while suspended; nothing noticed until the app came back.
+            await host.set(ignoresPings: true)
+            connection.reconnectNow()
+            _ = await through(.reattaching, &events)
+            await host.set(ignoresPings: false)
+            _ = await through(.attached, &events)
+        }
+        #expect(signer.messages.count == 1)
+    }
+
+    @Test func aNetworkNotAllowedPausesWithoutFaceIDAndTriesOnTheNextConnection() async throws {
         var (session, events, connection) = try await open()
         defer { connection.close() }
-        let id = session.id
-        await host.setTerminals { $0.sessions[id]!.tokenExpired = true }
+        let words = "Connect to your VPN to use Terminal on Studio Mac"
+        await host.setTerminals { $0.networkAllowed = false }
+        await host.dropConnections()
+        _ = await through(.paused(.networkNotAllowed(words)), &events)
+        // It does not try again by itself on this connection.
+        let attaches = await host.commands.count { $0 == "terminal_attach" }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await host.commands.count { $0 == "terminal_attach" } == attaches)
+        await session.reattach()
+        _ = await through(.paused(.networkNotAllowed(words)), &events)
+
+        await host.setTerminals { $0.networkAllowed = true }
+        await host.dropConnections()
+        _ = await through(.attached, &events)
+        #expect(signer.messages.count == 1)
+    }
+
+    @Test func aNetworkNotAllowedNeverAsksFaceIDWithoutAToken() async throws {
+        let connection = await connect()
+        defer { connection.close() }
+        await host.setTerminals { $0.networkAllowed = false }
+        let words = "Connect to your VPN to use Terminal on Studio Mac"
+        await #expect(throws: ConnectionError.commandFailed(words)) { try await terminals.open(signer: signer, size: size) }
+        let session = try terminals.attach(to: "t", signer: signer, size: size)
+        var events = session.events.makeAsyncIterator()
+        _ = await through(.paused(.networkNotAllowed(words)), &events)
+        #expect(signer.messages.isEmpty)
+    }
+
+    @Test func devicesAreListedAndCutOff() async throws {
+        var (session, events, connection) = try await open()
+        defer { connection.close() }
+        let second = try await terminals.open(signer: signer, size: size)
+        let devices = try await terminals.devices()
+        #expect(devices.map(\.deviceID) == [device.id])
+        #expect(devices.first?.enabled == true)
+        #expect(Set(devices.first?.sessions.map(\.terminalID) ?? []) == [session.id, second.id])
+
+        try await terminals.stop(session.id, of: device.id)
+        #expect(await rest(of: &events) == [.ended(.closed(.stopped))])
+        try await terminals.turnOff(device: device.id)
+        var others = second.events.makeAsyncIterator()
+        #expect(await rest(of: &others) == [.attached, .ended(.closed(.revoked))])
+        #expect(await host.terminals.turnedOff.map(\.device) == [device.id.hex, device.id.hex])
+        #expect(await host.terminals.turnedOff.map(\.terminal) == [session.id, nil])
+    }
+
+    @Test func aCancelledFaceIDPauses() async throws {
+        var (_, events, connection) = try await open()
+        defer { connection.close() }
+        await host.setTerminals { $0.now += .seconds(301) }
         signer.cancel(true)
         await host.dropConnections()
         _ = await through(.paused(.faceIDNeeded), &events)
@@ -398,8 +552,7 @@ struct TerminalSessionTests {
     @Test func aDropWhileFaceIDIsAskedPauses() async throws {
         var (session, events, connection) = try await open()
         defer { connection.close() }
-        let id = session.id
-        await host.setTerminals { $0.sessions[id]!.tokenExpired = true }
+        await host.setTerminals { $0.now += .seconds(301) }
         signer.whileAsking { [host] in await host.dropConnections() }
         await host.dropConnections()
         _ = await through(.paused(.faceIDNeeded), &events)
@@ -413,9 +566,9 @@ struct TerminalSessionTests {
     @Test func anotherRefusalPausesWithTheHostsWords() async throws {
         var (session, events, connection) = try await open()
         defer { connection.close() }
-        await host.setTerminals { $0.attachRefusal = "Open Wiffletree on Studio Mac to use Terminal" }
+        await host.setTerminals { $0.attachRefusal = "Close another terminal first" }
         await host.dropConnections()
-        _ = await through(.paused(.refused("Open Wiffletree on Studio Mac to use Terminal")), &events)
+        _ = await through(.paused(.refused("Close another terminal first")), &events)
         await session.reattach()
         _ = await through(.attached, &events)
         #expect(signer.messages.count == 1)
@@ -423,7 +576,7 @@ struct TerminalSessionTests {
 
     @Test func aRelaunchAttachesWithASignatureAndGoesOnNumbering() async throws {
         let (first, _, connection) = try await open()
-        await first.send(bytes("a"))
+        try await first.send(bytes("a"))
         try await eventually { await typed(first.id) == bytes("a") }
         await host.printed(bytes("shown"), in: first.id)
         connection.close()
@@ -432,7 +585,7 @@ struct TerminalSessionTests {
         let again = await connect()
         defer { again.close() }
         let session = try terminals.attach(to: first.id,signer: signer, size: size)
-        await session.send(bytes("b"))
+        try await session.send(bytes("b"))
         var events = session.events.makeAsyncIterator()
         #expect(await through(.attached, &events) == [.reattaching, .askingFaceID, .attached])
         #expect(await output(5, from: &events) == bytes("shown"))
@@ -443,8 +596,8 @@ struct TerminalSessionTests {
     // MARK: - Endings
 
     @Test(arguments: [
-        ("exited", TerminalEndReason.exited), ("closed", .closed), ("stopped_on_mac", .stoppedOnMac), ("revoked", .revoked),
-        ("away_too_long", .awayTooLong), ("app_closed", .appClosed), ("host_quit", .hostQuit), ("taken_over", .takenOver),
+        ("exited", TerminalEndReason.exited), ("closed", .closed), ("stopped", .stopped), ("revoked", .revoked),
+        ("away_too_long", .awayTooLong), ("host_quit", .hostQuit), ("taken_over", .takenOver),
         ("not_invented_yet", .unknown)
     ])
     func eachEndingIsSurfacedOnceAfterTheLastOutput(reason: String, expected: TerminalEndReason) async throws {
@@ -467,7 +620,7 @@ struct TerminalSessionTests {
         defer { connection.close() }
         await host.takeOver(session.id)
         #expect(await rest(of: &events) == [.ended(.closed(.takenOver))])
-        await session.send(bytes("x"))
+        try await session.send(bytes("x"))
         _ = try await connection.request(PingCommand())
         #expect(await host.commands.count { $0 == "terminal_attach" || $0 == "terminal_input" } == 0)
     }
@@ -475,10 +628,31 @@ struct TerminalSessionTests {
     @Test func anEndingWhileAwayIsLearntWhenAttaching() async throws {
         var (session, events, connection) = try await open()
         defer { connection.close() }
-        await host.dropConnections(thenEnd: session.id, reason: "stopped_on_mac")
+        await host.dropConnections(thenEnd: session.id, reason: "stopped")
         let seen = await rest(of: &events)
-        #expect(seen.filter { if case .ended = $0 { true } else { false } } == [.ended(.closed(.stoppedOnMac))])
+        #expect(seen.filter { if case .ended = $0 { true } else { false } } == [.ended(.closed(.stopped))])
         #expect(signer.messages.count == 1)
+    }
+
+    @Test(arguments: [true, false])
+    func anEndingWhileAwayTellsItsExitStatus(tokenExpired: Bool) async throws {
+        var (session, events, connection) = try await open()
+        defer { connection.close() }
+        if tokenExpired { await host.setTerminals { $0.now += .seconds(301) } }
+        await host.dropConnections(thenEnd: session.id, reason: "exited", exitStatus: 7)
+        #expect(await rest(of: &events).last == .ended(.closed(.exited, exitStatus: 7)))
+        #expect(signer.messages.count == (tokenExpired ? 2 : 1))
+    }
+
+    /// The ending went out on a connection that died before it arrived.
+    @Test func anEndingLostWithTheConnectionIsStillAnEnding() async throws {
+        var (session, events, connection) = try await open()
+        defer { connection.close() }
+        let id = session.id
+        await host.setTerminals { $0.sessions[id] = nil }
+        signer.whileAsking(nil)
+        await host.dropConnections()
+        #expect(await rest(of: &events).last == .ended(.closed(.unknown)))
     }
 
     @Test func anEndingTheHostForgotIsJustAnEnding() async throws {
@@ -527,7 +701,7 @@ struct TerminalSessionTests {
         let (session, _, connection) = try await open()
         defer { connection.close() }
         await host.setTerminals { $0.inputFaults = [.hold] }
-        await session.send(bytes("hunter2"))
+        try await session.send(bytes("hunter2"))
         expectNothing(of: "hunter2", in: session)
     }
 }

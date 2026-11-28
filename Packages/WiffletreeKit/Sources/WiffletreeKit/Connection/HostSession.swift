@@ -11,7 +11,9 @@ actor HostSession {
     private let channel: any MessageChannel
     private let onEvent: @Sendable (HostEvent) -> Void
     private var pending: [String: CheckedContinuation<Data, any Error>] = [:]
-    private var terminalSinks: [UUID: AsyncStream<TerminalMessage>.Continuation] = [:]
+    private var terminalSinks: [UUID: AsyncStream<TerminalInbox.Item>.Continuation] = [:]
+    /// Inboxes told where among the messages the reply to a request came.
+    private var replyMarks: [String: AsyncStream<TerminalInbox.Item>.Continuation] = [:]
     private var endedWith: ConnectionError?
     private var reader: Task<ConnectionError, Never>?
 
@@ -78,10 +80,19 @@ actor HostSession {
         return try await send(line)
     }
 
-    /// Sends a terminal's command, only to a host that offers terminals.
-    func terminalRequest<Command: TerminalCommand>(_ command: Command) async throws(ConnectionError) -> Command.Reply {
+    /// Sends a terminal's command, only to a host that offers terminals. `inbox` is told where
+    /// the reply came among its messages, refused or not.
+    func terminalRequest<Command: TerminalCommand>(_ command: Command, marking inbox: TerminalInbox? = nil) async throws(ConnectionError) -> Command.Reply {
+        let line = requestLine(command)
+        replyMarks[line.id] = inbox?.sink
+        // Unless the reply's frame already did.
+        defer { markReply(to: line.id) }
         guard welcome.capabilities.contains("terminal") else { throw .terminalNotOffered }
-        return try await send(requestLine(command))
+        return try await send(line)
+    }
+
+    private func markReply(to id: String) {
+        replyMarks.removeValue(forKey: id)?.yield(.reply)
     }
 
     private func requestLine<Command: HostCommand>(_ command: Command) -> RequestLine<Command> {
@@ -139,7 +150,7 @@ actor HostSession {
     }
 
     /// Yields every terminal message from now on, and finishes when the connection drops.
-    func deliverTerminalMessages(to sink: AsyncStream<TerminalMessage>.Continuation) {
+    func deliverTerminalMessages(to sink: AsyncStream<TerminalInbox.Item>.Continuation) {
         guard endedWith == nil else { return sink.finish() }
         let id = UUID()
         terminalSinks[id] = sink
@@ -182,13 +193,14 @@ actor HostSession {
         if let event = frame.event {
             onEvent(event)
         } else if let message = frame.terminalMessage {
-            for sink in terminalSinks.values { sink.yield(message) }
+            for sink in terminalSinks.values { sink.yield(.message(message)) }
         } else if let id = frame.id {
             resolve(id, with: frame.error.map { .failure(ConnectionError.commandFailed($0)) } ?? .success(Data(text.utf8)))
         }
     }
 
     private func resolve(_ id: String, with result: Result<Data, ConnectionError>) {
+        markReply(to: id)
         pending.removeValue(forKey: id)?.resume(with: result.mapError { $0 })
     }
 }

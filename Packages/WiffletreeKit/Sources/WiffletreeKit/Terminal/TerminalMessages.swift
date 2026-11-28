@@ -17,10 +17,10 @@ public enum TerminalEndReason: String, Sendable {
     case exited
     /// The device closed it.
     case closed
-    case stoppedOnMac = "stopped_on_mac"
+    /// Stopped on the host, or from another device.
+    case stopped
     case revoked
     case awayTooLong = "away_too_long"
-    case appClosed = "app_closed"
     case hostQuit = "host_quit"
     /// Another connection attached to it; the session lives on there.
     case takenOver = "taken_over"
@@ -39,18 +39,29 @@ struct TerminalOutputMessage: Decodable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey { case terminalID = "terminalId", offset, bytes }
 }
 
-struct TerminalClosedMessage: Decodable, Equatable, Sendable {
-    let terminalID: String
+/// How a terminal ended, in `terminal_closed` and in the answer to an attach.
+struct TerminalEnd: Decodable, Equatable, Sendable {
     let reason: TerminalEndReason
     let exitStatus: Int?
 
-    private enum CodingKeys: String, CodingKey { case terminalID = "terminalId", reason, exitStatus }
+    private enum CodingKeys: String, CodingKey { case reason, exitStatus }
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        terminalID = try container.decode(String.self, forKey: .terminalID)
         reason = TerminalEndReason(rawValue: try container.decode(String.self, forKey: .reason)) ?? .unknown
         exitStatus = try container.decodeIfPresent(Int.self, forKey: .exitStatus)
+    }
+}
+
+struct TerminalClosedMessage: Decodable, Equatable, Sendable {
+    let terminalID: String
+    let end: TerminalEnd
+
+    private enum CodingKeys: String, CodingKey { case terminalID = "terminalId" }
+
+    init(from decoder: any Decoder) throws {
+        terminalID = try decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .terminalID)
+        end = try TerminalEnd(from: decoder)
     }
 }
 

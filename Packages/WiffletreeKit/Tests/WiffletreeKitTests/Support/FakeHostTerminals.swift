@@ -6,7 +6,7 @@ import Foundation
 struct FakeTerminals {
     /// What happens to the next input, instead of applying and answering it.
     enum InputFault {
-        case dropBeforeApplying, dropAfterApplying, hold
+        case dropBeforeApplying, dropAfterApplying, hold, full
         case refuse(String)
     }
 
@@ -21,7 +21,8 @@ struct FakeTerminals {
         var nextInput: UInt64 = 1
         var size: [Int]
         var token: Data
-        var tokenExpired = false
+        /// When the last Face ID signature was, by `FakeTerminals.now`.
+        var signedAt: Duration
     }
 
     static let ringLimit = 1024 * 1024
@@ -29,22 +30,31 @@ struct FakeTerminals {
     static let pieceLimit = 64 * 1024
 
     var enabled = false
-    var appOpen = true
+    var networkAllowed = true
+    /// The monotonic clock tokens expire by.
+    var now = Duration.zero
     var key: Data?
     var pendingKey: Data?
     var nonces: [ObjectIdentifier: Data] = [:]
     var sessions: [String: Session] = [:]
-    /// Sessions that ended while detached, with their last token.
-    var ended: [String: (reason: String, token: Data)] = [:]
+    /// Sessions that ended while detached.
+    var ended: [String: (session: Session, reason: String, exitStatus: Int?)] = [:]
+    var turnedOff: [(device: String, terminal: String?)] = []
     var inputFaults: [InputFault] = []
     /// The seq of each input that came, applied or not.
     var inputSeqs: [UInt64] = []
     var acks: [UInt64] = []
     var froms: [UInt64] = []
+    /// Every piece of input that came, in order.
+    var inputs: [Data] = []
     /// Refuses the next attach with these words.
     var attachRefusal: String?
+    /// Sent to the connection just before the reply to its next attach, such as old output.
+    var beforeAttachReply: [String] = []
     /// Sends output before the reply to `open`.
     var printsBeforeOpenReply: Data?
+
+    static let tokenLife = Duration.seconds(300)
 
     mutating func detachAll() {
         for id in sessions.keys {
@@ -61,6 +71,7 @@ struct FakeTerminals {
 
 extension FakeHost {
     private struct Refusal: Error { let words: String }
+    private struct FaceIDNeeded: Error {}
 
     /// Offers terminals with `key` allowed, as the human does after an enrolment.
     func allowTerminals(key: Data) {
@@ -97,15 +108,15 @@ extension FakeHost {
     }
 
     /// Drops every connection, and the session ends before any comes back.
-    func dropConnections(thenEnd id: String, reason: String) async {
+    func dropConnections(thenEnd id: String, reason: String, exitStatus: Int? = nil) async {
         dropConnections()
-        await endTerminal(id, reason: reason)
+        await endTerminal(id, reason: reason, exitStatus: exitStatus)
     }
 
     func endTerminal(_ id: String, reason: String, exitStatus: Int? = nil) async {
         guard let session = terminals.sessions.removeValue(forKey: id) else { return }
         guard let channel = session.channel else {
-            terminals.ended[id] = (reason, session.token)
+            terminals.ended[id] = (session, reason, exitStatus)
             return
         }
         for (offset, chunk) in chunks(of: session, upTo: session.printed.count) {
@@ -162,8 +173,22 @@ extension FakeHost {
                 terminals.enabled = false
                 for session in terminals.sessions.keys { await endTerminal(session, reason: "revoked") }
                 return try await answer()
+            case "terminal_devices":
+                return try await answer(["devices": terminalDevices()])
+            case "terminal_turn_off":
+                precondition(command.keys.contains("terminal_id"))
+                terminals.turnedOff.append((command["device_id"] as! String, command["terminal_id"] as? String))
+                if let stopped = command["terminal_id"] as? String {
+                    await endTerminal(stopped, reason: "stopped")
+                } else {
+                    terminals.enabled = false
+                    terminals.key = nil
+                    for session in terminals.sessions.keys { await endTerminal(session, reason: "revoked") }
+                }
+                return try await answer()
             default:
                 guard terminals.enabled else { throw Refusal(words: "Terminal is off for this device. Allow it on \(name)") }
+                guard terminals.networkAllowed else { throw Refusal(words: "Connect to your VPN to use Terminal on \(name)") }
             }
             switch type {
             case "terminal_nonce":
@@ -171,15 +196,13 @@ extension FakeHost {
                 terminals.nonces[ObjectIdentifier(channel)] = nonce
                 try await answer(["nonce": nonce.base64EncodedString()])
             case "terminal_open":
-                try requireAppOpen()
                 try checkSignature(.open, data("signature"), nonce: data("nonce"), terminalID: "", from: device, on: channel)
                 let opened = UUID().uuidString
                 let token = Self.randomToken()
-                terminals.sessions[opened] = .init(channel: channel, size: size, token: token)
+                terminals.sessions[opened] = .init(channel: channel, size: size, token: token, signedAt: terminals.now)
                 if let early = terminals.printsBeforeOpenReply { await printed(early, in: opened) }
-                try await answer(["terminal_id": opened, "resume_token": token.base64EncodedString()])
+                try await answer(["opened": ["terminal_id": opened, "resume_token": token.base64EncodedString()]])
             case "terminal_attach":
-                try requireAppOpen()
                 try await attach(terminalID, command, size, data: data, from: device, on: channel, answer: answer)
             case "terminal_input":
                 try await input(terminalID, seq: (command["seq"] as! NSNumber).uint64Value, data("bytes")!, on: channel, answer: answer)
@@ -204,9 +227,8 @@ extension FakeHost {
             }
         } catch let refusal as Refusal {
             try await channel.send(Self.line(["version": 2, "id": id, "result": NSNull(), "error": refusal.words]))
-            if type == "terminal_attach", refusal.words == "That terminal has ended", let remembered = terminals.ended[terminalID] {
-                try await channel.send(Self.closed(terminalID, remembered.reason, nil))
-            }
+        } catch is FaceIDNeeded {
+            try await answer(["face_id_needed": [String: Any]()])
         }
     }
 
@@ -218,16 +240,23 @@ extension FakeHost {
             terminals.attachRefusal = nil
             throw Refusal(words: refusal)
         }
-        let session = terminals.sessions[id]
+        // The check comes first, and says nothing about whether the session exists.
         if let token = data("resume_token") {
-            let expected = session.map { $0.tokenExpired ? nil : $0.token } ?? terminals.ended[id]?.token
-            guard token == expected else { throw Refusal(words: "Face ID is needed again") }
+            let held = terminals.sessions[id] ?? terminals.ended[id]?.session
+            guard let held, token == held.token, terminals.now < held.signedAt + FakeTerminals.tokenLife else { throw FaceIDNeeded() }
         } else {
             try checkSignature(.attach, data("signature"), nonce: data("nonce"), terminalID: id, from: device, on: channel)
             terminals.sessions[id]?.token = Self.randomToken()
-            terminals.sessions[id]?.tokenExpired = false
+            let now = terminals.now
+            terminals.sessions[id]?.signedAt = now
+        }
+        if let ended = terminals.ended[id] {
+            return try await answer(["ended": ["reason": ended.reason, "exit_status": ended.exitStatus.map { $0 as Any } ?? NSNull(), "later": 1] as [String: Any]])
         }
         guard let session = terminals.sessions[id] else { throw Refusal(words: "That terminal has ended") }
+        for line in terminals.beforeAttachReply { try await channel.send(line) }
+        terminals.beforeAttachReply = []
+        if let old = session.channel, old !== channel { try? await old.send(Self.closed(id, "taken_over", nil)) }
         let asked = (command["from"] as! NSNumber).intValue
         terminals.froms.append(UInt64(asked))
         guard asked <= session.printed.count else { throw Refusal(words: "The terminal has not printed that much") }
@@ -236,7 +265,7 @@ extension FakeHost {
         terminals.sessions[id]!.size = size
         terminals.sessions[id]!.sent = from
         terminals.sessions[id]!.acked = from
-        try await answer(["from": from, "next_input": session.nextInput, "resume_token": session.token.base64EncodedString()])
+        try await answer(["attached": ["from": from, "next_input": session.nextInput, "resume_token": session.token.base64EncodedString()] as [String: Any]])
         // All of the ring is replayed; only reading on waits for acks.
         let replay = terminals.sessions[id]!
         terminals.sessions[id]!.sent = replay.printed.count
@@ -248,7 +277,8 @@ extension FakeHost {
     private func input(_ id: String, seq: UInt64, _ bytes: Data, on channel: PipeEnd, answer: ([String: Any]) async throws -> Void) async throws {
         let session = try attached(id, channel)
         terminals.inputSeqs.append(seq)
-        guard bytes.count <= FakeTerminals.pieceLimit else { throw Refusal(words: "Too much input at once") }
+        terminals.inputs.append(bytes)
+        guard !bytes.isEmpty, bytes.count <= FakeTerminals.pieceLimit else { throw Refusal(words: "Too much input at once") }
         guard seq <= session.nextInput else { throw Refusal(words: "Input is missing before that") }
         func apply() {
             guard seq == session.nextInput else { return }
@@ -258,7 +288,9 @@ extension FakeHost {
         switch terminals.inputFaults.isEmpty ? nil : terminals.inputFaults.removeFirst() {
         case nil:
             apply()
-            try await answer(["next_input": Int(terminals.sessions[id]!.nextInput)])
+            try await answer(["next_input": Int(terminals.sessions[id]!.nextInput), "full": false])
+        case .full:
+            try await answer(["next_input": Int(session.nextInput), "full": true])
         case .dropBeforeApplying:
             dropConnections()
         case .dropAfterApplying:
@@ -276,10 +308,6 @@ extension FakeHost {
         return session
     }
 
-    private func requireAppOpen() throws {
-        guard terminals.appOpen else { throw Refusal(words: "Open Wiffletree on \(name) to use Terminal") }
-    }
-
     /// Spends the connection's nonce and checks the signature over bytes put together here, not
     /// by the code under test.
     private func checkSignature(
@@ -293,30 +321,38 @@ extension FakeHost {
         guard let spent, spent == nonce, let signature, let key = terminals.key,
               let parsed = try? P256.Signing.ECDSASignature(rawRepresentation: signature),
               try P256.Signing.PublicKey(x963Representation: key).isValidSignature(parsed, for: message)
-        else { throw Refusal(words: "Face ID is needed again") }
+        else { throw FaceIDNeeded() }
     }
 
     private func status() -> [String: Any] {
         [
             "enabled": terminals.enabled, "pending": terminals.pendingKey != nil,
-            "key_id": terminals.key.map { KeyID(publicKey: $0).hex as Any } ?? NSNull(), "app_open": terminals.appOpen,
-            "sessions": terminals.sessions.map { id, session in [
-                "terminal_id": id, "opened_at": 1_795_000_000_000, "attached": session.channel != nil,
-                "ends_at": session.channel == nil ? 1_795_000_600_000 as Any : NSNull()
-            ] as [String: Any] },
+            "key_id": terminals.key.map { KeyID(publicKey: $0).hex as Any } ?? NSNull(), "network_allowed": terminals.networkAllowed,
+            "sessions": summaries(),
             "a_field_from_the_future": true
         ]
+    }
+
+    private func summaries() -> [[String: Any]] {
+        terminals.sessions.map { id, session in [
+            "terminal_id": id, "opened_at": 1_795_000_000_000, "attached": session.channel != nil,
+            "ends_at": session.channel == nil ? 1_795_000_600_000 as Any : NSNull()
+        ] }
+    }
+
+    private func terminalDevices() -> [[String: Any]] {
+        devices.keys.map { ["device_id": $0.hex, "name": "Michael's iPhone", "enabled": terminals.enabled, "sessions": summaries(), "later": 1] }
     }
 
     private static func randomToken() -> Data {
         SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
     }
 
-    private static func output(_ id: String, _ offset: Int, _ bytes: Data) -> String {
+    static func output(_ id: String, _ offset: Int, _ bytes: Data) -> String {
         line(["terminal_output": ["terminal_id": id, "offset": offset, "bytes": bytes.base64EncodedString(), "later": 1] as [String: Any]])
     }
 
-    private static func closed(_ id: String, _ reason: String, _ exitStatus: Int?) -> String {
+    static func closed(_ id: String, _ reason: String, _ exitStatus: Int?) -> String {
         line(["terminal_closed": ["terminal_id": id, "reason": reason, "exit_status": exitStatus.map { $0 as Any } ?? NSNull(), "later": 1] as [String: Any]])
     }
 }

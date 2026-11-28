@@ -11,29 +11,31 @@ struct TerminalStatusCommand: TerminalCommand {
     static let type = "terminal_status"
 }
 
+/// An open terminal.
+public struct TerminalSummary: Decodable, Equatable, Sendable {
+    public let terminalID: String
+    /// Unix milliseconds.
+    public let openedAt: Int64
+    /// Whether a connection is attached to it.
+    public let attached: Bool
+    /// When it ends unless a connection attaches, in Unix milliseconds.
+    public let endsAt: Int64?
+
+    private enum CodingKeys: String, CodingKey { case terminalID = "terminalId", openedAt, attached, endsAt }
+}
+
 public struct TerminalStatus: Decodable, Equatable, Sendable {
-    public struct Session: Decodable, Equatable, Sendable {
-        public let terminalID: String
-        /// Unix milliseconds.
-        public let openedAt: Int64
-        /// Whether a connection is attached to it.
-        public let attached: Bool
-        /// When it ends unless a connection attaches, in Unix milliseconds.
-        public let endsAt: Int64?
-
-        private enum CodingKeys: String, CodingKey { case terminalID = "terminalId", openedAt, attached, endsAt }
-    }
-
     /// Whether this device's Terminal switch is on.
     public let enabled: Bool
     /// Whether a request to use a key waits for the human at the host.
     public let pending: Bool
+    /// The enrolled key in force, never the pending one.
     public let keyID: KeyID?
-    /// Whether the Wiffletree app is open on the host, which opening and attaching need.
-    public let appOpen: Bool
-    public let sessions: [Session]
+    /// Whether this connection comes from a network the host allows terminals from.
+    public let networkAllowed: Bool
+    public let sessions: [TerminalSummary]
 
-    private enum CodingKeys: String, CodingKey { case enabled, pending, keyID = "keyId", appOpen, sessions }
+    private enum CodingKeys: String, CodingKey { case enabled, pending, keyID = "keyId", networkAllowed, sessions }
 }
 
 /// Asks the human at the host to let this device use terminals with a key. It replaces the
@@ -53,6 +55,44 @@ struct TerminalEnrollCommand: TerminalCommand {
 struct TerminalForgetCommand: TerminalCommand {
     typealias Reply = NoReply
     static let type = "terminal_forget"
+}
+
+// MARK: - Cutting a device off
+
+/// Every device's terminals.
+struct TerminalDevicesCommand: TerminalCommand {
+    struct Reply: Decodable, Sendable {
+        let devices: [TerminalDevice]
+    }
+    static let type = "terminal_devices"
+}
+
+/// A device paired with the host, and its open terminals.
+public struct TerminalDevice: Decodable, Equatable, Sendable {
+    public let deviceID: KeyID
+    public let name: String
+    /// Whether its Terminal switch is on.
+    public let enabled: Bool
+    public let sessions: [TerminalSummary]
+
+    private enum CodingKeys: String, CodingKey { case deviceID = "deviceId", name, enabled, sessions }
+}
+
+/// Ends a device's terminal or, with none named, turns its Terminal off.
+struct TerminalTurnOffCommand: TerminalCommand {
+    typealias Reply = NoReply
+    static let type = "terminal_turn_off"
+    let deviceID: KeyID
+    let terminalID: String?
+
+    private enum CodingKeys: String, CodingKey { case deviceID = "deviceId", terminalID = "terminalId" }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(deviceID, forKey: .deviceID)
+        // Null, not absent, when it is the whole device.
+        try container.encode(terminalID, forKey: .terminalID)
+    }
 }
 
 // MARK: - A session, which `TerminalSession` drives
@@ -77,11 +117,28 @@ struct TerminalNonceCommand: TerminalCommand {
 }
 
 struct TerminalOpenCommand: TerminalCommand {
-    struct Reply: Decodable, Sendable {
+    struct Opened: Decodable, Sendable {
         let terminalID: String
         let resumeToken: TerminalBytes
         private enum CodingKeys: String, CodingKey { case terminalID = "terminalId", resumeToken }
     }
+
+    enum Reply: Decodable, Sendable {
+        case opened(Opened)
+        case faceIDNeeded
+
+        private enum CodingKeys: String, CodingKey { case opened, faceIdNeeded }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            if container.contains(.faceIdNeeded) {
+                self = .faceIDNeeded
+            } else {
+                self = .opened(try container.decode(Opened.self, forKey: .opened))
+            }
+        }
+    }
+
     static let type = "terminal_open"
     let nonce: TerminalBytes
     let signature: TerminalBytes
@@ -96,11 +153,30 @@ struct TerminalAttachCommand: TerminalCommand {
         case signature(TerminalBytes, nonce: TerminalBytes)
     }
 
-    struct Reply: Decodable, Sendable {
+    struct Attached: Decodable, Sendable {
         /// Where replay starts: later than asked when output was lost.
         let from: UInt64
         let nextInput: UInt64
         let resumeToken: TerminalBytes
+    }
+
+    enum Reply: Decodable, Sendable {
+        case attached(Attached)
+        case ended(TerminalEnd)
+        case faceIDNeeded
+
+        private enum CodingKeys: String, CodingKey { case attached, ended, faceIdNeeded }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            if container.contains(.faceIdNeeded) {
+                self = .faceIDNeeded
+            } else if container.contains(.ended) {
+                self = .ended(try container.decode(TerminalEnd.self, forKey: .ended))
+            } else {
+                self = .attached(try container.decode(Attached.self, forKey: .attached))
+            }
+        }
     }
 
     static let type = "terminal_attach"
@@ -130,6 +206,8 @@ struct TerminalAttachCommand: TerminalCommand {
 struct TerminalInputCommand: TerminalCommand {
     struct Reply: Decodable, Sendable {
         let nextInput: UInt64
+        /// The host had no room for it, and applied nothing.
+        let full: Bool
     }
     static let type = "terminal_input"
     let terminalID: String
@@ -167,9 +245,22 @@ struct TerminalCloseCommand: TerminalCommand {
     private enum CodingKeys: String, CodingKey { case terminalID = "terminalId" }
 }
 
-/// The host's refusals the client acts on, in the contract's words.
-enum TerminalRefusal {
-    /// The signature, nonce or resume token is wrong, spent or expired.
-    static let faceIDNeeded = ConnectionError.commandFailed("Face ID is needed again")
-    static let ended = ConnectionError.commandFailed("That terminal has ended")
+/// What a terminal refuses before the host does.
+public enum TerminalError: Error, Equatable, Sendable {
+    /// The host did not accept the signature.
+    case faceIDNeeded
+    /// The host allows no terminal from this network, so Face ID was not asked.
+    case networkNotAllowed
+    /// As much as may wait for the host already does; none of it was taken.
+    case inputFull
+}
+
+extension TerminalError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .faceIDNeeded: "Face ID is needed again."
+        case .networkNotAllowed: "Connect to your VPN to use Terminal."
+        case .inputFull: "The terminal isn't taking any more input yet."
+        }
+    }
 }

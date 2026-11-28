@@ -63,6 +63,31 @@ struct TerminalProtocolTests {
             == ["type": "terminal_resize", "terminal_id": "t", "cols": 80, "rows": 24])
         #expect(try json(TerminalAckCommand(terminalID: "t", offset: 9)) == ["type": "terminal_ack", "terminal_id": "t", "offset": 9])
         #expect(try json(TerminalCloseCommand(terminalID: "t")) == ["type": "terminal_close", "terminal_id": "t"])
+        #expect(try json(TerminalDevicesCommand()) == ["type": "terminal_devices"])
+        #expect(try json(TerminalTurnOffCommand(deviceID: deviceID, terminalID: "t"))
+            == ["type": "terminal_turn_off", "device_id": AnyHashable(deviceID.hex), "terminal_id": "t"])
+        #expect(try json(TerminalTurnOffCommand(deviceID: deviceID, terminalID: nil))
+            == ["type": "terminal_turn_off", "device_id": AnyHashable(deviceID.hex), "terminal_id": NSNull()])
+    }
+
+    @Test func openAndAttachAnswerWithOneNamedResult() throws {
+        func attach(_ json: String) throws -> TerminalAttachCommand.Reply {
+            try HostJSON.decoder.decode(TerminalAttachCommand.Reply.self, from: Data(json.utf8))
+        }
+        func open(_ json: String) throws -> TerminalOpenCommand.Reply {
+            try HostJSON.decoder.decode(TerminalOpenCommand.Reply.self, from: Data(json.utf8))
+        }
+        guard case .attached(let attached) = try attach(#"{"attached":{"from":7,"next_input":3,"resume_token":"AQID","later":1}}"#),
+              case .ended(let end) = try attach(#"{"ended":{"reason":"from_the_future","exit_status":2}}"#),
+              case .faceIDNeeded = try attach(#"{"face_id_needed":{}}"#),
+              case .opened(let opened) = try open(#"{"opened":{"terminal_id":"t","resume_token":"AQID"}}"#),
+              case .faceIDNeeded = try open(#"{"face_id_needed":{}}"#)
+        else { throw ConnectionError.unexpectedMessage("another result") }
+        #expect(attached.from == 7 && attached.nextInput == 3)
+        #expect(end.reason == .unknown && end.exitStatus == 2)
+        #expect(opened.terminalID == "t")
+        #expect(throws: DecodingError.self) { try attach("{}") }
+        #expect(throws: DecodingError.self) { try open("{}") }
     }
 
     @Test func sizesStayWithinWhatTheHostAccepts() {
@@ -77,25 +102,26 @@ struct TerminalProtocolTests {
             if case .closed(let closed) = try message(json) { closed } else { nil }
         }
         let unknown = try #require(try closed(#"{"terminal_closed":{"terminal_id":"t","reason":"swallowed_by_a_whale","exit_status":null,"later":1}}"#))
-        #expect(unknown.terminalID == "t" && unknown.reason == .unknown && unknown.exitStatus == nil)
+        #expect(unknown.terminalID == "t" && unknown.end.reason == .unknown && unknown.end.exitStatus == nil)
         let exited = try #require(try closed(#"{"terminal_closed":{"terminal_id":"t","reason":"exited","exit_status":130}}"#))
-        #expect(exited.terminalID == "t" && exited.reason == .exited && exited.exitStatus == 130)
+        #expect(exited.terminalID == "t" && exited.end.reason == .exited && exited.end.exitStatus == 130)
         #expect(try message(#"{"terminal_output":{"terminal_id":"t","offset":5,"bytes":"AQID","later":1}}"#)
             == .output(TerminalOutputMessage(terminalID: "t", offset: 5, bytes: TerminalBytes(Data([1, 2, 3])))))
     }
 
-    @Test func nothingTypedShownOrSecretIsInADescription() {
+    @Test func nothingTypedShownOrSecretIsInADescription() throws {
         let secret = TerminalBytes(Data("hunter2".utf8))
         var queue = TerminalInputQueue()
-        queue.append(secret.data)
+        try queue.append(secret.data)
         _ = queue.next()
-        queue.append(secret.data)
+        try queue.append(secret.data)
         let values: [Any] = [
             secret,
             TerminalInputCommand(terminalID: "t", seq: 1, bytes: secret),
             TerminalOpenCommand(nonce: secret, signature: secret, cols: 1, rows: 1),
             TerminalAttachCommand(terminalID: "t", from: 0, size: TerminalSize(cols: 1, rows: 1), proof: .token(secret)),
-            TerminalAttachCommand.Reply(from: 0, nextInput: 1, resumeToken: secret),
+            TerminalAttachCommand.Reply.attached(.init(from: 0, nextInput: 1, resumeToken: secret)),
+            TerminalOpenCommand.Reply.opened(.init(terminalID: "t", resumeToken: secret)),
             TerminalSession.Event.output(TerminalOutput(offset: 0, bytes: secret)),
             queue
         ]
@@ -119,28 +145,41 @@ func expectNothing(of text: String, in value: Any) {
 }
 
 struct TerminalInputQueueTests {
-    @Test func aLongPasteIsSplitAndNumbered() {
+    @Test func aLongPasteIsSplitAndNumbered() throws {
         var queue = TerminalInputQueue()
         let paste = Data((0..<150_000).map { UInt8(truncatingIfNeeded: $0) })
-        queue.append(paste)
+        try queue.append(paste)
         var sent: [TerminalInputQueue.Piece] = []
         while let piece = queue.next() {
             sent.append(piece)
-            queue.hostExpects(piece.seq + 1)
+            try queue.hostExpects(piece.seq + 1)
         }
         #expect(sent.map(\.seq) == [1, 2, 3])
         #expect(sent.map(\.bytes.data.count) == [65_536, 65_536, 18_928])
         #expect(Data(sent.flatMap(\.bytes.data)) == paste)
     }
 
-    @Test func anUnappliedPieceKeepsItsNumberAndBytes() {
+    @Test func aPieceOnceNumberedKeepsItsNumberAndBytes() throws {
         var queue = TerminalInputQueue()
-        queue.append(Data("ab".utf8))
+        try queue.append(Data("ab".utf8))
         let piece = queue.next()
-        queue.append(Data("cd".utf8))
-        queue.hostExpects(1)
+        try queue.append(Data("cd".utf8))
+        try queue.hostExpects(1)
         #expect(queue.next() == piece)
-        queue.hostExpects(2)
+        try queue.hostExpects(2)
         #expect(queue.next() == .init(seq: 2, bytes: TerminalBytes(Data("cd".utf8))))
+        // A host that lost what it applied would have other bytes under a number already used.
+        #expect(throws: ConnectionError.self) { try queue.hostExpects(1) }
+    }
+
+    @Test func atMostOneMebibyteWaitsThePieceWithTheHostIncluded() throws {
+        var queue = TerminalInputQueue()
+        try queue.append(Data(count: TerminalInputQueue.limit - 1))
+        _ = queue.next()
+        #expect(throws: TerminalError.inputFull) { try queue.append(Data(count: 2)) }
+        try queue.append(Data(count: 1))
+        #expect(throws: TerminalError.inputFull) { try queue.append(Data(count: 1)) }
+        try queue.hostExpects(2)
+        try queue.append(Data(count: TerminalInputQueue.pieceLimit))
     }
 }

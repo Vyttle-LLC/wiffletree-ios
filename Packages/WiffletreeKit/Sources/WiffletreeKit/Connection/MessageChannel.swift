@@ -56,6 +56,8 @@ public enum ConnectionError: Error, Equatable, Sendable {
     case notConnected
     /// A step waited too long for the host.
     case timedOut
+    /// The host does not offer terminals to this device. Nothing was sent.
+    case terminalNotOffered
 }
 
 extension ConnectionError: LocalizedError {
@@ -72,6 +74,7 @@ extension ConnectionError: LocalizedError {
         case .closed: "The connection to the host closed."
         case .notConnected: "Not connected to the host. Try again."
         case .timedOut: "The host took too long to answer."
+        case .terminalNotOffered: "This host does not offer Terminal to this iPhone."
         }
     }
 

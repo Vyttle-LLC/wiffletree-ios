@@ -147,11 +147,17 @@ struct RequestLine<Command: HostCommand>: Encodable {
     }
 }
 
-/// What a frame from the host is: a response by `id`, or an event.
+/// What a frame from the host is: a response by `id`, an event, or a terminal's message.
 struct InboundFrame: Decodable {
     let id: String?
     let error: String?
     let event: HostEvent?
+    let terminalOutput: TerminalOutput?
+    let terminalClosed: TerminalClosed?
+
+    var terminalMessage: TerminalMessage? {
+        terminalOutput.map(TerminalMessage.output) ?? terminalClosed.map(TerminalMessage.closed)
+    }
 }
 
 /// A response's `result`, as the command's reply type.

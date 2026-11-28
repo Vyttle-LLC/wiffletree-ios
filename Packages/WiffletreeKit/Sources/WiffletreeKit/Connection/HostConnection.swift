@@ -16,6 +16,12 @@ public protocol HostConnection: Sendable {
     /// The app is back in the foreground: try again now if waiting, else check the connection
     /// survived the time the app was suspended.
     func reconnectNow()
+    /// The live connection for a terminal to run over, or why there is none, as `request` waits
+    /// for it. Throws `terminalNotOffered` when the host does not offer the `terminal` capability.
+    func terminalLink() async throws -> any TerminalLink
+    /// `terminalLink`, waiting for as many tries as it takes to connect, and for a connection
+    /// other than `dropped`.
+    func terminalLink(after dropped: (any TerminalLink)?) async throws -> any TerminalLink
     /// Ends the connection and both streams for good.
     func close()
     /// Whether this is the built-in demo host, which the app marks as such.
@@ -92,11 +98,23 @@ public final class RemoteHostConnection: HostConnection {
         var cursor: Cursor?
         /// Requests waiting for the try in progress.
         var waiters: [UUID: CheckedContinuation<HostSession, any Error>] = [:]
+        /// Terminals waiting for the next connection, over as many tries as it takes.
+        var terminalWaiters: [CheckedContinuation<HostSession, any Error>] = []
         var runner: Task<Void, Never>?
         /// The pause before the next try, which `reconnectNow` cuts short.
         var pause: Task<Void, Never>?
         /// `reconnectNow` came with no session and no pause yet: skip the next pause.
         var retryNow = false
+
+        mutating func takeWaiters(withTerminals: Bool) -> [CheckedContinuation<HostSession, any Error>] {
+            var taken = Array(waiters.values)
+            waiters = [:]
+            if withTerminals {
+                taken += terminalWaiters
+                terminalWaiters = []
+            }
+            return taken
+        }
     }
 
     /// Starts connecting at once. Call `close()` when done; until then the connection keeps
@@ -132,6 +150,32 @@ public final class RemoteHostConnection: HostConnection {
 
     public func request<Command: HostCommand>(_ command: Command) async throws -> Command.Reply {
         try await currentSession().request(command)
+    }
+
+    public func terminalLink() async throws -> any TerminalLink {
+        try await terminalLink(on: currentSession())
+    }
+
+    public func terminalLink(after dropped: (any TerminalLink)?) async throws -> any TerminalLink {
+        let session = try await withCheckedThrowingContinuation { continuation in
+            let ready: Result<HostSession, ConnectionError>? = shared.withLock { shared in
+                if let session = shared.session, session !== dropped { return .success(session) }
+                switch shared.state {
+                case .failed(let error): return .failure(error)
+                case .closed: return .failure(.closed)
+                case .connecting, .connected, .waiting:
+                    shared.terminalWaiters.append(continuation)
+                    return nil
+                }
+            }
+            if let ready { continuation.resume(with: ready.mapError { $0 }) }
+        }
+        return try terminalLink(on: session)
+    }
+
+    private func terminalLink(on session: HostSession) throws(ConnectionError) -> any TerminalLink {
+        guard session.offersTerminals else { throw .terminalNotOffered }
+        return session
     }
 
     public func reconnectNow() {
@@ -231,8 +275,7 @@ public final class RemoteHostConnection: HostConnection {
             shared.session = session
             shared.state = connected
             shared.retryNow = false
-            defer { shared.waiters = [:] }
-            return Array(shared.waiters.values)
+            return shared.takeWaiters(withTerminals: true)
         }
         guard let waiters else {
             await session.close()
@@ -291,8 +334,8 @@ public final class RemoteHostConnection: HostConnection {
             guard shared.state != .closed else { return nil }
             shared.state = state
             guard result != nil else { return [] }
-            defer { shared.waiters = [:] }
-            return Array(shared.waiters.values)
+            if case .waiting = state { return shared.takeWaiters(withTerminals: false) }
+            return shared.takeWaiters(withTerminals: true)
         }
         guard let waiters else { return }
         stateSink.yield(state)

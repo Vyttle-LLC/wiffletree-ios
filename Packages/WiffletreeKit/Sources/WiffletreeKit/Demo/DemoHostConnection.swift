@@ -94,6 +94,10 @@ public final class DemoHostConnection: HostConnection {
         try answer(command) as! Command.Reply
     }
 
+    public func terminalLink() async throws -> any TerminalLink {
+        throw Self.notAvailable
+    }
+
     public func close() {
         let ended = shared.withLock { shared -> (subscribers: [AsyncStream<HostEvent>.Continuation], replies: [Task<Void, Never>])? in
             guard !shared.isClosed else { return nil }

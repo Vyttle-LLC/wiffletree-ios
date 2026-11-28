@@ -18,6 +18,8 @@ struct TerminalInputQueue {
     private var unsent = TerminalBytes(Data())
     private var nextSeq: UInt64 = 1
 
+    var isEmpty: Bool { piece == nil && unsent.data.isEmpty }
+
     /// Takes all of `bytes`, or none of it when too much waits already.
     mutating func append(_ bytes: Data) throws(TerminalError) {
         let waiting = unsent.data.count + (piece?.bytes.data.count ?? 0)

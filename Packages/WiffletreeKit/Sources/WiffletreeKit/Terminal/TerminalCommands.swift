@@ -245,7 +245,7 @@ struct TerminalCloseCommand: TerminalCommand {
     private enum CodingKeys: String, CodingKey { case terminalID = "terminalId" }
 }
 
-/// What a terminal refuses before the host does.
+/// Why a terminal did not open, attach or take input, when the host gave no words for it.
 public enum TerminalError: Error, Equatable, Sendable {
     /// The host did not accept the signature.
     case faceIDNeeded

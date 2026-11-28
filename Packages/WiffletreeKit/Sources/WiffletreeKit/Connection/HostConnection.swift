@@ -94,6 +94,8 @@ public final class RemoteHostConnection: HostConnection {
         var waiters: [UUID: CheckedContinuation<HostSession, any Error>] = [:]
         /// Terminals waiting for the next connection, over as many tries as it takes.
         var terminalWaiters: [CheckedContinuation<HostSession, any Error>] = []
+        /// Told once when the connection stops for good.
+        var stopObservers: [UUID: @Sendable (ConnectionError) -> Void] = [:]
         var runner: Task<Void, Never>?
         /// The pause before the next try, which `reconnectNow` cuts short.
         var pause: Task<Void, Never>?
@@ -173,6 +175,33 @@ public final class RemoteHostConnection: HostConnection {
         }
     }
 
+    /// Why the connection stopped for good; nil while it has not.
+    var stopped: ConnectionError? {
+        shared.withLock { Self.stopped($0.state) }
+    }
+
+    private static func stopped(_ state: ConnectionState) -> ConnectionError? {
+        switch state {
+        case .failed(let error): error
+        case .closed: .closed
+        case .connecting, .connected, .waiting: nil
+        }
+    }
+
+    /// Tells `observer` once the connection stops for good, at once if it has.
+    func observeStop(_ id: UUID, _ observer: @escaping @Sendable (ConnectionError) -> Void) {
+        let stopped = shared.withLock { shared -> ConnectionError? in
+            let stopped = Self.stopped(shared.state)
+            if stopped == nil { shared.stopObservers[id] = observer }
+            return stopped
+        }
+        if let stopped { observer(stopped) }
+    }
+
+    func removeStopObserver(_ id: UUID) {
+        shared.withLock { _ = $0.stopObservers.removeValue(forKey: id) }
+    }
+
     public func reconnectNow() {
         let (session, pause) = shared.withLock { shared in
             if shared.session == nil && shared.pause == nil { shared.retryNow = true }
@@ -188,8 +217,9 @@ public final class RemoteHostConnection: HostConnection {
     public func close() {
         let (runner, session) = shared.withLock { ($0.runner, $0.session) }
         runner?.cancel()
-        Task { await session?.close() }
+        // First, so whoever loses the session finds the connection stopped.
         settle(.closed, waitersGet: .failure(.closed))
+        Task { await session?.close() }
         eventSink.finish()
         stateSink.finish()
     }
@@ -334,6 +364,13 @@ public final class RemoteHostConnection: HostConnection {
         }
         guard let waiters else { return }
         stateSink.yield(state)
+        if let error = Self.stopped(state) {
+            let observers = shared.withLock { shared in
+                defer { shared.stopObservers = [:] }
+                return Array(shared.stopObservers.values)
+            }
+            for observer in observers { observer(error) }
+        }
         if let result {
             for waiter in waiters { waiter.resume(with: result.mapError { $0 }) }
         }

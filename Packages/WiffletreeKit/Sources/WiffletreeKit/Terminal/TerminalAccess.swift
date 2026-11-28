@@ -2,8 +2,8 @@ import Foundation
 import Synchronization
 
 /// The only way to a host's terminals. Give it to the host's connections as they are made, and
-/// to the terminal's own screens; a `HostConnection` does not lead to it. It holds no session,
-/// token or signer.
+/// to the terminal's own screens; a `HostConnection` does not lead to it. It holds no
+/// token or signer, and a session only for as long as something else does.
 public final class TerminalAccess: Sendable {
     private enum Host {
         case notConnected
@@ -12,6 +12,7 @@ public final class TerminalAccess: Sendable {
     }
 
     private let host: Mutex<Host>
+    private let sessions = TerminalSessions()
 
     /// Reaches nothing until a `RemoteHostConnection` is made with it, then the latest one.
     public convenience init() {
@@ -68,13 +69,17 @@ public final class TerminalAccess: Sendable {
     /// Opens a new shell, asking the signer once. Throws the signer's error, a
     /// `TerminalError`, or the host's refusal. A network not allowed asks the signer nothing.
     public func open(signer: any TerminalSigner, size: TerminalSize) async throws -> TerminalSession {
-        try await TerminalSession.open(on: connection(), signer: signer, size: size)
+        try await TerminalSession.open(on: connection(), signer: signer, size: size, in: sessions)
     }
 
     /// A shell this device left open, such as one `status` names after the app was killed. It
-    /// attaches once connected, asking the signer, and shows what the host still has.
+    /// attaches once connected, asking the signer, and shows what the host still has. A shell already
+    /// driven here, by `open` or `attach`, keeps its one session, which is returned as it is.
     public func attach(to id: String, signer: any TerminalSigner, size: TerminalSize) throws -> TerminalSession {
-        TerminalSession.attach(to: id, on: try connection(), signer: signer, size: size)
+        let connection = try connection()
+        return sessions.session(of: id, on: connection) {
+            TerminalSession.attach(to: id, on: connection, signer: signer, size: size, in: sessions)
+        }
     }
 
     private func connection() throws(ConnectionError) -> RemoteHostConnection {

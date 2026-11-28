@@ -148,7 +148,8 @@ public actor TerminalSession {
         sendSize()
     }
 
-    /// The view has drawn the output up to `offset`, an output's `end`.
+    /// The output up to `offset`, an output's `end`, has been applied to the terminal's screen
+    /// state: the view's feed has returned, whether or not its pixels were presented.
     public func drew(upTo offset: UInt64) {
         drawn = max(drawn, min(offset, received))
         let done = undrawn.prefix { $0.end <= drawn }

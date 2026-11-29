@@ -106,8 +106,6 @@ final class TerminalView: UIView {
     /// Before iOS suspends the app, whenever SwiftUI says it.
     @objc private func sceneWentToBackground() {
         model.appWentToBackground()
-        // On screen before the app is suspended, so coming back begins with it hidden.
-        CATransaction.flush()
     }
 
     /// A keyboard draws what is composed in a window of its own, which no cover is over.

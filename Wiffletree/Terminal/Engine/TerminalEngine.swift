@@ -14,7 +14,6 @@ enum TerminalRequest: Sendable, Equatable {
     case selectWord(x: Double, y: Double)
     case extendSelection(x: Double, y: Double)
     case endSelection
-    case clearSelection
     case selectAll
     case copy
 
@@ -43,7 +42,6 @@ struct TerminalFrame: Sendable, Equatable {
 
     let screen: GhosttyTerminal.Snapshot
     let size: Terminal.Size
-    let wantsMouse: Bool
     let links: [Link]
 }
 
@@ -81,8 +79,7 @@ actor GhosttyEngine: TerminalEngine {
     func frame() async throws -> TerminalFrame {
         let screen = try await terminal.snapshot()
         shown = screen
-        return TerminalFrame(
-            screen: screen, size: await terminal.size, wantsMouse: try await terminal.wantsMouse(), links: screen.printedLinks)
+        return TerminalFrame(screen: screen, size: await terminal.size, links: screen.printedLinks)
     }
 
     func apply(_ request: TerminalRequest) async throws -> TerminalOutcome {
@@ -118,7 +115,6 @@ actor GhosttyEngine: TerminalEngine {
             case .down: try await terminal.scroll(.by(1))
             }
         case .endSelection: try await terminal.releaseSelection()
-        case .clearSelection: try await terminal.clearSelection()
         case .selectAll: try await terminal.selectAll()
         case .copy:
             if let text = try await terminal.selectedText(), !text.isEmpty { return .copied(text) }

@@ -7,7 +7,6 @@ struct TerminalLink: Equatable {
     let url: URL
 
     var destination: String { url.absoluteString }
-    var host: String { url.host(percentEncoded: true) ?? "" }
 
     init?(_ text: String) {
         guard let url = URL(string: text), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),

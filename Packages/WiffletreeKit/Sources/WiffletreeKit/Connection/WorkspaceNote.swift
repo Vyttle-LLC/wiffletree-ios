@@ -8,8 +8,21 @@ public enum WorkspaceNote: Decodable, Equatable, Sendable {
     /// A kind this client does not know, or one oddly told.
     case unknown(String)
 
-    /// The most notes held of a snapshot.
+    /// The most notes about terminals held of a snapshot, and the most of any other.
     static let limit = 100
+
+    /// Counted apart, so no number of other notes takes the place of one about a terminal.
+    static func limited(_ notes: [WorkspaceNote]) -> [WorkspaceNote] {
+        var (terminals, others) = (0, 0)
+        return notes.filter { note in
+            if case .terminal = note {
+                terminals += 1
+                return terminals <= limit
+            }
+            others += 1
+            return others <= limit
+        }
+    }
 
     private enum CodingKeys: String, CodingKey { case note }
 

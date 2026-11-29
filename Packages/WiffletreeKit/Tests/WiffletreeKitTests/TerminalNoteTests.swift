@@ -56,13 +56,21 @@ struct TerminalNoteTests {
         let one = #"{"note": "terminal", "id": "\#(long)", "device_name": "\#(long)", "at": 1, "turned_off_by": "\#(long)"}"#
         let unknown = #"{"note": "\#(long)"}"#
         let notes = try snapshot(notes: "[" + Array(repeating: "\(one),\(unknown)", count: 500).joined(separator: ",") + "]").workspaceNotes
-        #expect(notes.count == WorkspaceNote.limit)
+        #expect(notes.count == 2 * WorkspaceNote.limit)
         for note in notes {
             switch note {
             case .terminal(let note): #expect(note.id.count == 256 && note.deviceName.count == 256 && note.turnedOffBy?.count == 256)
             case .unknown(let kind): #expect(kind.count == 256)
             }
         }
+    }
+
+    @Test func terminalNotesAreReadHoweverManyOthersComeFirst() throws {
+        let others = Array(repeating: #"{"note": "device_paired"}"#, count: 100)
+        let terminals = (0..<101).map { #"{"note": "terminal", "id": "n\#($0)", "device_name": "x", "at": 1}"# }
+        let notes = try snapshot(notes: "[" + (others + terminals).joined(separator: ",") + "]").workspaceNotes
+        let ids = notes.compactMap { if case .terminal(let note) = $0 { note.id } else { nil } }
+        #expect(ids == (0..<100).map { "n\($0)" })
     }
 
     /// One bad note must not cost the person the whole workspace, nor the note after it.

@@ -142,8 +142,9 @@ And it can't list some at all:
 13. **Closed projects.** The host stops watching when the coordinator is archived, and the phone hides the project. Its open pull request disappears.
 14. **Other Macs.** The Inbox is per host (call 2); the host menu's count has to include them.
 15. **Repositories not on github.com** are never checked, and say so.
+16. **A finished ticket's pull request that was closed and then reopened,** or that was never saved before the ticket was accepted or closed. The host no longer reads it. The list counts such tickets as not checked; it can't name which has one open.
 
-Cases 12 and 13 are why the list's foot says what it leaves out. In part A, cases 12 to 15 apply. Its rows can be out of date by any amount, a saved open pull request may have merged, and one that opened may be missing, so it says its times are unknown and never says "none".
+Cases 12, 13 and 16 are why the list's foot says what it leaves out. In part A, cases 12 to 16 apply. Its rows can be out of date by any amount, a saved open pull request may have merged, and one that opened may be missing, so it says its times are unknown and never says "none found".
 
 ## The host field
 
@@ -174,11 +175,11 @@ merge_word: { kind: "ready" | "held", number, head, base, reason, at,
 | Not on github.com | "Not on GitHub, so never checked" | The same |
 | The phone is disconnected | The list as of the last snapshot, with that time; no Approve and no Ask | The same, with each row's read time |
 | No snapshot yet | "Not known until Studio Mac answers" | The same |
-| Nothing saved | "None saved", and that one may have been missed | "None", only when every branch watched now has a fresh read. The only state that says nothing waits |
+| Nothing saved | "None saved", and that one may have been missed | "None found" on the branches watched now, only when each has a fresh read, with the finished tickets that aren't checked counted below it. No state says that nothing waits |
 
 Ready is taken away, with Merge and its place in the badge, whenever a pull request's own read isn't fresh.
 
-**Only what is watched now decides "none".** The host never removes a repository's `PullRequestCheck`, so one it stopped watching keeps an ever older record, and `watched` means only "is on github.com". Such a record is ignored, in both parts. A ticket is watched while its coordinator isn't archived and it is open, or it is finished with its saved pull request open. Part A works that out from the snapshot's open tickets and sessions and the archive's finished ones. In part B the host sends it: `pull_request_reads` needs a companion list of the branches watched now, so that a missing read means unknown and an unwatched branch means nothing. A repository watched now with no check record counts as unknown.
+**"None found" speaks only for what is watched now.** The host never removes a repository's `PullRequestCheck`, so one it stopped watching keeps an ever older record, and `watched` means only "is on github.com". Such a record is ignored, in both parts. A ticket is watched while its coordinator isn't archived and it is open, or it is finished with its saved pull request open. Part A works that out from the snapshot's open tickets and sessions and the archive's finished ones. In part B the host sends it: `pull_request_reads` needs a companion list of the branches watched now, so that a missing read means unknown. An unwatched **repository's** old record means nothing, but an unwatched **ticket** is not proof of none: a finished ticket leaves the watch when its saved pull request is closed, or was never saved, and the host never reads it again. Every finished ticket of an open project, except those whose saved pull request is merged or is open and so watched, is counted in both parts as "Not checked", under the list. Many never had a pull request; the count doesn't claim that they do. A repository watched now with no check record counts as unknown.
 
  Times compare the host's clock with the phone's; a check that seems to be in the future counts as unknown.
 
@@ -195,7 +196,7 @@ Two holes to close in the host: an **accepted** ticket's pull request is only re
 | "Only you can merge": open, into a protected base, from `tickets`, `me_facts` and `archive` | "Ready to merge" and Merge on GitHub as a claim |
 | | Look again, when a head moves or a lift happens; hand checks as Inbox questions |
 | Known problems: draft, checks, conflict, behind, blocked, queue, threads, review state, unreviewed commits | Held with its reason and what lifts it; "said ready at" |
-| Failed and old checks, disconnected; each row's time as unknown | When each pull request was read and saved; "none" |
+| Failed and old checks, disconnected; each row's time as unknown | When each pull request was read and saved; "none found" |
 | | Check GitHub now, on return from GitHub |
 | Ask coordinator, as an unsent draft in the chat | Waking the coordinator for a word, and for accepted tickets |
 | Home's quiet row | Counting in the Inbox badge, the Home card and project badges |

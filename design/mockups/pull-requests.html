@@ -83,6 +83,7 @@
             <div class="facts"><svg class="i"><use href="#i-warn"/></svg><span>Conflicts with main. Its ticket is accepted.</span></div>
             <div class="btn-row"><button class="btn gray small">Ask coordinator</button><button class="btn tinted small">GitHub<svg class="i"><use href="#i-external"/></svg></button></div>
           </div>
+          <div class="checked"><svg class="i"><use href="#i-question"/></svg>Not checked: 2 finished tickets whose pull request was closed or never seen. One may be open.</div>
           <div class="section-foot" style="padding:4px 20px 0">Pull requests of Wiffletree's tickets only. Ones you or others opened by hand, and those of closed projects, are not listed.</div>
         </div>
         <div class="tabbar">
@@ -211,7 +212,7 @@
           <div style="border-top:0.5px solid var(--edge);margin:16px 20px"></div>
           <div class="group-note">And after a check that worked, with none saved:</div>
           <div class="group-head">Only you can merge<span class="n">none saved</span></div>
-          <div class="checked"><svg class="i"><use href="#i-question"/></svg>Studio Mac has saved no open pull request into a protected branch. It can't tell yet whether it missed one.</div>
+          <div class="checked"><svg class="i"><use href="#i-question"/></svg>Studio Mac has saved no open pull request into a protected branch. It can't tell yet whether it missed one, and no longer checks 2 finished tickets.</div>
         </div>
         <div class="tabbar">
           <div class="tab"><svg class="i"><use href="#i-grid"/></svg>Projects</div>
@@ -221,7 +222,7 @@
         </div>
       </div>
     </div>
-    <figcaption><b>A6 · Unknown, and none saved</b>Two states drawn on one screen, on another morning. A check that worked can still leave a pull request unsaved, so part A never says “none”. The section never just vanishes. Truly none is B9.</figcaption>
+    <figcaption><b>A6 · Unknown, and none saved</b>Two states drawn on one screen, on another morning. A check that worked can still leave a pull request unsaved, so part A never says “none found”. The section never just vanishes. None found is B9.</figcaption>
   </figure>
 
   <figure class="shot" id="a7-sheet-header">
@@ -593,8 +594,9 @@
         <div class="large-title">Inbox</div>
         <div class="seg"><span class="on">Needs you · 0</span><span>Answered</span></div>
         <div class="content" style="padding-top:12px">
-          <div class="group-head">Ready to merge<span class="n">none</span></div>
-          <div class="checked"><svg class="i"><use href="#i-check"/></svg>No open ticket pull request goes into a protected branch. All 9 watched branches were read from GitHub within 1 min.</div>
+          <div class="group-head">Ready to merge<span class="n">none found</span></div>
+          <div class="checked"><svg class="i"><use href="#i-check"/></svg>No pull request into a protected branch is open on the 9 ticket branches Studio Mac checks. Each was read from GitHub within 1 min.</div>
+          <div class="checked"><svg class="i"><use href="#i-question"/></svg>Not checked: 2 finished tickets whose pull request was closed or never seen. One may be open.</div>
           <div class="section-foot" style="padding:4px 20px 0">Pull requests of Wiffletree's tickets only. Ones you or others opened by hand, and those of closed projects, are not listed.</div>
         </div>
         <div class="tabbar">
@@ -605,7 +607,7 @@
         </div>
       </div>
     </div>
-    <figcaption><b>B9 · Truly none</b>On another morning. The only screen that says none. It needs a fresh read of every ticket branch watched now; a repository no longer watched doesn't count either way.</figcaption>
+    <figcaption><b>B9 · None found, and what wasn't checked</b>On another morning. It needs a fresh read of every ticket branch watched now, and speaks only for those. The Mac stops checking a finished ticket unless its saved pull request is open, so those whose pull request isn't saved as merged are counted as not checked. No screen says that nothing waits.</figcaption>
   </figure>
 </div>
 <script src="mockup.js"></script>

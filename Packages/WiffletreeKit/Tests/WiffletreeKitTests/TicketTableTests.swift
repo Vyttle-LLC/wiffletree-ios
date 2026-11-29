@@ -100,6 +100,53 @@ struct TicketTableTests {
         #expect(TicketTable(tickets: [ticket(state: .planned)], owned: 1, openItems: []).isEmpty)
     }
 
+    /// The desktop's `Ticket::in_review`, case by case.
+    @Test(arguments: [
+        (Ticket.State.passed, Verification.Outcome.passed, nil, PullRequest.State.open, PullRequest.Checks.success, "clean", true),
+        (.passed, .passed, nil, .open, .pending, "unknown", true),
+        (.completed, .passed, nil, .open, .none, "behind", true),
+        (.verifying, .passed, nil, .open, .success, "clean", true),
+        (.passed, .passed, nil, .open, .failure, "clean", false),
+        (.passed, .passed, nil, .open, .success, "dirty", false),
+        (.passed, .passed, nil, .merged, .success, "clean", false),
+        (.passed, .passed, nil, nil, .success, "clean", false),
+        (.passed, .running, nil, .open, .success, "clean", false),
+        (.accepted, .passed, nil, .open, .success, "clean", false),
+        (.assigned, .passed, nil, .open, .success, "clean", false),
+        (.readyForTesting, .passed, nil, .open, .success, "clean", false),
+        (.blocked, .passed, nil, .open, .success, "clean", false),
+        (.closed, .passed, nil, .open, .success, "clean", false),
+        (.blocked, .blocked, 1, .open, .success, "clean", true),
+        (.blocked, .blocked, 2, .open, .success, "clean", false),
+        (.blocked, .blocked, nil, .open, .success, "clean", false),
+        (.passed, .blocked, 1, .open, .success, "clean", false),
+    ] as [(Ticket.State, Verification.Outcome, Int?, PullRequest.State?, PullRequest.Checks, String, Bool)])
+    func inReviewIsTheDesktops(
+        state: Ticket.State, outcome: Verification.Outcome, published: Int?, pullRequest: PullRequest.State?,
+        checks: PullRequest.Checks, mergeState: String, inReview: Bool
+    ) {
+        let ticket = Ticket(
+            id: "t", coordinatorID: "c1", title: "", brief: "", branch: "b", state: state, verification: cycle(outcome, rounds: 1),
+            publishedCycle: published,
+            pullRequest: pullRequest.map {
+                PullRequest(number: 1, url: "", state: $0, draft: false, base: "main", mergeState: mergeState, checks: checks)
+            }
+        )
+        #expect(ticket.inReview == inReview)
+        #expect((ticket.statusWord == "In review") == inReview)
+        if inReview { #expect(ticket.statusRole == .focus) }
+    }
+
+    @Test func ticketsInReviewAreTakenOutOfInProgress() {
+        let review = ticket("r", state: .passed, pullRequest: .open, verification: cycle(.passed, rounds: 1))
+        let working = [ticket("a", state: .assigned), ticket("b", state: .verifying)]
+        let table = TicketTable(tickets: working + [review], owned: 7, openItems: [])
+        #expect(table.summary == "2 in progress, 1 in review, 4 done")
+        #expect(table.inProgress.map(\.id) == ["a", "b", "r"])
+        #expect(TicketTable(tickets: [review], owned: nil, openItems: []).summary == "1 in review")
+        #expect(TicketTable(tickets: [review], owned: 3, openItems: []).summary == "1 in review, 2 done")
+    }
+
     @Test func aWaitingPublishOrMergeNeedsYouUntilItsItemIsAnswered() {
         let tickets = [
             ticket("publish", state: .accepted, publishWaits: "a1"),

@@ -69,7 +69,10 @@ enum DemoSeed {
 
     /// Every project works in tidepool, whose `main` only the human merges into.
     private static let repositories = [
-        Repository(id: DemoID.tidepool, name: "tidepool", base: "origin/main"),
+        Repository(
+            id: DemoID.tidepool, name: "tidepool", base: "origin/main",
+            github: GitHubRepository(facts: .init(branches: .init(defaultBranch: "main", rulesets: [], protectionRules: [])))
+        ),
     ]
 
     private static let projects = [

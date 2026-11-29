@@ -25,15 +25,24 @@ public struct Snapshot: Decodable, Sendable {
     public let attention: [Attention]
     public let tickets: [Ticket]
     public let repositories: [Repository]
-    /// By coordinator, how many tickets it owns, open or not; most settled ones are only in the
-    /// archive. An older host leaves it out.
-    public let ticketsOwned: [String: Int]
+    /// By coordinator, how many tickets it owns, open or not, for each that owns any; most settled
+    /// ones are only in the archive. Nil from an older host.
+    public let ticketsOwned: [String: Int]?
+    /// By project, the open pull requests of its tickets that only the human merges, as far as
+    /// the host works them out. They name accepted tickets too, which the snapshot leaves out.
+    /// Nil from an older host.
+    public let meFacts: [String: MeFacts]?
+    /// When each repository was last checked on GitHub. Nil from an older host, which doesn't say.
+    public let pullRequestChecks: [PullRequestCheck]?
 
-    private enum CodingKeys: String, CodingKey { case projects, spaces, sessions, runtimes, attention, tickets, repositories, ticketsOwned }
+    private enum CodingKeys: String, CodingKey {
+        case projects, spaces, sessions, runtimes, attention, tickets, repositories, ticketsOwned, meFacts, pullRequestChecks
+    }
 
     public init(
         projects: [Project], spaces: [Space] = [], sessions: [Session], runtimes: [SessionRuntime] = [],
-        attention: [Attention], tickets: [Ticket], repositories: [Repository] = [], ticketsOwned: [String: Int] = [:]
+        attention: [Attention], tickets: [Ticket], repositories: [Repository] = [], ticketsOwned: [String: Int]? = nil,
+        meFacts: [String: MeFacts]? = nil, pullRequestChecks: [PullRequestCheck]? = nil
     ) {
         self.projects = projects
         self.spaces = spaces
@@ -43,6 +52,8 @@ public struct Snapshot: Decodable, Sendable {
         self.tickets = tickets
         self.repositories = repositories
         self.ticketsOwned = ticketsOwned
+        self.meFacts = meFacts
+        self.pullRequestChecks = pullRequestChecks
     }
 
     public init(from decoder: any Decoder) throws {
@@ -54,7 +65,9 @@ public struct Snapshot: Decodable, Sendable {
         attention = try container.decode([Attention].self, forKey: .attention)
         tickets = try container.decodeIfPresent([Ticket].self, forKey: .tickets) ?? []
         repositories = try container.decodeIfPresent([Repository].self, forKey: .repositories) ?? []
-        ticketsOwned = try container.decodeIfPresent([String: Int].self, forKey: .ticketsOwned) ?? [:]
+        ticketsOwned = try container.decodeIfPresent([String: Int].self, forKey: .ticketsOwned)
+        meFacts = try container.decodeIfPresent([String: MeFacts].self, forKey: .meFacts)
+        pullRequestChecks = try container.decodeIfPresent([PullRequestCheck].self, forKey: .pullRequestChecks)
     }
 
     /// The projects still open. Archiving a project's coordinator closes the project, and the
@@ -75,7 +88,7 @@ public struct Snapshot: Decodable, Sendable {
             projects: open, spaces: spaces,
             sessions: sessions.filter { openIDs.contains($0.projectID) }, runtimes: runtimes,
             attention: attention.filter { openIDs.contains($0.projectID) }, tickets: tickets, repositories: repositories,
-            ticketsOwned: ticketsOwned
+            ticketsOwned: ticketsOwned, meFacts: meFacts, pullRequestChecks: pullRequestChecks
         )
     }
 
@@ -86,6 +99,39 @@ public struct Snapshot: Decodable, Sendable {
         guard let repository = repositories.first(where: { $0.id == ticket.repositoryID }) else { return true }
         return repository.protects(base)
     }
+}
+
+/// What the host works out about a project from all its tickets, archived ones included.
+public struct MeFacts: Decodable, Sendable {
+    /// Open pull requests that passed their latest review and merge into a protected branch. It
+    /// says nothing about when to merge them, and misses those whose review was waived.
+    public let merges: [HumanMerge]?
+}
+
+/// An open pull request only the human can merge.
+public struct HumanMerge: Decodable, Sendable {
+    public let ticketID: String
+    public let number: Int
+    public let base: String
+
+    private enum CodingKeys: String, CodingKey { case ticketID = "ticketId", number, base }
+}
+
+/// A repository's latest check on GitHub. The host sets it before it saves any pull request, so
+/// it can say that a repository's pull requests are old, never that one is current.
+public struct PullRequestCheck: Decodable, Sendable {
+    public let repositoryID: String
+    /// The last check that worked, in milliseconds since the epoch; nil when none has since the
+    /// host started.
+    public let checkedAt: Int64?
+    /// Why the last check failed.
+    public let error: String?
+    /// False when the repository is not on github.com, so nothing is checked.
+    public let watched: Bool
+    /// When the next check is due, in milliseconds since the epoch.
+    public let nextAt: Int64?
+
+    private enum CodingKeys: String, CodingKey { case repositoryID = "repositoryId", checkedAt, error, watched, nextAt }
 }
 
 /// A Space: a group of projects that share a brain, as the desktop sidebar groups them.
@@ -349,6 +395,15 @@ public struct Ticket: Decodable, Identifiable, Sendable {
     public internal(set) var state: State
     /// The latest review cycle.
     public let verification: Verification?
+    /// Why the coordinator accepted or published the ticket after a blocked review, or with
+    /// commits no review checked.
+    public let waiver: String?
+    /// The review cycle the ticket was last published with.
+    public let publishedCycle: Int?
+    /// The ticket this one is stacked on.
+    public let stackedOn: String?
+    /// What the PR keeper did to the branch.
+    public let keeper: Keeper?
     /// Earlier review cycles, oldest first.
     public let previousCycles: [Verification]
     /// Every finding verifiers recorded, across all cycles.
@@ -361,12 +416,13 @@ public struct Ticket: Decodable, Identifiable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, coordinatorID = "coordinatorId", repositoryID = "repositoryId", title, brief, branch, state, verification,
-             previousCycles, ledger, pullRequest, publishing, merging
+             waiver, publishedCycle, stackedOn, keeper, previousCycles, ledger, pullRequest, publishing, merging
     }
 
     init(
         id: String, coordinatorID: String, repositoryID: String? = nil, title: String, brief: String, branch: String, state: State,
-        verification: Verification? = nil, previousCycles: [Verification] = [], ledger: [LedgerEntry] = [],
+        verification: Verification? = nil, waiver: String? = nil, publishedCycle: Int? = nil, stackedOn: String? = nil,
+        keeper: Keeper? = nil, previousCycles: [Verification] = [], ledger: [LedgerEntry] = [],
         pullRequest: PullRequest? = nil, publishing: PublishRequest? = nil, merging: MergeRequest? = nil
     ) {
         self.id = id
@@ -377,6 +433,10 @@ public struct Ticket: Decodable, Identifiable, Sendable {
         self.branch = branch
         self.state = state
         self.verification = verification
+        self.waiver = waiver
+        self.publishedCycle = publishedCycle
+        self.stackedOn = stackedOn
+        self.keeper = keeper
         self.previousCycles = previousCycles
         self.ledger = ledger
         self.pullRequest = pullRequest
@@ -394,12 +454,43 @@ public struct Ticket: Decodable, Identifiable, Sendable {
         branch = try container.decode(String.self, forKey: .branch)
         state = try container.decode(State.self, forKey: .state)
         verification = try container.decodeIfPresent(Verification.self, forKey: .verification)
+        waiver = try container.decodeIfPresent(String.self, forKey: .waiver)
+        publishedCycle = try container.decodeIfPresent(Int.self, forKey: .publishedCycle)
+        stackedOn = try container.decodeIfPresent(String.self, forKey: .stackedOn)
+        keeper = try container.decodeIfPresent(Keeper.self, forKey: .keeper)
         previousCycles = try container.decodeIfPresent([Verification].self, forKey: .previousCycles) ?? []
         ledger = try container.decodeIfPresent([LedgerEntry].self, forKey: .ledger) ?? []
         pullRequest = try container.decodeIfPresent(PullRequest.self, forKey: .pullRequest)
         publishing = try container.decodeIfPresent(PublishRequest.self, forKey: .publishing)
         merging = try container.decodeIfPresent(MergeRequest.self, forKey: .merging)
     }
+}
+
+/// The PR keeper's record of a ticket's branch, in part.
+public struct Keeper: Decodable, Sendable {
+    /// Commits it took from GitHub that no review has checked.
+    public struct Unreviewed: Decodable, Sendable {
+        public let commits: Int
+    }
+
+    /// A try at a conflict or failed checks.
+    public struct Try: Decodable, Sendable {
+        public let isRunning: Bool
+
+        private enum CodingKeys: String, CodingKey { case ended }
+
+        init(isRunning: Bool) {
+            self.isRunning = isRunning
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            isRunning = try !container.contains(.ended) || container.decodeNil(forKey: .ended)
+        }
+    }
+
+    public var unreviewed: Unreviewed?
+    public var tries: [Try]?
 }
 
 /// A review cycle: rounds of verifiers checking one ticket until they pass or it runs out of
@@ -523,6 +614,9 @@ public struct PullRequest: Decodable, Sendable {
     /// GitHub's merge state, such as `clean`, `behind` or `dirty`.
     public let mergeState: String
     public let checks: Checks
+    /// Of the newest 50 review threads.
+    public var unresolvedThreads: Int?
+    public var inMergeQueue: Bool?
 }
 
 /// A coordinator's `publish_ticket`, while its step runs or waits for the human.

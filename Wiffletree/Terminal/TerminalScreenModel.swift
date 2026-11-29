@@ -79,6 +79,8 @@ final class TerminalScreenModel: Identifiable {
     @ObservationIgnored private var cameBack: (at: Date, after: TimeInterval)?
     /// How soon after coming back a dropped link is noticed: a later drop is not from the trip away.
     private static let dropNoticedWithin: TimeInterval = 60
+    /// A shorter trip away is not worth the place of the strip that names the Mac.
+    private static let saidFrom: TimeInterval = 60
     /// Let go for good, such as when Terminal was turned off here: a shell that comes late is not kept.
     @ObservationIgnored private var hasLeft = false
     /// Whether the last signature was refused for want of a screen, so showing again retries.
@@ -153,8 +155,8 @@ final class TerminalScreenModel: Identifiable {
         refusedForNoScreen = false
         state = .attached
         typingRefused = nil
-        if let cameBack, banner != .outputLost {
-            banner = .back(minutes: max(1, Int(cameBack.after / 60)))
+        if let cameBack, cameBack.after >= Self.saidFrom, banner != .outputLost {
+            banner = .back(minutes: Int(cameBack.after / 60))
         }
         cameBack = nil
     }

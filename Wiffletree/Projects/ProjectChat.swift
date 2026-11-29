@@ -188,6 +188,15 @@ final class ProjectChat {
         }
     }
 
+    /// Puts a question in the composer, unsent, after what is already typed there.
+    func addToDraft(_ question: String) {
+        if body.isEmpty {
+            draft = question
+        } else if !body.hasSuffix(question) {
+            draft += "\n\n\(question)"
+        }
+    }
+
     /// Uploads the photos the host does not hold yet, then sends the draft naming them. The
     /// message shows as soon as the host stores it; the reply follows with the turn it starts.
     /// After a failure, sending again resumes where it stopped.
@@ -209,10 +218,11 @@ final class ProjectChat {
         let uploads = photos.map(\.upload.id)
         let retried = unsent.flatMap { $0.recipient == coordinator.id && $0.body == body && $0.uploads == uploads ? $0.id : nil }
         let command = SendCommand(id: retried ?? UUID().uuidString, recipient: coordinator.id, body: body, uploads: uploads)
+        let sending = draft
         do {
             let sent = try await host.connection.request(command)
             for (photo, attachment) in zip(photos, sent.attachments) { keep(photo.thumbnail, of: attachment.path) }
-            draft = ""
+            removeFromDraft(sending)
             photos = []
             photosNamed = 0
             unsent = nil
@@ -221,6 +231,12 @@ final class ProjectChat {
             unsent = command
             sendFailure = host.failureText(error)
         }
+    }
+
+    /// Takes the sent text out of the composer, leaving what was added while it was on its way.
+    private func removeFromDraft(_ sent: String) {
+        guard draft.hasPrefix(sent) else { return }
+        draft = String(draft.dropFirst(sent.count)).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Fetches the thumbnail of an image on the host, a sent attachment or a linked file, from a

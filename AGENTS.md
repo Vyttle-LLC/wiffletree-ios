@@ -20,7 +20,7 @@ SwiftUI, Swift 6 strict concurrency, iOS 26+. One XcodeGen project; the app targ
 - **`WiffletreeDesignSystem`** — the Tidal tokens (`Tidal`, light and dark, from `design/mockups/styles.css`) and the shared components: buttons, chips, badges, the demo tag, status labels, icon tiles, the symbol. SwiftUI, iOS only.
 - **`GhosttyTerminal`** — Ghostty's terminal engine, libghostty-vt, behind a Swift API: `Terminal` (an actor, off the main thread), its `Limits`, `Snapshot` to draw, keys, mouse, paste, selection and `Notice`s. No UIKit, and no C type leaves it. The limits match `crates/ghostty-vt` in the host's repository; change both together. `README.md` there says how to bump the pinned release.
 - **`Wiffletree/`** — the app. `Info.plist` and the entitlements are generated from `project.yml`; edit them there.
-  - `Model/` — `AppModel` (paired hosts, the demo host, the selection) and `LiveHost` (one host's connection, state and snapshot, kept current from its events on the main actor). Views stay thin over these.
+  - `Model/` — `AppModel` (paired hosts, the demo host, the selection) and `LiveHost` (one host's connection, state and snapshot, kept current from its events on the main actor). `HumanMerges` fetches the snapshot again while "Only you can merge" shows; nothing reads the host's archive, which is too large for a phone's link. Views stay thin over these.
   - `Pairing/`, `Hosts/`, `Shell/` (the tab bar and the host header with its menu), and one folder per tab: `Projects/`, `Inbox/`, `Usage/`, `Settings/`. Keep the tab folders independent of each other.
 - **`WiffletreeTests/`** — tests that need the app as host (the Keychain needs a signed app's entitlements).
 - **`design/`** — HTML mockups; not part of the build.

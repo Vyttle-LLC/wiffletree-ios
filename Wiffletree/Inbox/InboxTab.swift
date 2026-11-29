@@ -1,7 +1,9 @@
 import SwiftUI
 import WiffletreeDesignSystem
+import WiffletreeKit
 
-/// The host's questions and approvals (mockup 5): what needs you, and what was decided.
+/// The host's questions and approvals (mockup 5) and the pull requests only the human can merge
+/// (mockup 12): what needs you, and what was decided.
 struct InboxTab: View {
     @Environment(LiveHost.self) private var host
     @State private var model: InboxModel?
@@ -26,15 +28,20 @@ struct InboxTab: View {
 private struct InboxScreen: View {
     enum Section: Hashable { case needsYou, answered }
 
+    @Environment(HumanMerges.self) private var merges
     let model: InboxModel
     @State private var section = Section.needsYou
 
     var body: some View {
         VStack(spacing: 0) {
-            ConnectionBanner(host: model.host)
-                .padding(.bottom, 4)
+            // The list says it is not connected, and since when, over the items it still shows.
+            if section == .answered || model.host.snapshot == nil {
+                ConnectionBanner(host: model.host)
+                    .padding(.bottom, 4)
+            }
             Picker("Show", selection: $section) {
-                Text("Needs you · \(model.open.count)").tag(Section.needsYou)
+                // Before a first snapshot, nobody knows how many.
+                Text(model.host.snapshot == nil ? "Needs you" : "Needs you · \(model.open.count)").tag(Section.needsYou)
                 Text("Answered").tag(Section.answered)
             }
             .pickerStyle(.segmented)
@@ -42,53 +49,79 @@ private struct InboxScreen: View {
             .padding(.bottom, 4)
 
             switch section {
-            case .needsYou: NeedsYouList(model: model)
+            case .needsYou: NeedsYouList(model: model, merges: merges)
             case .answered: AnsweredList(history: model.history)
             }
         }
         .background(Tidal.base)
+        .onChange(of: section, initial: true) { merges.isListChosen = section == .needsYou }
     }
 }
 
-/// A card per open item, newest first. Only a question swipes to Dismiss.
-private struct NeedsYouList: View {
+/// A card per open item, newest first, then the pull requests only the human can merge. Only a
+/// question swipes to Dismiss.
+struct NeedsYouList: View {
+    @Environment(\.openChat) private var openChat
     let model: InboxModel
+    let merges: HumanMerges
 
     var body: some View {
-        if model.host.snapshot == nil {
-            ProgressView("Loading \(model.host.name)…")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if model.open.isEmpty {
-            ContentUnavailableView(
-                "Nothing needs you",
-                systemImage: "tray",
-                description: Text("Questions and approvals from \(model.host.name)'s coordinators land here.")
-            )
-        } else {
+        // Ages grow while the list is open.
+        TimelineView(.periodic(from: .now, by: 30)) { _ in
             List {
-                if !model.canAnswer {
-                    Text(model.host.level.explanation)
-                        .font(.footnote)
-                        .foregroundStyle(Tidal.subtle)
-                        .listRowBackground(Color.clear)
-                }
-                ForEach(model.open) { item in
-                    InboxCard(item: item, model: model)
+                if model.host.snapshot != nil, let notice = merges.disconnectedNotice {
+                    NoticeBox(systemImage: "wifi.slash", title: notice.title, text: notice.text, retry: model.host.tryAgain)
                         .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
-                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                            if item.canDismiss && model.canAnswer {
-                                Button("Dismiss", systemImage: "xmark") {
-                                    Task { await model.dismiss(item) }
-                                }
-                                .tint(Tidal.subtle)
-                            }
+                }
+                if model.host.level == .viewOnly {
+                    Text(model.host.level.explanation)
+                        .font(.footnote)
+                        .foregroundStyle(Tidal.subtle)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .listRowBackground(Color.clear)
+                }
+                ForEach(model.open) { item in
+                    VStack(alignment: .leading, spacing: 4) {
+                        InboxCard(item: item, model: model)
+                        if !model.host.isConnected, let asOf = merges.asOf {
+                            Text(model.host.level == .control ? "As of \(asOf). Connect to answer." : "As of \(asOf).")
+                                .font(.footnote)
+                                .foregroundStyle(Tidal.subtle)
+                                .padding(.horizontal, 4)
                         }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        if item.canDismiss && model.canAnswer {
+                            Button("Dismiss", systemImage: "xmark") {
+                                Task { await model.dismiss(item) }
+                            }
+                            .tint(Tidal.subtle)
+                        }
+                    }
+                }
+                HumanMergeRows(list: merges.list) { row in
+                    if merges.ask(about: row) { openChat(row.projectID) }
                 }
             }
             .listStyle(.plain)
+            .environment(\.defaultMinListRowHeight, 1)
             .scrollContentBackground(.hidden)
+        }
+    }
+}
+
+extension LiveHost {
+    /// Tries the connection again now, keeping what is shown unless it has stopped for good.
+    fileprivate func tryAgain() {
+        switch state {
+        case .failed, .closed: restart()
+        case .connecting, .connected, .waiting: connection.reconnectNow()
         }
     }
 }

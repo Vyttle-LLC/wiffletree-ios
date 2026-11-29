@@ -12,11 +12,13 @@ enum ProjectRoute: Hashable {
 struct ProjectsTab: View {
     @Environment(AppModel.self) private var app
     @Environment(LiveHost.self) private var host
+    @Environment(HumanMerges.self) private var merges
     @Environment(\.showSection) private var showSection
+    @Binding var path: [ProjectRoute]
     @State private var isShowingAgents = false
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     HostHeader()
@@ -59,6 +61,12 @@ struct ProjectsTab: View {
         if host.openAttentionCount > 0 {
             NeedsYouCard(count: host.openAttentionCount, summary: snapshot.needsYouSummary) { showSection(.inbox) }
                 .padding(.horizontal, 16)
+        }
+        if let row = merges.list.home {
+            RowGroup {
+                Button { showSection(.inbox) } label: { HumanMergesRow(row: row) }
+                    .accessibilityHint("Opens the Inbox")
+            }
         }
         if snapshot.projects.isEmpty {
             ContentUnavailableView("No projects", systemImage: "square.grid.2x2", description: Text("Start a project on your Mac."))
@@ -108,6 +116,24 @@ private struct NeedsYouCard: View {
         }
         .buttonStyle(.plain)
         .accessibilityHint("Opens the Inbox")
+    }
+}
+
+/// The quiet row under the "Need you" card, so nothing waits unseen. It isn't in the count: the
+/// app doesn't know that it needs you.
+struct HumanMergesRow: View {
+    let row: HumanMergeList.HomeRow
+
+    var body: some View {
+        HStack(spacing: 12) {
+            IconTile("arrow.triangle.merge")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.title).foregroundStyle(Tidal.text)
+                Text(row.detail).font(.subheadline).foregroundStyle(Tidal.subtle)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .multilineTextAlignment(.leading)
+        }
     }
 }
 

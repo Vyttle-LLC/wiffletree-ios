@@ -271,6 +271,32 @@ struct TerminalScreenTests {
         #expect(await harness.surface.losses == 1)
     }
 
+    @Test(arguments: [
+        (2.0, nil as TerminalScreenModel.Banner?), (59.9, nil), (60.0, .back(minutes: 1)), (125.0, .back(minutes: 2))
+    ])
+    func aTripAwayIsSaidFromAMinuteOn(_ seconds: Double, _ banner: TerminalScreenModel.Banner?) async throws {
+        let harness = Harness()
+        try await harness.open()
+        harness.model.setActive(false)
+        harness.model.appWentToBackground()
+        harness.time += seconds
+        harness.model.setActive(true)
+        try await eventually { harness.model.state == .attached }
+        #expect(harness.model.banner == banner)
+        #expect(harness.shell.returns == 1)
+    }
+
+    @Test func missedOutputIsSaidHoweverShortTheTrip() async throws {
+        let harness = Harness()
+        try await harness.open()
+        harness.model.setActive(false)
+        harness.model.appWentToBackground()
+        harness.time += 2
+        harness.shell.yield(.lost(7))
+        harness.model.setActive(true)
+        try await eventually { harness.model.state == .attached && harness.model.banner == .outputLost }
+    }
+
     /// The link outlived a short trip away, and dropped long after it.
     @Test func aDropLongAfterComingBackIsNotSaidToBeATripAway() async throws {
         let harness = Harness()
@@ -279,8 +305,7 @@ struct TerminalScreenTests {
         harness.model.appWentToBackground()
         harness.time += 5
         harness.model.setActive(true)
-        try await eventually { harness.model.banner == .back(minutes: 1) }
-        harness.model.dismissBanner()
+        try await eventually { harness.model.state == .attached }
         harness.time += 1800
         harness.shell.yield(.reattaching)
         harness.shell.yield(.attached)
@@ -354,9 +379,13 @@ struct TerminalAppSecrecyTests {
         let terminal = HostTerminal(
             hostID: harness.hostID, hostName: "Studio Mac", host: harness.host, keyring: harness.keyring,
             memory: TerminalMemory(UserDefaults(suiteName: "tests.\(UUID())")!), deviceID: { nil }, makeSurface: { FakeSurface() })
+        _ = await terminal.setUp(scanned: "code")
+        await terminal.refresh()
+        #expect(terminal.setup == .waiting(hasOurKey: true))
         _ = terminal.openScreen()
         #expect(!printed(harness.model).contains("hunter2"))
-        #expect(!printed(terminal).contains("SoftwareKey"))
+        #expect(!printed(terminal).contains(harness.key.id.hex))
+        #expect(Mirror(reflecting: terminal).children.isEmpty)
     }
 }
 

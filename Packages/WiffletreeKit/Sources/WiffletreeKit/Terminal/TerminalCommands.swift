@@ -47,12 +47,10 @@ public struct TerminalStatus: Decodable, Equatable, Sendable {
 extension TerminalSummary {
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        func time(_ value: Int64) -> Int64 { min(max(value, 0), (1 << 53) - 1) }
         terminalID = try container.decode(String.self, forKey: .terminalID)
-        // Kept where a date can be, since screens reckon with them.
-        openedAt = time(try container.decode(Int64.self, forKey: .openedAt))
+        openedAt = try container.decode(Int64.self, forKey: .openedAt).boundedTerminalNumber
         attached = try container.decode(Bool.self, forKey: .attached)
-        endsAt = try container.decodeIfPresent(Int64.self, forKey: .endsAt).map(time)
+        endsAt = try container.decodeIfPresent(Int64.self, forKey: .endsAt)?.boundedTerminalNumber
         guard terminalID.utf8.count <= 128 else {
             throw DecodingError.dataCorruptedError(forKey: .terminalID, in: container, debugDescription: "Too long an id")
         }
@@ -303,11 +301,19 @@ extension TerminalAttachCommand.Attached {
     }
 }
 
+/// The host has no offset, sequence number or time at or above this.
+let terminalNumberLimit: UInt64 = 1 << 53
+
+extension Int64 {
+    /// Kept where a date can be, since screens reckon with times.
+    var boundedTerminalNumber: Int64 { Swift.min(Swift.max(self, 0), Int64(terminalNumberLimit) - 1) }
+}
+
 extension KeyedDecodingContainer {
-    /// An offset or sequence number: the host has none at or above 2^53.
+    /// An offset or sequence number.
     func decodeTerminalNumber(forKey key: Key) throws -> UInt64 {
         let number = try decode(UInt64.self, forKey: key)
-        guard number < 1 << 53 else {
+        guard number < terminalNumberLimit else {
             throw DecodingError.dataCorruptedError(forKey: key, in: self, debugDescription: "Too large a number")
         }
         return number

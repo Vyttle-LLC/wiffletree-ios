@@ -32,29 +32,47 @@ public struct TerminalNote: Decodable, Equatable, Identifiable, Sendable {
         case networkAdded = "network_added"
         /// The host found a key or network that was not allowed there.
         case notAllowed = "not_allowed"
-        /// Show nothing for it: guessing could pass an allowed key off as a terminal opened.
+        /// What was taken away could not be saved, so it is refused only until the host restarts.
+        case notSaved = "not_saved"
+        /// So many records, `more`, could not be written.
+        case notRecorded = "not_recorded"
+        /// Say nothing of what happened: guessing could pass an allowed key off as a terminal opened.
         case unknown
+
+        init(told: String) { self = Kind(rawValue: told) ?? .unknown }
     }
 
     public let id: String
+    /// The device it is about; empty for a network, as its short id is.
     public let deviceName: String
     /// Unix milliseconds.
     public let at: Int64
     /// The device that turned it off.
     public let turnedOffBy: String?
     public var kind = Kind.unknown
+    public var shortID = ""
+    public var network: String?
+    /// For `notAllowed` about more keys and networks than are listed, and for `notRecorded`, how many.
+    public var more: Int64?
+    public var byShortID: String?
 }
 
 extension TerminalNote {
-    private enum CodingKeys: String, CodingKey { case id, deviceName, at, turnedOffBy, kind }
+    private enum CodingKeys: String, CodingKey {
+        case id, deviceName, at, turnedOffBy, kind, shortID = "shortId", network, more, byShortID = "byShortId"
+    }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id).shortened
         deviceName = try container.decode(String.self, forKey: .deviceName).shortened
-        at = min(max(try container.decode(Int64.self, forKey: .at), 0), (1 << 53) - 1)
+        at = try container.decode(Int64.self, forKey: .at).boundedTerminalNumber
         turnedOffBy = try container.decodeIfPresent(String.self, forKey: .turnedOffBy)?.shortened
-        kind = (try? container.decode(String.self, forKey: .kind)).flatMap(Kind.init) ?? .unknown
+        kind = (try? container.decode(String.self, forKey: .kind)).map(Kind.init(told:)) ?? .unknown
+        shortID = try container.decodeIfPresent(String.self, forKey: .shortID)?.shortened ?? ""
+        network = try container.decodeIfPresent(String.self, forKey: .network)?.shortened
+        more = try container.decodeIfPresent(Int64.self, forKey: .more)?.boundedTerminalNumber
+        byShortID = try container.decodeIfPresent(String.self, forKey: .byShortID)?.shortened
     }
 }
 

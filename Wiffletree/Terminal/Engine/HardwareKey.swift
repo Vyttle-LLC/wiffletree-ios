@@ -8,7 +8,7 @@ struct HardwareKey {
     private let modifiers: Modifiers
     private let scalar: Unicode.Scalar?
 
-    init?(_ key: UIKey) {
+    @MainActor init?(_ key: UIKey) {
         self.init(
             code: key.keyCode, flags: key.modifierFlags, unmodified: key.charactersIgnoringModifiers)
     }

@@ -274,6 +274,20 @@ struct HostTerminalTests {
         #expect(harness.host.calls.contains(remains ? "attach t1" : "open"))
     }
 
+    @Test func aScreenThatSaysToSetUpAgainGoesWhenItIsClosed() async throws {
+        _ = await harness.terminal.setUp(scanned: "code")
+        harness.allow()
+        await harness.terminal.refresh()
+        let screen = try #require(harness.terminal.openScreen())
+        screen.show(isActive: true)
+        for _ in 0..<300 where !screen.holdsShell { try await Task.sleep(for: .milliseconds(10)) }
+        harness.keyring.next.lose()
+        await harness.host.shell.askToAttach()
+        for _ in 0..<300 where screen.state != .keyLost { try await Task.sleep(for: .milliseconds(10)) }
+        harness.terminal.closedScreen()
+        #expect(harness.terminal.screen == nil && !screen.holdsShell)
+    }
+
     /// Forgetting a key clears the same things whichever way it is forgotten.
     @Test(arguments: ["turnOff", "removed", "cancelled", "alreadyUsed"])
     func nothingIsLeftOfAForgottenKey(_ way: String) async throws {

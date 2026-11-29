@@ -53,6 +53,9 @@ extension TerminalSummary {
         openedAt = time(try container.decode(Int64.self, forKey: .openedAt))
         attached = try container.decode(Bool.self, forKey: .attached)
         endsAt = try container.decodeIfPresent(Int64.self, forKey: .endsAt).map(time)
+        guard terminalID.utf8.count <= 128 else {
+            throw DecodingError.dataCorruptedError(forKey: .terminalID, in: container, debugDescription: "Too long an id")
+        }
     }
 }
 
@@ -107,8 +110,27 @@ struct TerminalForgetCommand: TerminalCommand {
 struct TerminalDevicesCommand: TerminalCommand {
     struct Reply: Decodable, Sendable {
         let devices: [TerminalDevice]
+
+        private enum CodingKeys: String, CodingKey { case devices }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            devices = Array(try container.decode([TerminalDevice].self, forKey: .devices).prefix(deviceLimit))
+        }
     }
     static let type = "terminal_devices"
+    /// Far more than anyone pairs.
+    static let deviceLimit = 256
+}
+
+extension TerminalDevice {
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        deviceID = try container.decode(KeyID.self, forKey: .deviceID)
+        name = try container.decode(String.self, forKey: .name).shortened
+        enabled = try container.decode(Bool.self, forKey: .enabled)
+        sessions = Array(try container.decode([TerminalSummary].self, forKey: .sessions).prefix(TerminalStatus.sessionLimit))
+    }
 }
 
 /// A device paired with the host, and its open terminals.
@@ -294,8 +316,8 @@ extension KeyedDecodingContainer {
     /// A nonce or token, which the host makes 32 bytes long: no more is held or signed.
     func decodeTerminalSecret(forKey key: Key) throws -> TerminalBytes {
         let secret = try decode(TerminalBytes.self, forKey: key)
-        guard secret.data.count <= 32 else {
-            throw DecodingError.dataCorruptedError(forKey: key, in: self, debugDescription: "Too long a secret")
+        guard secret.data.count == 32 else {
+            throw DecodingError.dataCorruptedError(forKey: key, in: self, debugDescription: "Not a secret's length")
         }
         return secret
     }

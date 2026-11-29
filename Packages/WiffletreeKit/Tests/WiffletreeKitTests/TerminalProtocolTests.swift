@@ -73,10 +73,11 @@ struct TerminalProtocolTests {
         func open(_ json: String) throws -> TerminalOpenCommand.Reply {
             try HostJSON.decoder.decode(TerminalOpenCommand.Reply.self, from: Data(json.utf8))
         }
-        guard case .attached(let attached) = try attach(#"{"attached":{"from":7,"to":9,"next_input":3,"resume_token":"AQID","later":1}}"#),
+        let token = Data(count: 32).base64EncodedString()
+        guard case .attached(let attached) = try attach(#"{"attached":{"from":7,"to":9,"next_input":3,"resume_token":"\#(token)","later":1}}"#),
               case .ended(let end) = try attach(#"{"ended":{"reason":"from_the_future","exit_status":2}}"#),
               case .faceIDNeeded = try attach(#"{"face_id_needed":{}}"#),
-              case .opened(let opened) = try open(#"{"opened":{"terminal_id":"t","resume_token":"AQID"}}"#),
+              case .opened(let opened) = try open(#"{"opened":{"terminal_id":"t","resume_token":"\#(token)"}}"#),
               case .faceIDNeeded = try open(#"{"face_id_needed":{}}"#)
         else { throw ConnectionError.unexpectedMessage("another result") }
         #expect(attached.from == 7 && attached.to == 9 && attached.nextInput == 3)

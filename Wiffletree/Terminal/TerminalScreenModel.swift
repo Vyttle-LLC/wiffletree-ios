@@ -50,7 +50,7 @@ final class TerminalScreenModel: Identifiable {
     @ObservationIgnored private var isShown = false
     @ObservationIgnored private var isActive = false
     @ObservationIgnored private var wentAway: Date?
-    /// Why the last signature was not made.
+    /// Whether the last signature was refused for want of a screen, so showing again retries.
     @ObservationIgnored private var refusedForNoScreen = false
 
     init(

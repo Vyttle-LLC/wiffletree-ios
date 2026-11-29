@@ -21,7 +21,7 @@ public actor TerminalSession {
         case askingFaceID
         /// What waited without a number was let go as Face ID was about to be asked.
         case inputDropped(DroppedInput)
-        /// Typing waits until `reattach()` or, for some pauses, a new connection attaches again.
+        /// Typing is refused until `reattach()` or, for some pauses, a new connection attaches again.
         case paused(Pause)
         /// The next bytes to show, continuing where the last ended or after `lost`.
         case output(TerminalOutput)

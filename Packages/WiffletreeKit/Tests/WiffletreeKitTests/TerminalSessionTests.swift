@@ -93,8 +93,12 @@ struct TerminalSessionTests {
     }
 
     @Test func aReconnectThatLosesTheCapabilitySendsNothing() async throws {
-        var (_, events, connection) = try await open()
+        var (session, events, connection) = try await open()
         defer { connection.close() }
+        // A numbered piece is waiting to be sent again.
+        await host.setTerminals { $0.inputFaults = [.hold] }
+        try await session.send(bytes("ls\n"))
+        try await eventually { await host.terminals.inputSeqs == [1] }
         await host.offer(["events"])
         let before = await host.commands.count { $0.hasPrefix("terminal_") }
         await host.dropConnections()
@@ -334,9 +338,12 @@ struct TerminalSessionTests {
         await host.setTerminals { $0.inputFaults = [.refuse("Not now")] }
         try await session.send(bytes("x"))
         #expect(await events.next() == .paused(.refused("Not now")))
+        await #expect(throws: TerminalError.notAttached) { try await session.send(bytes("y")) }
+        _ = try await terminals.status()
         #expect(await host.terminals.inputSeqs == [1])
         await session.reattach()
-        _ = await through(.attached, &events)
+        // No second pause came before it.
+        #expect(await through(.attached, &events) == [.reattaching, .attached])
         try await session.send(bytes("y"))
         try await eventually { await typed(session.id) == bytes("xy") }
     }
@@ -986,11 +993,28 @@ struct TerminalSessionTests {
         #expect(await rest(of: &events) == [.ended(.closed(ending.1))])
     }
 
+    /// An ending that came before the attach was answered is not this attachment's, and must not
+    /// stand in the way of the one that is.
+    @Test func theEndingAfterAnAttachThatPassedOverOneIsHeard() async throws {
+        var (session, events, connection) = try await open()
+        defer { connection.close() }
+        await host.setTerminals { $0.inputFaults = [.refuse("Not now")] }
+        try await session.send(bytes("x"))
+        #expect(await events.next() == .paused(.refused("Not now")))
+        let id = session.id
+        await host.setTerminals { $0.beforeAttachReply = [FakeHost.closed(id, "taken_over", nil)] }
+        await session.reattach()
+        _ = await through(.attached, &events)
+        await host.endTerminal(id, reason: "exited", exitStatus: 4)
+        #expect(await rest(of: &events) == [.ended(.closed(.exited, exitStatus: 4))])
+    }
+
     @Test func aSessionTakenOverIsNotTakenBack() async throws {
         var (session, events, connection) = try await open()
         defer { connection.close() }
         await host.takeOver(session.id)
         #expect(await rest(of: &events) == [.ended(.closed(.takenOver))])
+        await #expect(throws: TerminalError.notAttached) { try await session.send(bytes("x")) }
         _ = try await connection.request(PingCommand())
         #expect(await host.commands.count { $0 == "terminal_attach" || $0 == "terminal_input" } == 0)
     }

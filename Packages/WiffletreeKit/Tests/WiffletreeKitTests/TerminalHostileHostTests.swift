@@ -7,6 +7,7 @@ import Testing
 struct TerminalHostileHostTests {
     private let rig = TerminalRig()
     private var host: FakeHost { rig.host }
+    private static let token = Data(count: 32).base64EncodedString()
     private static let tooLarge = "9007199254740992"
     private static let largest = "9007199254740991"
 
@@ -150,7 +151,7 @@ struct TerminalHostileHostTests {
         for field in ["from", "to", "next_input"] {
             let fields = ["from": "0", "to": "0", "next_input": "1"].merging([field: number]) { $1 }.map { "\"\($0)\":\($1)" }.joined(separator: ",")
             #expect(throws: (any Error).self) {
-                try read(TerminalAttachCommand.Reply.self, #"{"attached":{\#(fields),"resume_token":"AQID"}}"#)
+                try read(TerminalAttachCommand.Reply.self, #"{"attached":{\#(fields),"resume_token":"\#(Self.token)"}}"#)
             }
         }
     }
@@ -190,19 +191,37 @@ struct TerminalHostileHostTests {
         }
     }
 
-    @Test func secretsAndIDsThatAreTooLongAreRefused() {
-        let long = Data(count: 1000).base64EncodedString()
-        let id = String(repeating: "t", count: 1000)
-        #expect(throws: (any Error).self) {
-            try read(TerminalAttachCommand.Reply.self, #"{"attached":{"from":0,"to":0,"next_input":1,"resume_token":"\#(long)"}}"#)
-        }
-        #expect(throws: (any Error).self) {
-            try read(TerminalOpenCommand.Reply.self, #"{"opened":{"terminal_id":"t","resume_token":"\#(long)"}}"#)
-        }
-        #expect(throws: (any Error).self) {
-            try read(TerminalOpenCommand.Reply.self, #"{"opened":{"terminal_id":"\#(id)","resume_token":"AQID"}}"#)
-        }
-        #expect(throws: (any Error).self) { try read(TerminalNonceCommand.Reply.self, #"{"nonce":"\#(long)"}"#) }
+    @Test(arguments: [0, 1, 31, 33, 1000])
+    func aNonceOrTokenThatIsNot32BytesIsRefused(_ count: Int) throws {
+        let wrong = Data(count: count).base64EncodedString(), right = Data(count: 32).base64EncodedString()
+        func attached(_ token: String) -> String { #"{"attached":{"from":0,"to":0,"next_input":1,"resume_token":"\#(token)"}}"# }
+        func opened(_ token: String) -> String { #"{"opened":{"terminal_id":"t","resume_token":"\#(token)"}}"# }
+        #expect(throws: (any Error).self) { try read(TerminalAttachCommand.Reply.self, attached(wrong)) }
+        #expect(throws: (any Error).self) { try read(TerminalOpenCommand.Reply.self, opened(wrong)) }
+        #expect(throws: (any Error).self) { try read(TerminalNonceCommand.Reply.self, #"{"nonce":"\#(wrong)"}"#) }
+        _ = try read(TerminalAttachCommand.Reply.self, attached(right))
+        _ = try read(TerminalOpenCommand.Reply.self, opened(right))
+        _ = try read(TerminalNonceCommand.Reply.self, #"{"nonce":"\#(right)"}"#)
+    }
+
+    @Test func devicesAndWhatTheyHoldAreLimited() throws {
+        let session = #"{"terminal_id":"t","opened_at":1,"attached":true,"ends_at":null}"#
+        let sessions = Array(repeating: session, count: 1000).joined(separator: ",")
+        let device = #"{"device_id":"\#(DeviceKey().id.hex)","name":"\#(String(repeating: "n", count: 10_000))","enabled":true,"sessions":[\#(sessions)]}"#
+        let devices = try read(TerminalDevicesCommand.Reply.self, #"{"devices":[\#(Array(repeating: device, count: 300).joined(separator: ","))]}"#).devices
+        #expect(devices.count == TerminalDevicesCommand.deviceLimit)
+        #expect(devices.allSatisfy { $0.sessions.count == TerminalStatus.sessionLimit && $0.name.count == 256 })
+    }
+
+    @Test func aSessionWhoseIDIsTooLongIsNotRead() {
+        let json = #"{"terminal_id":"\#(String(repeating: "t", count: 129))","opened_at":1,"attached":true,"ends_at":null}"#
+        #expect(throws: (any Error).self) { try read(TerminalSummary.self, json) }
+    }
+
+    @Test func anIDThatIsTooLongIsRefused() {
+        func opened(_ id: String) -> String { #"{"opened":{"terminal_id":"\#(id)","resume_token":"\#(Self.token)"}}"# }
+        #expect(throws: (any Error).self) { try read(TerminalOpenCommand.Reply.self, opened(String(repeating: "t", count: 129))) }
+        #expect(throws: Never.self) { try read(TerminalOpenCommand.Reply.self, opened(String(repeating: "t", count: 128))) }
     }
 
     // MARK: - Odd fields

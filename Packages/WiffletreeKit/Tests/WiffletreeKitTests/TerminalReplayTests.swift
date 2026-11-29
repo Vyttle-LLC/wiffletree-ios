@@ -236,7 +236,7 @@ struct TerminalReplayTests {
 
     @Test(arguments: ["\"from\":7,\"to\":6", "\"from\":7", "\"from\":7,\"to\":9007199254740992"])
     func anAttachedAnswerWithNoRightBoundaryIsNotRead(_ fields: String) {
-        let json = #"{"attached":{\#(fields),"next_input":1,"resume_token":"AQID"}}"#
+        let json = #"{"attached":{\#(fields),"next_input":1,"resume_token":"\#(Data(count: 32).base64EncodedString())"}}"#
         #expect(throws: (any Error).self) { try HostJSON.decoder.decode(TerminalAttachCommand.Reply.self, from: Data(json.utf8)) }
     }
 }

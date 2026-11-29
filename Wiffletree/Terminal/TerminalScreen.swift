@@ -4,7 +4,21 @@ import WiffletreeDesignSystem
 extension View {
     /// Shows a host's terminal over the whole screen.
     func terminalScreen(_ model: Binding<TerminalScreenModel?>, of terminal: HostTerminal?, on host: LiveHost?) -> some View {
-        fullScreenCover(item: model, onDismiss: { terminal?.closedScreen() }) { TerminalScreen(model: $0, host: host) }
+        modifier(TerminalCover(model: model, terminal: terminal, host: host))
+    }
+}
+
+private struct TerminalCover: ViewModifier {
+    @Environment(\.chatsOpened) private var chatsOpened
+    @Binding var model: TerminalScreenModel?
+    let terminal: HostTerminal?
+    let host: LiveHost?
+
+    func body(content: Content) -> some View {
+        content
+            .fullScreenCover(item: $model, onDismiss: { terminal?.closedScreen() }) { TerminalScreen(model: $0, host: host) }
+            // A chat opened from elsewhere leaves the terminal, which would lie over it.
+            .onChange(of: chatsOpened) { model = nil }
     }
 }
 

@@ -181,6 +181,12 @@ final class FakeShell: TerminalShell {
 
     func yield(_ event: TerminalSession.Event) { events.yield(event) }
 
+    /// Its last event, as a session ends.
+    func end(_ ending: TerminalSession.Ending) {
+        events.yield(.ended(ending))
+        events.finish()
+    }
+
     private let input = Mutex((typed: Data(), refusal: nil as TerminalError?))
     var typed: Data { input.withLock { $0.typed } }
     func refuse(_ error: TerminalError?) { input.withLock { $0.refusal = error } }

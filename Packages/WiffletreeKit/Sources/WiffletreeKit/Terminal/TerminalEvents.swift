@@ -22,6 +22,11 @@ public struct TerminalEvents: AsyncSequence, Sendable {
         queue.markReplay(below: end)
     }
 
+    /// Lets go of the output not yet read.
+    func dropOutput() {
+        queue.dropOutput()
+    }
+
     /// No more events; those not yet read still are.
     func finish() {
         queue.finish()
@@ -76,6 +81,12 @@ public struct TerminalEvents: AsyncSequence, Sendable {
                     output.isReplay = true
                     state.events[index] = .output(output)
                 }
+            }
+        }
+
+        func dropOutput() {
+            state.withLock { state in
+                state.events.removeAll { if case .output = $0 { true } else { false } }
             }
         }
 

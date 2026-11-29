@@ -98,6 +98,38 @@ struct TerminalReplayTests {
         #expect(try await next(&events) == TerminalOutput(offset: 0, bytes: TerminalBytes(Data("ask".utf8)), isReplay: true))
     }
 
+    // MARK: - A view that starts over
+
+    /// What made the view fail must not be given to the next one.
+    @Test func aViewThatStartsOverIsGivenNothingAgainAndIsAttachedAnew() async throws {
+        var (session, events, connection) = try await rig.open()
+        defer { connection.close() }
+        await host.printed(Data("bad".utf8), in: session.id)
+        let bad = try await next(&events)
+        await host.printed(Data("more".utf8), in: session.id)
+        try await rig.eventually { await session.heldUndrawn == 7 }
+        await session.startOver()
+        let seen = await rig.through(.attached, &events)
+        #expect(seen == [.reattaching, .attached])
+        #expect(await host.terminals.froms.last == 7)
+        #expect(await session.heldUndrawn == 0)
+        #expect(await session.replayEnd == 7)
+        await session.answer(Data("x".utf8), to: bad)
+        await host.printed(Data("new".utf8), in: session.id)
+        #expect(await events.next() == live(7, "new"))
+        try await session.send(Data("!".utf8))
+        try await rig.eventually { await rig.typed(session.id) == Data("!".utf8) }
+    }
+
+    @Test func startingOverAfterTheEndDoesNothing() async throws {
+        var (session, events, connection) = try await rig.open()
+        defer { connection.close() }
+        try await session.close()
+        await rig.through(.ended(.closed(.closed)), &events)
+        await session.startOver()
+        #expect(await host.terminals.froms.isEmpty)
+    }
+
     // MARK: - Answering
 
     @Test func liveOutputIsAnsweredAndAReplayNever() async throws {

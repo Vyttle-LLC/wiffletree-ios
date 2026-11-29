@@ -115,7 +115,7 @@ struct TerminalInputQueue {
     /// The host applied everything below `next`. It cannot expect a number it already applied,
     /// which would then carry other bytes.
     mutating func hostExpects(_ next: UInt64) throws(ConnectionError) {
-        guard next < 1 << 53 else { throw .unexpectedMessage("too large an input number") }
+        guard next < terminalNumberLimit else { throw .unexpectedMessage("too large an input number") }
         guard next >= nextSeq else { throw .unexpectedMessage("an input number already used") }
         if let piece, piece.seq < next { self.piece = nil }
         nextSeq = next

@@ -29,7 +29,8 @@ struct TerminalNoteTests {
 
     @Test(arguments: [
         ("\"opened\"", TerminalNote.Kind.opened), ("\"turned_off\"", .turnedOff), ("\"key_allowed\"", .keyAllowed),
-        ("\"network_added\"", .networkAdded), ("\"not_allowed\"", .notAllowed),
+        ("\"network_added\"", .networkAdded), ("\"not_allowed\"", .notAllowed), ("\"not_saved\"", .notSaved),
+        ("\"not_recorded\"", .notRecorded),
         ("\"from_the_future\"", .unknown), ("\"\"", .unknown), ("null", .unknown), ("7", .unknown), ("{}", .unknown)
     ])
     func aTerminalNotesKindIsWhatTheHostSaysOrUnknown(_ kind: String, _ read: TerminalNote.Kind) throws {
@@ -79,7 +80,10 @@ struct TerminalNoteTests {
         #expect(notes.count == 3)
         let read = WorkspaceNote.terminal(TerminalNote(id: "n", deviceName: "iPhone", at: 1, turnedOffBy: nil))
         #expect(notes.first == read && notes.last == read)
-        guard case .unknown = notes[1] else { return #expect(Bool(false), "\(notes[1])") }
+        guard case .unknown = notes[1] else {
+            Issue.record("Expected an unknown note, not \(notes[1])")
+            return
+        }
     }
 
     @Test(arguments: [nil, "null", "7", "{}", "\"x\"", "[]"])
@@ -98,8 +102,32 @@ struct TerminalNoteTests {
             let json = #"{"event": {"cursor": {"epoch": "e", "seq": 1}, "kind": "\#(kind)", "later": [{}]}}"#
             return try HostJSON.decoder.decode(InboundFrame.self, from: Data(json.utf8)).event?.kind
         }
-        #expect(try kind("terminal") == .terminal)
+        #expect(try kind("terminal") == .terminal(noted: []))
         #expect(try kind("from_the_future") == .unknown("from_the_future"))
+    }
+
+    @Test(arguments: [
+        (#"["opened", "kind_of_a_later_version"]"#, [TerminalNote.Kind.opened, .unknown]), (#"["not_saved"]"#, [.notSaved]),
+        ("[]", []), ("null", []), ("7", []), ("[7]", [])
+    ])
+    func theTerminalEventSaysWhichNotesWereRaised(_ noted: String, _ kinds: [TerminalNote.Kind]) throws {
+        let json = #"{"event": {"cursor": {"epoch": "e", "seq": 1}, "kind": "terminal", "noted": \#(noted)}}"#
+        #expect(try HostJSON.decoder.decode(InboundFrame.self, from: Data(json.utf8)).event?.kind == .terminal(noted: kinds))
+    }
+
+    @Test func aNotesDeviceNetworkAndCountAreRead() throws {
+        let notes = try snapshot(notes: """
+            [{"note": "terminal", "id": "n1", "device_name": "Lost iPhone", "short_id": "3f2a91c0", "at": 1, "kind": "turned_off",
+              "network": null, "more": null, "turned_off_by": "iPad", "by_short_id": "77d2a41e"},
+             {"note": "terminal", "id": "n2", "device_name": "", "short_id": "", "at": 1, "kind": "network_added", "network": "192.168.2.0/24"},
+             {"note": "terminal", "id": "n3", "device_name": "", "short_id": "", "at": 1, "kind": "not_allowed", "more": 12}]
+            """).workspaceNotes
+        #expect(notes == [
+            .terminal(TerminalNote(
+                id: "n1", deviceName: "Lost iPhone", at: 1, turnedOffBy: "iPad", kind: .turnedOff, shortID: "3f2a91c0", byShortID: "77d2a41e")),
+            .terminal(TerminalNote(id: "n2", deviceName: "", at: 1, turnedOffBy: nil, kind: .networkAdded, network: "192.168.2.0/24")),
+            .terminal(TerminalNote(id: "n3", deviceName: "", at: 1, turnedOffBy: nil, kind: .notAllowed, more: 12))
+        ])
     }
 }
 

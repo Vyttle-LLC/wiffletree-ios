@@ -173,7 +173,7 @@ public actor TerminalSession {
     }
 
     /// Where the last attach's replay ends: output below it is answered by nothing.
-    public private(set) var replayEnd: UInt64 = 0
+    private(set) var replayEnd: UInt64 = 0
 
     /// Sends the terminal's own answer to something in `output`, such as a query. Nothing is sent
     /// for a replay, whatever `output` was marked when it was read, nor while not attached.
@@ -212,6 +212,15 @@ public actor TerminalSession {
         paused?.continuation.resume()
         paused = nil
         if let attachment, attachment.refusesInput { replace(attachment) }
+    }
+
+    /// The view dropped its screen state. What it was given counts as drawn and is not given
+    /// again, and the shell is attached to again: what was printed up to then is answered by nothing.
+    public func startOver() {
+        guard !hasEnded else { return }
+        events.dropOutput()
+        drew(upTo: received)
+        if let attachment { replace(attachment) }
     }
 
     /// Gives up an attachment whose link still stands, for another attach on it.

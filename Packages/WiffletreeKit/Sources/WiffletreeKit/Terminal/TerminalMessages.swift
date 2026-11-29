@@ -51,7 +51,7 @@ extension TerminalOutputMessage {
         terminalID = try container.decode(String.self, forKey: .terminalID)
         offset = try container.decodeTerminalNumber(forKey: .offset)
         bytes = try container.decode(TerminalBytes.self, forKey: .bytes)
-        guard bytes.data.count <= Self.pieceLimit, offset + UInt64(bytes.data.count) < 1 << 53 else {
+        guard bytes.data.count <= Self.pieceLimit, offset + UInt64(bytes.data.count) < terminalNumberLimit else {
             throw DecodingError.dataCorruptedError(forKey: .bytes, in: container, debugDescription: "Too much output at once")
         }
     }

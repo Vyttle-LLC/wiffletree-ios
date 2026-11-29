@@ -8,6 +8,8 @@ struct FakeTerminals {
     enum InputFault {
         case dropBeforeApplying, dropAfterApplying, hold, full
         case refuse(String)
+        /// Takes other commands meanwhile, and once the stream ends applies it or has no room.
+        case late(AsyncStream<Void>, applies: Bool)
     }
 
     struct Session {
@@ -268,7 +270,7 @@ extension FakeHost {
             case "terminal_attach":
                 try await attach(terminalID, command, size, data: data, from: device, on: channel, answer: answer)
             case "terminal_input":
-                try await input(terminalID, seq: (command["seq"] as! NSNumber).uint64Value, data("bytes")!, on: channel, answer: answer)
+                try await input(terminalID, seq: (command["seq"] as! NSNumber).uint64Value, data("bytes")!, requestID: id, on: channel, answer: answer)
             case "terminal_resize":
                 _ = try attached(terminalID, channel)
                 terminals.sessions[terminalID]!.size = size
@@ -355,7 +357,7 @@ extension FakeHost {
         }
     }
 
-    private func input(_ id: String, seq: UInt64, _ bytes: Data, on channel: PipeEnd, answer: ([String: Any]) async throws -> Void) async throws {
+    private func input(_ id: String, seq: UInt64, _ bytes: Data, requestID: String, on channel: PipeEnd, answer: ([String: Any]) async throws -> Void) async throws {
         let session = try attached(id, channel)
         terminals.inputSeqs.append(seq)
         terminals.inputs.append(bytes)
@@ -381,6 +383,17 @@ extension FakeHost {
             break
         case .refuse(let words):
             throw Refusal(words: words)
+        case .late(let released, let applies):
+            let requestID = requestID
+            Task {
+                for await _ in released {}
+                if applies, seq == terminals.sessions[id]!.nextInput {
+                    terminals.sessions[id]!.typed.append(bytes)
+                    terminals.sessions[id]!.nextInput += 1
+                }
+                let result: [String: Any] = ["next_input": Int(terminals.sessions[id]!.nextInput), "full": !applies]
+                try await channel.send(Self.line(["version": 2, "id": requestID, "result": result, "error": NSNull()]))
+            }
         }
     }
 

@@ -86,12 +86,12 @@ struct PairingVectorTests {
     }
 }
 
-/// `pairing_vectors.json`: sections of named hex strings, and the transcript's names.
+/// A fixture of sections of named strings, hex but for names and texts.
 struct Vectors {
     private let sections: [String: [String: String]]
 
-    static func load() -> Vectors {
-        let url = Bundle.module.url(forResource: "pairing_vectors", withExtension: "json")!
+    static func load(_ fixture: String = "pairing_vectors") -> Vectors {
+        let url = Bundle.module.url(forResource: fixture, withExtension: "json")!
         return Vectors(sections: try! JSONDecoder().decode([String: [String: String]].self, from: Data(contentsOf: url)))
     }
 

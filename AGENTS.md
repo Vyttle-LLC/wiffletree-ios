@@ -54,7 +54,7 @@ Simulators use the Mac's resources until they are shut down, so never leave your
 
 ## Conventions
 
-- `Packages/WiffletreeKit/Tests/WiffletreeKitTests/Fixtures/pairing_vectors.json` is a byte-for-byte copy of the host's fixture; never edit it. If the host's vectors change, copy them again and update the source commit noted in `PairingVectorTests.swift`.
+- `pairing_vectors.json` and `terminal_vectors.json` in `Packages/WiffletreeKit/Tests/WiffletreeKitTests/Fixtures/` are byte-for-byte copies of the host's fixtures; never edit them. If the host's vectors change, copy them again and update the source commit noted in `PairingVectorTests.swift` or `TerminalVectorTests.swift`.
 - Binary values in protocol JSON are standard base64 unless the protocol says hex.
 - No secrets in the repository; the repository is public. The device key lives only in the Keychain, this device only.
 - Commits: no `Co-Authored-By` trailers.

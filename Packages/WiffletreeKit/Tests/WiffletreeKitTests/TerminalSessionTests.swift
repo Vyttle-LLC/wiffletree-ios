@@ -970,6 +970,24 @@ struct TerminalSessionTests {
         ])
     }
 
+    /// The host drops what it read for every ending but `exited` and `closed`, and those may have
+    /// printed nothing either.
+    @Test(arguments: [
+        ("exited", TerminalEndReason.exited), ("closed", .closed), ("stopped", .stopped), ("revoked", .revoked),
+        ("away_too_long", .awayTooLong), ("host_quit", .hostQuit), ("taken_over", .takenOver), ("not_invented_yet", .unknown)
+    ], [false, true])
+    func anEndingNeedsNoOutputBeforeIt(_ ending: (String, TerminalEndReason), afterSome: Bool) async throws {
+        var (session, events, connection) = try await open()
+        defer { connection.close() }
+        if afterSome {
+            await host.printed(bytes("some"), in: session.id)
+            #expect(await output(4, from: &events) == bytes("some"))
+        }
+        await host.sendRaw(#"{"terminal_closed":{"terminal_id":"\#(session.id)","reason":"\#(ending.0)","exit_status":null}}"#, to: session.id)
+        // No output is called lost that the phone was never told of.
+        #expect(await rest(of: &events) == [.ended(.closed(ending.1))])
+    }
+
     @Test func aSessionTakenOverIsNotTakenBack() async throws {
         var (session, events, connection) = try await open()
         defer { connection.close() }

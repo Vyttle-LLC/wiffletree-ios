@@ -234,6 +234,71 @@ struct HostTerminalTests {
         #expect(!harness.terminal.canOpen)
     }
 
+    /// iOS deletes the key with the passcode, while the Mac's switch is still on.
+    @Test func aKeyIOSDeletedIsSaidAndTerminalCanBeTurnedOff() async {
+        _ = await harness.terminal.setUp(scanned: "code")
+        harness.allow()
+        harness.keyring.delete(for: harness.hostID)
+        let relaunched = harness.makeTerminal()
+        await relaunched.refresh()
+        #expect(relaunched.setup == .keyGone)
+        #expect(!relaunched.canOpen)
+
+        await relaunched.turnOff()
+        #expect(harness.host.calls.contains("forget"))
+        #expect(relaunched.setup == .off)
+        #expect(harness.memory.keptKey(harness.hostID) == nil)
+    }
+
+    @Test func aKeyThisIPhoneNeverKeptIsNotCalledGone() async {
+        _ = await harness.terminal.setUp(scanned: "code")
+        harness.keyring.delete(for: harness.hostID)
+        harness.host.set { ($0.enabled, $0.pendingKeyID, $0.keyID) = (true, nil, DeviceKey().id) }
+        await harness.terminal.refresh()
+        #expect(harness.terminal.setup == .off)
+    }
+
+    // MARK: - Leaving while it opens
+
+    /// The shell that comes keeps the signer it was opened with, so the screen that has its gate
+    /// must be the one that shows next.
+    @Test func leavingWhileItOpensKeepsTheScreenThatTheShellAsksThrough() async throws {
+        _ = await harness.terminal.setUp(scanned: "code")
+        harness.allow()
+        await harness.terminal.refresh()
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        harness.host.set { $0.openGate = gate }
+        let screen = try #require(harness.terminal.openScreen())
+        screen.show(isActive: true)
+        while !harness.host.calls.contains("open") || harness.keyring.next.signatures < 2 { await Task.yield() }
+        screen.hide()
+        harness.terminal.closedScreen()
+        release.finish()
+        for _ in 0..<300 where !screen.holdsShell { try await Task.sleep(for: .milliseconds(10)) }
+
+        let again = try #require(harness.terminal.openScreen())
+        #expect(again === screen)
+        again.show(isActive: true)
+        let before = harness.keyring.next.signatures
+        await harness.host.shell.askToAttach()
+        #expect(harness.keyring.next.signatures == before + 1)
+    }
+
+    @Test func turningOffWhileItOpensHoldsNoShell() async throws {
+        _ = await harness.terminal.setUp(scanned: "code")
+        harness.allow()
+        await harness.terminal.refresh()
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        harness.host.set { $0.openGate = gate }
+        let screen = try #require(harness.terminal.openScreen())
+        screen.show(isActive: true)
+        while harness.keyring.next.signatures < 2 { await Task.yield() }
+        await harness.terminal.turnOff()
+        release.finish()
+        for _ in 0..<300 where screen.isOpening { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(!screen.holdsShell)
+    }
+
     @Test func turningOffDeletesTheKeyAtOnceAndTellsTheHostWhenItCan() async {
         _ = await harness.terminal.setUp(scanned: "code")
         harness.allow()
@@ -300,6 +365,22 @@ struct HostTerminalTests {
         #expect(flow.step == .scanning)
         #expect(flow.scanError == TerminalError.setupCodeForAnotherHost.localizedDescription)
         #expect(harness.keyring.made == 0)
+    }
+
+    /// Leaving the scanner for a wrong code would start the camera again on the same code.
+    @Test func theScannerStaysWhileACodeIsChecked() async {
+        harness.host.set { $0.checkError = .notASetupCode }
+        let flow = TerminalSetupFlow(terminal: harness.terminal)
+        flow.scan()
+        var steps: [TerminalSetupFlow.Step] = []
+        let watching = Task { @MainActor in
+            for await step in Observations({ flow.step }) { steps.append(step) }
+        }
+        await flow.scanned("a pairing code")
+        await flow.scanned("a pairing code")
+        try? await Task.sleep(for: .milliseconds(50))
+        watching.cancel()
+        #expect(!steps.contains(.working) && flow.step == .scanning)
     }
 
     @Test func aCodeReadBeforeScanningOrTwiceSetsUpOnce() async {

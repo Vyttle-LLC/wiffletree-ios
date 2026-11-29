@@ -81,6 +81,8 @@ final class FakeTerminalHost: TerminalHost {
         var shell = FakeShell(id: "t1")
         /// Held by `status` until released, when given.
         var statusGate: AsyncStream<Void>?
+        /// Held by `openShell`, after the signature, until released.
+        var openGate: AsyncStream<Void>?
     }
 
     private let state = Mutex(State())
@@ -130,7 +132,9 @@ final class FakeTerminalHost: TerminalHost {
 
     func openShell(signer: any TerminalSigner, size: TerminalSize) async throws -> any TerminalShell {
         let state = try call("open")
+        state.shell.setSigner(signer)
         _ = try await signer.sign(Data("open".utf8))
+        if let gate = state.openGate { for await _ in gate { break } }
         return state.shell
     }
 
@@ -152,7 +156,8 @@ final class FakeShell: TerminalShell {
     var drawn: [UInt64] { state.withLock { $0.drawn } }
     var reattached: Int { state.withLock { $0.reattached } }
     var closed: Int { state.withLock { $0.closed } }
-    func setSigner(_ signer: any TerminalSigner) { state.withLock { $0.signer = signer } }
+    /// Keeps its first, as a session does.
+    func setSigner(_ signer: any TerminalSigner) { state.withLock { if $0.signer == nil { $0.signer = signer } } }
 
     func yield(_ event: TerminalSession.Event) { events.yield(event) }
 

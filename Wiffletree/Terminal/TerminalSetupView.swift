@@ -19,6 +19,8 @@ final class TerminalSetupFlow {
     private(set) var step = Step.explainer
     /// Why the code just read is not the one to scan.
     private(set) var scanError: String?
+    /// A code is being checked, while the camera stays: started again, it would read the same one.
+    @ObservationIgnored private var isChecking = false
     @ObservationIgnored private let terminal: HostTerminal
 
     init(terminal: HostTerminal) {
@@ -35,18 +37,19 @@ final class TerminalSetupFlow {
     /// A code the camera read. One for something else says so and keeps scanning, before any key
     /// is made. The code is kept nowhere.
     func scanned(_ text: String) async {
-        guard step == .scanning else { return }
-        step = .working
+        guard step == .scanning, !isChecking else { return }
+        isChecking = true
+        defer { isChecking = false }
         do {
             try await terminal.check(scanned: text)
         } catch let error as TerminalError {
             scanError = error.localizedDescription
-            step = .scanning
             return
         } catch {
             step = .failed(error.localizedDescription)
             return
         }
+        step = .working
         switch await terminal.setUp(scanned: text) {
         case .asked, .alreadyUsed: step = .done
         case .failed(let words): step = .failed(words)

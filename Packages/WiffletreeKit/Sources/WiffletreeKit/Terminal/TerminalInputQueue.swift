@@ -13,7 +13,14 @@ struct TerminalInputQueue {
     private struct Run {
         var bytes: TerminalBytes
         let isAnswer: Bool
+        /// One paste, kept apart from what was typed around it.
+        var isPaste = false
+        /// Its beginning has a number.
+        var isCut = false
     }
+
+    /// More at once than a key sends.
+    private static let pasteLength = 64
 
     /// The most one command may carry.
     static let pieceLimit = 64 * 1024
@@ -44,23 +51,26 @@ struct TerminalInputQueue {
 
     private mutating func add(_ bytes: Data, isAnswer: Bool) {
         guard !bytes.isEmpty else { return }
-        if let last = unsent.last, last.isAnswer == isAnswer {
+        let isPaste = !isAnswer && bytes.count > Self.pasteLength
+        if let last = unsent.last, last.isAnswer == isAnswer, !last.isPaste, !isPaste {
             unsent[unsent.count - 1].bytes = TerminalBytes(last.bytes.data + bytes)
         } else {
-            unsent.append(Run(bytes: TerminalBytes(bytes), isAnswer: isAnswer))
+            unsent.append(Run(bytes: TerminalBytes(bytes), isAnswer: isAnswer, isPaste: isPaste))
         }
     }
 
-    /// Lets go of what has no number yet. A piece that has one stays, for its exact resend.
-    mutating func dropUnnumbered() {
-        unsent = []
+    /// Lets go of what has no number yet, and says what of the person's it was. A piece that has
+    /// one stays, for its exact resend.
+    mutating func dropUnnumbered() -> TerminalSession.DroppedInput? {
+        defer { unsent = [] }
+        let typed = unsent.filter { !$0.isAnswer }
+        guard !typed.isEmpty else { return nil }
+        return .init(typed: typed.contains { !$0.isCut }, restOfPaste: typed.contains(where: \.isCut))
     }
 
     /// Lets go of the answers that have no number yet: what asked has moved on.
     mutating func dropAnswers() {
-        let typed = unsent.filter { !$0.isAnswer }
-        unsent = []
-        for run in typed { add(run.bytes.data, isAnswer: false) }
+        unsent.removeAll(where: \.isAnswer)
     }
 
     /// The piece to send, the same one until the host has applied it; nil when there is nothing.
@@ -74,6 +84,7 @@ struct TerminalInputQueue {
                     unsent.removeFirst()
                 } else {
                     unsent[0].bytes = TerminalBytes(Data(run.bytes.data.dropFirst(taken.count)))
+                    unsent[0].isCut = run.isPaste
                 }
             }
             piece = Piece(seq: nextSeq, bytes: TerminalBytes(bytes))

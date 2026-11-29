@@ -33,6 +33,8 @@ final class TerminalScreenModel: Identifiable {
     private(set) var surface: any TerminalSurface
     /// Why what was typed last was not taken, to show until typing is taken again.
     private(set) var typingRefused: String?
+    private var droppedTyping = false
+    private var droppedRestOfPaste = false
 
     @ObservationIgnored private let host: any TerminalHost
     @ObservationIgnored private let signer: FaceIDSigner
@@ -139,6 +141,16 @@ final class TerminalScreenModel: Identifiable {
         open()
     }
 
+    /// What was let go at Face ID, in words, until the person dismisses it.
+    var inputDropped: [String] {
+        (droppedTyping ? ["What you typed while away was not sent"] : []) + (droppedRestOfPaste ? ["Your paste was cut short"] : [])
+    }
+
+    func dismissInputDropped() {
+        droppedTyping = false
+        droppedRestOfPaste = false
+    }
+
     /// Types `bytes`, or says why not: never while anything but the attached terminal shows.
     func send(_ bytes: Data) async {
         do {
@@ -242,6 +254,9 @@ final class TerminalScreenModel: Identifiable {
             state = .reattaching
         case .askingFaceID:
             state = .askingFaceID
+        case .inputDropped(let dropped):
+            droppedTyping = droppedTyping || dropped.typed
+            droppedRestOfPaste = droppedRestOfPaste || dropped.restOfPaste
         case .output(let output):
             await surface.feed(output)
             await shell.drew(upTo: output.end)

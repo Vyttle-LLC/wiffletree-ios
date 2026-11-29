@@ -19,6 +19,8 @@ public actor TerminalSession {
         case reattaching
         /// The signer is being asked for Face ID.
         case askingFaceID
+        /// What waited without a number was let go as Face ID was about to be asked.
+        case inputDropped(DroppedInput)
         /// Typing waits until `reattach()` or, for some pauses, a new connection attaches again.
         case paused(Pause)
         /// The next bytes to show, continuing where the last ended or after `lost`.
@@ -27,6 +29,18 @@ public actor TerminalSession {
         case lost(UInt64)
         /// The last event. It comes once.
         case ended(Ending)
+    }
+
+    public struct DroppedInput: Equatable, Sendable {
+        /// Something of which no part was sent.
+        public let typed: Bool
+        /// The rest of a paste whose beginning has a number, so it was sent or will be.
+        public let restOfPaste: Bool
+
+        public init(typed: Bool, restOfPaste: Bool) {
+            self.typed = typed
+            self.restOfPaste = restOfPaste
+        }
     }
 
     public enum Pause: Equatable, Sendable {
@@ -393,7 +407,7 @@ public actor TerminalSession {
         let nonce = try await Self.nonceToSign(on: link)
         guard !hasEnded, let signer else { return nil }
         if let stopped = connection.stopped { throw stopped }
-        input.dropUnnumbered()
+        if let dropped = input.dropUnnumbered() { events.yield(.inputDropped(dropped)) }
         events.yield(.askingFaceID)
         askedFaceID = true
         let message = TerminalSignature.message(action: .attach, nonce: nonce.data, hostID: link.hostID, deviceID: link.deviceID, terminalID: id)

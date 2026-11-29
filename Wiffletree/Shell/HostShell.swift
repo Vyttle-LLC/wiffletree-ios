@@ -16,9 +16,9 @@ struct HostShell: View {
                 ProjectsTab(terminals: terminals, path: $projectsPath)
             }
             Tab("Inbox", systemImage: "tray", value: .inbox) {
-                InboxTab()
+                InboxTab(terminals: terminals)
             }
-            .badge(host.openAttentionCount)
+            .badge(host.inboxCount)
             Tab("Usage", systemImage: "gauge.with.dots.needle.33percent", value: .usage) {
                 UsageTab()
             }

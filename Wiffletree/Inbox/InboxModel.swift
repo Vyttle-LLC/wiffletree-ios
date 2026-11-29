@@ -82,6 +82,8 @@ final class InboxModel {
             .map { InboxItem($0, in: snapshot) }
     }
 
+    var terminalNotes: [TerminalNote] { host.snapshot?.terminalNotes ?? [] }
+
     /// Whether the host takes answers from this iPhone now. While it is not connected, its last
     /// known items stay, with nothing to approve.
     var canAnswer: Bool { host.level == .control && host.isConnected }

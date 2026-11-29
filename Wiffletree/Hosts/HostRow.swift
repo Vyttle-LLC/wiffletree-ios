@@ -26,8 +26,8 @@ struct HostRow: View {
                     .fontWeight(.semibold)
                     .foregroundStyle(Tidal.accent)
                     .accessibilityLabel("Current host")
-            } else if host.openAttentionCount > 0 {
-                CountBadge(host.openAttentionCount)
+            } else if host.inboxCount > 0 {
+                CountBadge(host.inboxCount)
             }
         }
     }

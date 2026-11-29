@@ -42,6 +42,7 @@
 		4CC0D79FAF5737B5E4B22973 /* HostTerminal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69E339E7364C0070A765B30C /* HostTerminal.swift */; };
 		506856A0D9264598C14754E9 /* TerminalSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B984E0B4054548A22B3BC657 /* TerminalSetupView.swift */; };
 		51CE38896C4B5356F19AC6F6 /* UsageTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF21FB205521AE0C87702C0A /* UsageTab.swift */; };
+		537C0E2F51A22E33148FAD3A /* TerminalNotesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCB0A1434BA2927CF34019D5 /* TerminalNotesTests.swift */; };
 		5493F04E480D3331503ECEF6 /* ProjectsTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDFD1D7EB95ADADA504BF360 /* ProjectsTab.swift */; };
 		56F0B9DBF2BD9A927B4E0151 /* WelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87A377B171F1292A8E9CF667 /* WelcomeView.swift */; };
 		57E758028A8CD3129AA68643 /* WiffletreeKit in Frameworks */ = {isa = PBXBuildFile; productRef = 04F7EF1C1A56C5D53BD2EA47 /* WiffletreeKit */; };
@@ -55,6 +56,7 @@
 		685FF3C2E5FC8F2F040D1DBD /* TerminalSetupEndTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A9EE6A1B288F205A8B55DAA /* TerminalSetupEndTests.swift */; };
 		6D55FFBDBA253343D9BA1844 /* ScanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A37FB3A91D415317F50C234 /* ScanView.swift */; };
 		712D4814E965BAD954C809BA /* HumanMergeTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65D5344877574C15EEB64999 /* HumanMergeTextTests.swift */; };
+		7276D8B8ECB896D086508713 /* TerminalNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E330D8FAADC98C1253D1754B /* TerminalNotes.swift */; };
 		73CBD4B04F55A3CC02603E0C /* Dictation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D86414BC25CF2B8162A1549 /* Dictation.swift */; };
 		753ECF21BB8BFC1E300CC1AF /* HostTerminalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72260C242E9435CE0D8CA884 /* HostTerminalTests.swift */; };
 		7862AFC16436917C0CE49E6A /* TerminalScreenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 169D61681289792E40953659 /* TerminalScreenTests.swift */; };
@@ -189,6 +191,7 @@
 		B6F2BD0976D1B457E496120E /* SettingsTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsTab.swift; sourceTree = "<group>"; };
 		B946AA99C1D85BB7E63CB1F7 /* ConnectionBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionBanner.swift; sourceTree = "<group>"; };
 		B984E0B4054548A22B3BC657 /* TerminalSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalSetupView.swift; sourceTree = "<group>"; };
+		BCB0A1434BA2927CF34019D5 /* TerminalNotesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalNotesTests.swift; sourceTree = "<group>"; };
 		C61875EAA57DE8F023ABE5C4 /* FileViewer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileViewer.swift; sourceTree = "<group>"; };
 		C73C2D231D6D06DFE916CAD4 /* InboxTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxTab.swift; sourceTree = "<group>"; };
 		C75E78D6AB26B3B3DA839B7E /* HostDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostDetailView.swift; sourceTree = "<group>"; };
@@ -200,6 +203,7 @@
 		DDFD1D7EB95ADADA504BF360 /* ProjectsTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectsTab.swift; sourceTree = "<group>"; };
 		DFF80581416DA3DD395D97CD /* ProjectOverview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectOverview.swift; sourceTree = "<group>"; };
 		E19170217C3A6B50F40AB331 /* PairingSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingSteps.swift; sourceTree = "<group>"; };
+		E330D8FAADC98C1253D1754B /* TerminalNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalNotes.swift; sourceTree = "<group>"; };
 		E37E6FB6C2ABBFCEDC3AC761 /* TerminalView+TextInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalView+TextInput.swift"; sourceTree = "<group>"; };
 		E4CFF8F7EB17C35F4A9774EC /* LiveHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveHost.swift; sourceTree = "<group>"; };
 		E9AF6D6F32B1D533B3376D99 /* TerminalVouchingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalVouchingTests.swift; sourceTree = "<group>"; };
@@ -279,6 +283,7 @@
 				1E2CDAAB199D5ED8E6BB5C10 /* TerminalHost.swift */,
 				784566A91F12C11459D654F6 /* TerminalKeys.swift */,
 				9C07943C396D3516BC649378 /* TerminalLink.swift */,
+				E330D8FAADC98C1253D1754B /* TerminalNotes.swift */,
 				9DB42812E76543A29476ECA2 /* Terminals.swift */,
 				90FAF63DC253F46BBF5D888A /* TerminalScreen.swift */,
 				528098456D33D92064E5D2DE /* TerminalScreenModel.swift */,
@@ -359,6 +364,7 @@
 				DD49BF6752A871CA67D1742B /* KeychainKeyStoreTests.swift */,
 				B0BF238A4F583826A817BB3E /* ProjectsTests.swift */,
 				AA40327D8CEDF8C1B170D31F /* TerminalEngineTests.swift */,
+				BCB0A1434BA2927CF34019D5 /* TerminalNotesTests.swift */,
 				169D61681289792E40953659 /* TerminalScreenTests.swift */,
 				4A9EE6A1B288F205A8B55DAA /* TerminalSetupEndTests.swift */,
 				0D89A4891C58F80A27E9B3F6 /* TerminalViewTests.swift */,
@@ -578,6 +584,7 @@
 				AE2216CC3B4B5E9C1F17D9C9 /* KeychainKeyStoreTests.swift in Sources */,
 				306DBD6ACC9AF190CFD675B0 /* ProjectsTests.swift in Sources */,
 				9FB3CDBC0215B4D4F59C7C79 /* TerminalEngineTests.swift in Sources */,
+				537C0E2F51A22E33148FAD3A /* TerminalNotesTests.swift in Sources */,
 				7862AFC16436917C0CE49E6A /* TerminalScreenTests.swift in Sources */,
 				685FF3C2E5FC8F2F040D1DBD /* TerminalSetupEndTests.swift in Sources */,
 				FC239618C086F60677F0E63D /* TerminalViewTests.swift in Sources */,
@@ -643,6 +650,7 @@
 				999B275FBDB18D1226809046 /* TerminalHost.swift in Sources */,
 				24FCFED0D72DF26BDB721A3F /* TerminalKeys.swift in Sources */,
 				BE927226BD8BE184737E64DC /* TerminalLink.swift in Sources */,
+				7276D8B8ECB896D086508713 /* TerminalNotes.swift in Sources */,
 				B7546A6C763A2A7CDA4DA567 /* TerminalPainter.swift in Sources */,
 				AAD4202507300A9730B52968 /* TerminalPanel.swift in Sources */,
 				460F02BBD0E9E12121354162 /* TerminalScreen.swift in Sources */,

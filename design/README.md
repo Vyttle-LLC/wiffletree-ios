@@ -29,8 +29,11 @@ Static HTML mockups of the iPhone app, for approval before any UI is built. Open
 | 9 | [Demo mode](mockups/demo.html) | Demo home, demo conversation, demo in Settings | The built-in demo host. Its marker is a small outlined DEMO tag in the focus teal, plus one line on Home that offers pairing. |
 | 10 | [Face ID for Control](mockups/face-id.html) (proposal) | Pair again with a new key (a cheaper first step), set up, after the scan, the prompt when sending and approving, failed with the draft kept, locked by iOS, a new face, the recovery code, no key, an older app, Settings, from a notification | Proving it's you before messaging agents, answering or approving, checked by the Mac. One check covers 5 minutes, or less if the app or the host restarts; reading never asks. A prompt appears only after a tap, and never takes the draft. |
 | 11 | [Face ID on the Mac](mockups/face-id-mac.html) (proposal) | The set-up code, requiring Face ID, the recovery code, enrolled devices, allowing the key | The Mac's Remote access page, reached over Screen Sharing. The phone scans a one-time code and says so before you allow its key. Terminal has its own key and card. A device without a key reads only unless it is exempted there. |
+| 12 | [Pull requests waiting for you](mockups/pull-requests.html) (proposal) | Part A, no host change: Inbox list, known problems, Home, GitHub check failed, disconnected, unknown and none, sheet header at three sizes. Part B, needs a host field: ready, held, back from GitHub, Home, tickets sheet, held ticket, ready then stale | Open pull requests into protected branches, across the host's projects. Nothing is called ready without the coordinator's word for that commit. |
 
 Pages 10 and 11 are a proposal and nothing in them is built. Their additions are in `mockups/face-id.css`. The mechanism, the threat model and the decisions for Michael are in `control-face-id/design.md` in the project folder. Their text pairs were checked in both variants; the closest is 4.55:1, dark accent on its own tint.
+
+Page 12 is a proposal too, with its additions in `mockups/pull-requests.css`. The rule, its wrong cases and the host field are in [pull-requests.md](pull-requests.md). Its text pairs were checked in both variants; the closest is 4.55:1, dark accent on its own tint.
 
 ## Design calls made overnight, to confirm
 
@@ -78,6 +81,17 @@ From using the app: in the pinned ticket list it was hard to tell a ticket with 
 20. **"Needs you" is the phone's one addition to the panel.** A ticket needs you when its `publishing.waiting` (a publish) or `merging.stage.item` (a merge) names an open Inbox item; the host already links both. The phone's `Ticket` decodes `merging` but not yet `publishing`. The mark sits after the title, and on the folded "4 done" row when a done ticket needs you, so an accepted ticket waiting to merge is not hidden.
 21. **Ticket detail uses the same words and colours.** Its status chip is grey for Verifying (it was yellow), and its pull request reads "#212 open". The app's `stateLabel` differs from the desktop in two tones, Verifying (yellow) and Completed (green); building this should follow the table above.
 
+### Pull requests waiting for you
+
+Proposed, for Michael to confirm; the reasons are in [pull-requests.md](pull-requests.md).
+
+22. **"Ready" is the coordinator's word, for one commit and base.** Open, green and mergeable can say "not yet", never "ready". With no word the screen says so and offers no Merge. This needs a host field.
+23. **Ship the list first, without the word.** "Only you can merge" needs no host change. It stays out of the badge and uses no green, because nobody has called anything ready. Is a quiet row on Home enough until the host field exists?
+24. **The host works out the answer, for the desktop too.** The desktop's "Merge on GitHub" group uses open, review passed and protected base, which would offer a held pull request.
+25. **Failed checks and conflicts are the coordinator's.** They show under "Don't merge yet", outside the badge.
+26. **A stale check takes ready away.** Every list says when GitHub was checked, and "none" is said only when every watched repository was checked in the last 10 minutes.
+27. **The tickets sheet's header drops "Live from Wiffletree"** (it replaces that part of call 16) and stacks or wraps when one line doesn't fit. It also gains the desktop's newer "in review" count.
+
 ## Open questions
 
 - **Live Activity updates without a server of ours.** ActivityKit updates a Live Activity remotely only through APNs push-to-update tokens, which need a sender holding our APNs key. CloudKit subscriptions cannot update a Live Activity. Without a sender, the activity can change only while the app runs or gets background time, so it can go stale. Options are to drop the Live Activity from v1, accept it updating only on alert taps and background refresh, or revisit the tiny stateless sender from the research brief.
@@ -87,4 +101,4 @@ From using the app: in the pinned ticket list it was hard to tell a ticket with 
 - **A sleeping Mac.** The Unreachable screen asks "Is the Mac awake?". Whether remote access keeps the Mac awake is still undecided on the host side.
 - **iPad.** These are iPhone-only. An iPad layout would use a sidebar (hosts and projects) with the conversation in the detail pane.
 - **Dimming behind the medium sheet.** Drawn dimmed, as a sheet usually is. Leaving the conversation undimmed at medium would let you keep reading while the tickets are open.
-- **A cross-host or cross-project view of what waits on you.** Settled for now as no Tickets tab (call 14). The Inbox and the "needs you" marks cover approvals; a pull request into a protected branch, which only you merge on GitHub, has no Inbox item and so no mark.
+- **A cross-host or cross-project view of what waits on you.** Settled as no Tickets tab (call 14). Page 12 proposes pull requests into protected branches in the Inbox, across a host's projects. Other hosts show only in the host menu's count.

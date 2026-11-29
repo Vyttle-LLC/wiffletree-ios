@@ -69,6 +69,8 @@ public actor TerminalSession {
     private static let undrawnLimit = 1024 * 1024 + undrawnRoom
     /// At most this much is left undrawn before output passed over is asked for again.
     private static let undrawnRoom = 256 * 1024
+    /// Most pieces held undrawn, for a shell that prints a byte at a time.
+    private static let undrawnPieceLimit = 4096
     private var attachment: Attachment?
     private var droppedLink: HostSession?
     /// The inbox of an attach that did not last, on a link that may still be attached: what it
@@ -155,6 +157,17 @@ public actor TerminalSession {
         sendInput()
     }
 
+    /// Where the last attach's replay ends: output below it is answered by nothing.
+    public private(set) var replayEnd: UInt64 = 0
+
+    /// Sends the terminal's own answer to something in `output`, such as a query. Nothing is sent
+    /// for a replay, whatever `output` was marked when it was read, nor while not attached.
+    public func answer(_ bytes: Data, to output: TerminalOutput) {
+        guard takesInput, output.offset >= replayEnd else { return }
+        input.appendAnswer(bytes)
+        sendInput()
+    }
+
     private var takesInput: Bool {
         guard !hasEnded, let attachment else { return false }
         return !attachment.isReplaced && !attachment.refusesInput
@@ -173,8 +186,11 @@ public actor TerminalSession {
         undrawnBytes -= done.reduce(0) { $0 + $1.count }
         undrawn.removeFirst(done.count)
         sendAck()
-        if let attachment, attachment.passesOver, undrawnBytes <= Self.undrawnRoom { replace(attachment) }
+        if let attachment, attachment.passesOver, hasRoom { replace(attachment) }
     }
+
+    /// Whether the view has caught up enough to be given what was passed over.
+    private var hasRoom: Bool { undrawnBytes <= Self.undrawnRoom && undrawn.count <= Self.undrawnPieceLimit / 4 }
 
     /// Attaches again after a pause.
     public func reattach() {
@@ -240,6 +256,8 @@ public actor TerminalSession {
             }
             let isReplaced = await read(attachment)
             self.attachment = nil
+            // What they answer is below the next attach's `to`.
+            input.dropAnswers()
             if isClosing {
                 end(.closed(.closed))
             } else if isReplaced, !hasEnded {
@@ -253,6 +271,13 @@ public actor TerminalSession {
     /// Reads its messages until it is given up, and then returns true, or its link drops.
     private func read(_ attachment: Attachment) async -> Bool {
         for await item in attachment.inbox.items {
+            attachment.inbox.took(item)
+            if let dropped = attachment.inbox.takeDroppedEnd() {
+                // As when the view is too far behind: an attach replays it once there is room.
+                seen = max(seen, dropped)
+                attachment.passesOver = true
+                if hasRoom { replace(attachment) }
+            }
             switch item {
             case .message(let message) where message.terminalID == id: receive(message)
             case .replaced: return true
@@ -306,12 +331,17 @@ public actor TerminalSession {
         }
         kept = nil
         var askedFaceID = false
+        // What was drawn only grows meanwhile, so the host was asked from here or later.
+        let asked = drawn
         do {
             guard let (attached, size) = try await reply(toAttachOn: link, inbox: inbox, askedFaceID: &askedFaceID), !hasEnded else {
                 return inbox.stop()
             }
+            guard attached.from >= asked else { throw ConnectionError.unexpectedMessage("the reply to terminal_attach") }
             try input.hostExpects(attached.nextInput)
             resumeToken = attached.resumeToken
+            replayEnd = max(replayEnd, attached.to)
+            events.markReplay(below: replayEnd)
             skip(to: attached.from)
             begin(Attachment(link: link, inbox: inbox, size: size, from: attached.from))
         } catch {
@@ -468,13 +498,20 @@ public actor TerminalSession {
             skip(to: output.offset)
             let fresh = output.bytes.data.dropFirst(Int(clamping: received - output.offset))
             guard !fresh.isEmpty else { return }
-            events.yield(.output(TerminalOutput(offset: received, bytes: TerminalBytes(Data(fresh)))))
-            received = output.end
-            undrawn.append((received, fresh.count))
-            undrawnBytes += fresh.count
+            let replayed = Int(clamping: replayEnd > received ? replayEnd - received : 0)
+            give(fresh.prefix(replayed), isReplay: true)
+            give(fresh.dropFirst(replayed), isReplay: false)
         case .closed(let closed):
             end(.closed(closed.end.reason, exitStatus: closed.end.exitStatus))
         }
+    }
+
+    private func give(_ bytes: Data, isReplay: Bool) {
+        guard !bytes.isEmpty else { return }
+        events.yield(.output(TerminalOutput(offset: received, bytes: TerminalBytes(Data(bytes)), isReplay: isReplay)))
+        received += UInt64(bytes.count)
+        undrawn.append((received, bytes.count))
+        undrawnBytes += bytes.count
     }
 
     /// Whether the view is too far behind to be given `output`, and from then on any more, until
@@ -483,7 +520,7 @@ public actor TerminalSession {
         guard let attachment else { return false }
         if !attachment.passesOver {
             let fresh = output.end > received ? Int(clamping: output.end - max(received, output.offset)) : 0
-            guard undrawnBytes + fresh > Self.undrawnLimit else { return false }
+            guard undrawnBytes + fresh > Self.undrawnLimit || (fresh > 0 && undrawn.count + 2 > Self.undrawnPieceLimit) else { return false }
         }
         attachment.passesOver = true
         return true
@@ -497,6 +534,9 @@ public actor TerminalSession {
     }
 
     var keptInbox: TerminalInbox? { kept?.inbox }
+    var heldUndrawn: Int { undrawnBytes }
+    var heldPieces: Int { undrawn.count }
+    var waitingInput: Int { input.count }
 
     /// Whether no token, signer or typing is left in it.
     var holdsNothing: Bool { resumeToken == nil && signer == nil && input.isEmpty }
@@ -537,7 +577,7 @@ public actor TerminalSession {
                         TerminalInputCommand(terminalID: id, seq: piece.seq, bytes: piece.bytes))
                     guard self.attachment === attachment else { return }
                     if reply.nextInput > piece.seq {
-                        try input.hostExpects(reply.nextInput)
+                        try input.applied(piece, next: reply.nextInput)
                         delay = Self.firstRetry
                     } else if reply.full {
                         try await Task.sleep(for: delay)

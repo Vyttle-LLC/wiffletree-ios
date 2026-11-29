@@ -1,6 +1,7 @@
 import Synchronization
 
-/// One terminal's messages on a link, kept from before the command that starts them is sent.
+/// One terminal's messages on a link, kept from before the command that starts them is sent. It
+/// holds a bounded amount of what nothing has read, and always the terminal's ending.
 struct TerminalInbox {
     enum Item: Sendable {
         case message(TerminalMessage)
@@ -10,34 +11,95 @@ struct TerminalInbox {
         case replaced
     }
 
+    /// More than a replay of the host's whole ring and its window after that, so a host that keeps
+    /// to them never reaches it.
+    static let limit = 2 * 1024 * 1024
+    /// What a message takes beyond its bytes, so empty ones add up too.
+    private static let overhead = 64
+
     let items: AsyncStream<Item>
     let sink: AsyncStream<Item>.Continuation
-    private let filter: Filter
+    private let state: State
 
-    private final class Filter: Sendable {
-        let terminalID: Mutex<String?>
+    private final class State: Sendable {
+        struct Held {
+            var terminalID: String?
+            var bytes = 0
+            var messages = 0
+            var endCame = false
+            /// Where the output that found no room ends.
+            var droppedEnd: UInt64?
+        }
+
+        let held: Mutex<Held>
 
         init(_ terminalID: String?) {
-            self.terminalID = Mutex(terminalID)
+            held = Mutex(Held(terminalID: terminalID))
         }
     }
 
     /// Without an id, for a terminal not yet open, it takes every terminal's until `limit(to:)`.
     init(on link: HostSession, of terminalID: String?) async {
         (items, sink) = AsyncStream.makeStream()
-        filter = Filter(terminalID)
+        state = State(terminalID)
         await link.deliverTerminalMessages(to: self)
     }
+
+    /// What it holds that nothing has read.
+    var held: (bytes: Int, messages: Int) { state.held.withLock { ($0.bytes, $0.messages) } }
 
     /// Takes only this terminal's messages from now on: another's, drawn and acknowledged by its
     /// own session, would pile up here without limit while nothing reads.
     func limit(to terminalID: String) {
-        filter.terminalID.withLock { $0 = terminalID }
+        state.held.withLock { $0.terminalID = terminalID }
     }
 
     func deliver(_ message: TerminalMessage) {
-        let terminalID = filter.terminalID.withLock { $0 }
-        if terminalID == nil || terminalID == message.terminalID { sink.yield(.message(message)) }
+        let isTaken = state.held.withLock { held in
+            if let terminalID = held.terminalID, terminalID != message.terminalID { return false }
+            let cost = Self.cost(of: message)
+            switch message {
+            case .closed where held.terminalID != nil:
+                // The first ends it, whatever else waits; more would say nothing.
+                guard !held.endCame else { return false }
+                held.endCame = true
+            case .output(let output):
+                guard held.bytes + cost <= Self.limit else {
+                    if held.terminalID != nil { held.droppedEnd = max(held.droppedEnd ?? 0, output.output.end) }
+                    return false
+                }
+            case .closed:
+                guard held.bytes + cost <= Self.limit else { return false }
+            }
+            held.bytes += cost
+            held.messages += 1
+            return true
+        }
+        if isTaken { sink.yield(.message(message)) }
+    }
+
+    /// Whoever takes an item from `items` says so, which makes room.
+    func took(_ item: Item) {
+        guard case .message(let message) = item else { return }
+        state.held.withLock { held in
+            held.bytes -= Self.cost(of: message)
+            held.messages -= 1
+        }
+    }
+
+    /// Where output that found no room ends, told once.
+    func takeDroppedEnd() -> UInt64? {
+        state.held.withLock { held in
+            defer { held.droppedEnd = nil }
+            return held.droppedEnd
+        }
+    }
+
+    private static func cost(of message: TerminalMessage) -> Int {
+        switch message {
+        case .output(let output): output.bytes.data.count + overhead
+        case .closed: overhead
+        }
     }
 
     /// What was passed over: how the terminal ended, if that came, and where its output ends.
@@ -50,15 +112,17 @@ struct TerminalInbox {
     /// its link dropped, all that is left.
     func skipToReply(of terminalID: String) async -> Skipped {
         var skipped = Skipped()
-        for await item in items {
+        loop: for await item in items {
+            took(item)
             switch item {
-            case .reply: return skipped
+            case .reply: break loop
             case .message(.closed(let closed)) where closed.terminalID == terminalID: skipped.end = closed.end
             case .message(.output(let output)) where output.terminalID == terminalID:
                 skipped.outputEnd = Swift.max(skipped.outputEnd, output.output.end)
             case .message, .replaced: break
             }
         }
+        if let dropped = takeDroppedEnd() { skipped.outputEnd = Swift.max(skipped.outputEnd, dropped) }
         return skipped
     }
 

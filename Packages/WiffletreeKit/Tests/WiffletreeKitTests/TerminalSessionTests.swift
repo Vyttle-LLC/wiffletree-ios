@@ -964,7 +964,7 @@ struct TerminalSessionTests {
         let seen = await rest(of: &events)
         #expect(seen == [
             .output(TerminalOutput(offset: 0, bytes: TerminalBytes(bytes("bye")))),
-            .ended(.closed(expected, exitStatus: 3))
+            .ended(.closed(expected, exitStatus: expected == .exited ? 3 : nil))
         ])
     }
 

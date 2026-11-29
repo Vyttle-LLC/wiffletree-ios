@@ -27,6 +27,11 @@ struct TerminalInputQueue {
         unsent = TerminalBytes(unsent.data + bytes)
     }
 
+    /// Lets go of what has no number yet. A piece that has one stays, for its exact resend.
+    mutating func dropUnnumbered() {
+        unsent = TerminalBytes(Data())
+    }
+
     /// The piece to send, the same one until the host has applied it; nil when there is nothing.
     mutating func next() -> Piece? {
         if piece == nil, !unsent.data.isEmpty {

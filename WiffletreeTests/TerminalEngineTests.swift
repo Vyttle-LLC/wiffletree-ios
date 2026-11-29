@@ -238,17 +238,23 @@ struct GhosttyEngineTests {
         #expect(try await engine.apply(.key(KeyInput(.up))) == .input(Data("\u{1b}[A".utf8)))
     }
 
-    @Test func aPasteOfMoreThanOneLineAsksUnlessTheProgramBracketsIt() async throws {
+    @Test(arguments: ["a\nb", "a\rb", "a\r\nb", "a\n"])
+    func aPasteOfMoreThanOneLineAsksWhateverWasPrinted(_ text: String) async throws {
+        for printed in ["", "\u{1b}[?2004h"] {
+            #expect(try await engine(printed).apply(.paste(text, confirmed: false)) == .confirmPaste(text))
+        }
+    }
+
+    @Test func aPasteIsTypedOnceConfirmed() async throws {
         let plain = try await engine()
         #expect(try await plain.apply(.paste("ls", confirmed: false)) == .input(Data("ls".utf8)))
-        #expect(try await plain.apply(.paste("a\nb", confirmed: false)) == .confirmPaste("a\nb"))
         guard case .input(let typed) = try await plain.apply(.paste("a\nb", confirmed: true)) else {
             Issue.record("It was not typed")
             return
         }
         #expect(String(decoding: typed, as: UTF8.self).hasPrefix("a"))
         let bracketing = try await engine("\u{1b}[?2004h")
-        #expect(try await bracketing.apply(.paste("a\nb", confirmed: false)) == .input(Data("\u{1b}[200~a\nb\u{1b}[201~".utf8)))
+        #expect(try await bracketing.apply(.paste("a\nb", confirmed: true)) == .input(Data("\u{1b}[200~a\nb\u{1b}[201~".utf8)))
     }
 
     @Test func aTapFindsTheLinkThatWasPrintedOrSet() async throws {

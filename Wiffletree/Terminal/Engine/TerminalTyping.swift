@@ -26,10 +26,17 @@ final class TerminalTyping {
     }
 
     func press(_ key: Key, modifiers: Modifiers = [], action: KeyInput.Action = .press) {
-        var modifiers = modifiers
-        if control != .off { modifiers.insert(.control) }
+        press(KeyInput(key, action: action, modifiers: modifiers))
+    }
+
+    /// Returns the key as it was pressed, with ctrl applied, for its repeats.
+    @discardableResult
+    func press(_ input: KeyInput) -> KeyInput {
+        var input = input
+        if control != .off { input.modifiers.insert(.control) }
         used()
-        ask(.key(KeyInput(key, action: action, modifiers: modifiers)))
+        ask(.key(input))
+        return input
     }
 
     /// Text as a keyboard or an input method gives it. More than one line at once was not typed,

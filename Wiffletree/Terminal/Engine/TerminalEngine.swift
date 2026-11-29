@@ -7,6 +7,8 @@ enum TerminalRequest: Sendable, Equatable {
     case paste(String, confirmed: Bool)
     /// A tap on a cell: a link to show, or a click for a program that takes the mouse.
     case tap(column: Int, row: Int, x: Double, y: Double)
+    /// The link under a cell, if any.
+    case link(column: Int, row: Int)
     /// Rows, up when negative, at a point for a program that takes the mouse.
     case scroll(Int, x: Double, y: Double)
     case selectWord(x: Double, y: Double)
@@ -87,6 +89,9 @@ actor GhosttyEngine: TerminalEngine {
         switch request {
         case .key(let key):
             return try await typed(terminal.key(key))
+        // Whatever the program brackets: what it prints must not decide whether the person is asked.
+        case .paste(let text, confirmed: false) where text.contains(where: \.isNewline):
+            return .confirmPaste(text)
         case .paste(let text, confirmed: false):
             return switch try await terminal.paste(text) {
             case .bytes(let bytes): try await typed(bytes)
@@ -96,6 +101,8 @@ actor GhosttyEngine: TerminalEngine {
             return try await typed(terminal.pasteAnyway(text))
         case .tap(let column, let row, let x, let y):
             return try await tap(column: column, row: row, x: x, y: y)
+        case .link(let column, let row):
+            return await terminal.link(column: column, row: row).map(TerminalOutcome.link) ?? .nothing
         case .scroll(let rows, let x, let y):
             return try await scroll(rows, x: x, y: y)
         case .selectWord(let x, let y):

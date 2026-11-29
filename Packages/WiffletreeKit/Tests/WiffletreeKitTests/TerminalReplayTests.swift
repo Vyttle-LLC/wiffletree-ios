@@ -98,6 +98,63 @@ struct TerminalReplayTests {
         #expect(try await next(&events) == TerminalOutput(offset: 0, bytes: TerminalBytes(Data("ask".utf8)), isReplay: true))
     }
 
+    // MARK: - Coming back
+
+    @Test func whoeverComesBackIsLetInByTheTokenWhileItLives() async throws {
+        var (session, events, connection) = try await rig.open()
+        defer { connection.close() }
+        #expect(await session.isLetIn)
+        await session.attachAnew()
+        #expect(await !session.isLetIn)
+        #expect(await rig.through(.attached, &events) == [.reattaching, .attached])
+        #expect(await session.isLetIn)
+        #expect(rig.signer.messages.count == 1)
+    }
+
+    @Test func onceTheTokenExpiredFaceIDLetsThemInThoughTheLinkNeverDropped() async throws {
+        var (session, events, connection) = try await rig.open()
+        defer { connection.close() }
+        await host.setTerminals { $0.now += FakeTerminals.tokenLife + .seconds(1) }
+        rig.signer.cancel(true)
+        await session.attachAnew()
+        await rig.through(.paused(.faceIDNeeded), &events)
+        #expect(await !session.isLetIn)
+        rig.signer.cancel(false)
+        await session.reattach()
+        await rig.through(.attached, &events)
+        #expect(await session.isLetIn)
+    }
+
+    /// A match made for whoever was there before they left lets no one else in.
+    @Test func anAttachBegunBeforeTheyCameBackLetsNoOneIn() async throws {
+        var (session, events, connection) = try await rig.open()
+        defer { connection.close() }
+        await host.setTerminals { $0.now += FakeTerminals.tokenLife + .seconds(1) }
+        let id = session
+        rig.signer.whileAsking {
+            rig.signer.whileAsking(nil)
+            await id.attachAnew()
+        }
+        await host.dropConnections()
+        await rig.through(.attached, &events)
+        // That one is given up at once, and another follows.
+        #expect(await rig.through(.attached, &events).first == .reattaching)
+        #expect(await session.isLetIn)
+    }
+
+    @Test func aShellLetGoIsDrivenNoMoreAndGoesOnAtTheHost() async throws {
+        var (session, events, connection) = try await rig.open()
+        defer { connection.close() }
+        await session.letGo()
+        #expect(await events.next() == .ended(.connectionStopped(.closed)))
+        #expect(await session.holdsNothing)
+        #expect(await host.terminals.sessions[session.id] != nil)
+        let next = try rig.terminals.attach(to: session.id, signer: rig.signer, size: rig.size)
+        #expect(next !== session)
+        var again = next.events.makeAsyncIterator()
+        await rig.through(.attached, &again)
+    }
+
     // MARK: - A view that starts over
 
     /// What made the view fail must not be given to the next one.

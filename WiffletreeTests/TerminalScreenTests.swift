@@ -279,6 +279,8 @@ struct TerminalScreenTests {
         harness.model.appWentToBackground()
         harness.time += 5
         harness.model.setActive(true)
+        try await eventually { harness.model.banner == .back(minutes: 1) }
+        harness.model.dismissBanner()
         harness.time += 1800
         harness.shell.yield(.reattaching)
         harness.shell.yield(.attached)

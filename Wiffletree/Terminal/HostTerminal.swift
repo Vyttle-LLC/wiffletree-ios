@@ -193,6 +193,8 @@ final class HostTerminal {
             case .waiting:
                 try keyring.save(key, for: hostID)
                 memory.setKeptKey(key.id, hostID)
+                // Its shell is the key's before, which no one can sign for now.
+                leaveScreen()
                 changed()
                 await refresh()
                 return .asked
@@ -200,7 +202,7 @@ final class HostTerminal {
                 // A key kept from before may be the one the code was used with, and after a
                 // relaunch must not be vouched for. One in force is kept: it still opens Terminal.
                 let kept = keyring.key(for: hostID)?.id
-                if kept == nil || status?.enabled != true || status?.keyID != kept { keyring.delete(for: hostID) }
+                if kept == nil || status?.enabled != true || status?.keyID != kept { forgetKey() }
                 changed()
                 codeWasUsed = true
                 await refresh()
@@ -216,11 +218,22 @@ final class HostTerminal {
     /// A setup ended with its enrolment sent: its key is not kept, and the host is to forget it.
     private func cancelledHere() {
         guard !isRemoved else { return }
+        forgetKey()
+        memory.setOwesForget(true, hostID)
+    }
+
+    /// The key goes, and with it all that was of it, the screen's shell included.
+    private func forgetKey() {
         keyring.delete(for: hostID)
         memory.setKeptKey(nil, hostID)
-        memory.setOwesForget(true, hostID)
         key = nil
+        leaveScreen()
         changed()
+    }
+
+    private func leaveScreen() {
+        screen?.leave()
+        screen = nil
     }
 
     /// Signs throwaway bytes, so a Face ID that does not work is found before anyone allows the
@@ -237,13 +250,8 @@ final class HostTerminal {
     /// Deletes the key here at once, and tells the host now or when it is next connected.
     func turnOff() async {
         endSetups()
-        keyring.delete(for: hostID)
-        memory.setKeptKey(nil, hostID)
+        forgetKey()
         memory.setOwesForget(true, hostID)
-        screen?.leave()
-        screen = nil
-        key = nil
-        changed()
         await refresh()
     }
 
@@ -271,11 +279,8 @@ final class HostTerminal {
     func removed() {
         isRemoved = true
         endSetups()
-        keyring.delete(for: hostID)
-        memory.setKeptKey(nil, hostID)
+        forgetKey()
         memory.setOwesForget(false, hostID)
-        screen?.leave()
-        screen = nil
     }
 
     // MARK: - Other devices
@@ -319,6 +324,8 @@ final class HostTerminal {
     func closedScreen() {
         guard let screen else { return }
         screen.hide()
+        // Its key signs no more, so it would only say so again.
+        if screen.state == .keyLost { return leaveScreen() }
         // One still opening may yet get a shell, whose signer asks through this screen's gate.
         if !screen.holdsShell, !screen.isOpening { self.screen = nil }
     }

@@ -237,6 +237,76 @@ struct HostTerminalTests {
         #expect(!harness.terminal.canOpen)
     }
 
+    /// With the old shell ended at the host, as allowing the new key does, or still there.
+    @Test(arguments: [false, true], [false, true])
+    func aTerminalOpensAgainOnceItIsSetUpAnew(closes: Bool, remains: Bool) async throws {
+        _ = await harness.terminal.setUp(scanned: "code")
+        harness.allow()
+        await harness.terminal.refresh()
+        let first = try #require(harness.terminal.openScreen())
+        first.show(isActive: true)
+        for _ in 0..<300 where !first.holdsShell { try await Task.sleep(for: .milliseconds(10)) }
+        harness.keyring.next.lose()
+        await harness.host.shell.askToAttach()
+        for _ in 0..<300 where first.state != .keyLost { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(first.state == .keyLost)
+        // Closed or not, as when it is set up again from another device's screen.
+        if closes { harness.terminal.closedScreen() }
+        harness.keyring.renew()
+        #expect(await harness.terminal.setUp(scanned: "code") == .asked)
+        harness.allow()
+        let shell = FakeShell(id: "t2")
+        let old = harness.host.shell
+        harness.host.set { state in
+            state.shell = shell
+            state.sessions = remains ? [("t1", 1)] : []
+        }
+        for _ in 0..<300 where old.lettingGo == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(old.lettingGo == 1)
+        await harness.terminal.refresh()
+        let second = try #require(harness.terminal.openScreen())
+        #expect(second !== first)
+        second.show(isActive: true)
+        for _ in 0..<300 where !second.holdsShell { try await Task.sleep(for: .milliseconds(10)) }
+        shell.yield(.attached)
+        for _ in 0..<300 where second.state != .attached { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(second.state == .attached)
+        #expect(harness.host.calls.contains(remains ? "attach t1" : "open"))
+    }
+
+    /// Forgetting a key clears the same things whichever way it is forgotten.
+    @Test(arguments: ["turnOff", "removed", "cancelled", "alreadyUsed"])
+    func nothingIsLeftOfAForgottenKey(_ way: String) async throws {
+        let terminal = harness.terminal
+        _ = await terminal.setUp(scanned: "code")
+        harness.allow()
+        await terminal.refresh()
+        let screen = try #require(terminal.openScreen())
+        screen.show(isActive: true)
+        for _ in 0..<300 where !screen.holdsShell { try await Task.sleep(for: .milliseconds(10)) }
+        switch way {
+        case "turnOff": await terminal.turnOff()
+        case "removed": terminal.removed()
+        case "cancelled":
+            let (gate, release) = AsyncStream<Void>.makeStream()
+            harness.host.set { $0.enrollGate = gate }
+            let attempt = TerminalSetupAttempt()
+            attempt.gate.open()
+            let enrolments = harness.host.calls.count { $0 == "enroll" }
+            let setting = Task { await terminal.setUp(scanned: "code", attempt: attempt) }
+            while harness.host.calls.count(where: { $0 == "enroll" }) == enrolments { await Task.yield() }
+            attempt.end()
+            release.finish()
+            _ = await setting.value
+        default:
+            harness.host.set { ($0.enabled, $0.keyID, $0.enrollment) = (false, nil, .alreadyUsed) }
+            await terminal.refresh()
+            _ = await terminal.setUp(scanned: "code")
+        }
+        #expect(harness.keyring.kept(for: harness.hostID) == nil && harness.memory.keptKey(harness.hostID) == nil)
+        #expect(!screen.holdsShell)
+    }
+
     /// iOS deletes the key with the passcode, while the Mac's switch is still on.
     @Test func aKeyIOSDeletedIsSaidAndTerminalCanBeTurnedOff() async {
         _ = await harness.terminal.setUp(scanned: "code")

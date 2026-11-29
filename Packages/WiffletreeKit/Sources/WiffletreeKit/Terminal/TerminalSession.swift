@@ -94,6 +94,8 @@ public actor TerminalSession {
     private var isAskingFaceID = false
     private var isClosing = false
     private var hasEnded = false
+    /// How often someone came back to the screen.
+    private var returns = 0
 
     /// This session's hold on one link. It is replaced by each attach, even on the same link.
     private final class Attachment {
@@ -112,6 +114,8 @@ public actor TerminalSession {
         var isReplaced = false
         /// The view fell too far behind to be given its output.
         var passesOver = false
+        /// The session's `returns` when its attach began.
+        var returns = 0
 
         init(link: HostSession, inbox: TerminalInbox, size: TerminalSize, from: UInt64) {
             self.link = link
@@ -212,6 +216,22 @@ public actor TerminalSession {
         paused?.continuation.resume()
         paused = nil
         if let attachment, attachment.refusesInput { replace(attachment) }
+    }
+
+    /// Someone came back to the screen. It is attached to again, on the link it has if that stands,
+    /// so that the token or Face ID says who: an attachment from before they left does not.
+    public func attachAnew() {
+        guard !hasEnded else { return }
+        returns += 1
+        if let attachment { replace(attachment) }
+    }
+
+    /// Whether it is attached, by an attach begun since someone last came back.
+    public var isLetIn: Bool { takesInput && attachment?.returns == returns }
+
+    /// Lets go of the shell without ending it: nothing here drives it, or can sign for it, again.
+    public func letGo() {
+        end(.connectionStopped(.closed))
     }
 
     /// The view dropped its screen state. What it was given counts as drawn and is not given
@@ -341,6 +361,7 @@ public actor TerminalSession {
     private func attach() async {
         guard !hasEnded else { return }
         events.yield(.reattaching)
+        let returnsBefore = returns
         let link: HostSession
         do {
             link = try await connection.terminalLink(after: droppedLink)
@@ -370,7 +391,11 @@ public actor TerminalSession {
             replayEnd = max(replayEnd, attached.to)
             events.markReplay(below: replayEnd)
             skip(to: attached.from)
-            begin(Attachment(link: link, inbox: inbox, size: size, from: attached.from))
+            let attachment = Attachment(link: link, inbox: inbox, size: size, from: attached.from)
+            attachment.returns = returnsBefore
+            begin(attachment)
+            // Someone came back meanwhile: what this attach proved was about before.
+            if returnsBefore != returns { replace(attachment) }
         } catch {
             if hasEnded { inbox.stop() } else { kept = (link, inbox) }
             await recover(from: error, on: link, askedFaceID: askedFaceID)

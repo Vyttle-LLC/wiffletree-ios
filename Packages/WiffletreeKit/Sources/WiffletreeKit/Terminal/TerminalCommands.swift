@@ -36,8 +36,34 @@ public struct TerminalStatus: Decodable, Equatable, Sendable {
     public let networkAllowed: Bool
     public let sessions: [TerminalSummary]
 
+    /// Far more than a host allows a device.
+    static let sessionLimit = 16
+
     private enum CodingKeys: String, CodingKey {
         case enabled, pendingKeyID = "pendingKeyId", keyID = "keyId", networkAllowed, sessions
+    }
+}
+
+extension TerminalSummary {
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        func time(_ value: Int64) -> Int64 { min(max(value, 0), (1 << 53) - 1) }
+        terminalID = try container.decode(String.self, forKey: .terminalID)
+        // Kept where a date can be, since screens reckon with them.
+        openedAt = time(try container.decode(Int64.self, forKey: .openedAt))
+        attached = try container.decode(Bool.self, forKey: .attached)
+        endsAt = try container.decodeIfPresent(Int64.self, forKey: .endsAt).map(time)
+    }
+}
+
+extension TerminalStatus {
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try container.decode(Bool.self, forKey: .enabled)
+        pendingKeyID = try container.decodeIfPresent(KeyID.self, forKey: .pendingKeyID)
+        keyID = try container.decodeIfPresent(KeyID.self, forKey: .keyID)
+        networkAllowed = try container.decode(Bool.self, forKey: .networkAllowed)
+        sessions = Array(try container.decode([TerminalSummary].self, forKey: .sessions).prefix(Self.sessionLimit))
     }
 }
 
@@ -130,6 +156,12 @@ public struct TerminalSize: Equatable, Sendable {
 struct TerminalNonceCommand: TerminalCommand {
     struct Reply: Decodable, Sendable {
         let nonce: TerminalBytes
+
+        private enum CodingKeys: String, CodingKey { case nonce }
+
+        init(from decoder: any Decoder) throws {
+            nonce = try decoder.container(keyedBy: CodingKeys.self).decodeTerminalSecret(forKey: .nonce)
+        }
     }
     static let type = "terminal_nonce"
 }
@@ -174,6 +206,8 @@ struct TerminalAttachCommand: TerminalCommand {
     struct Attached: Decodable, Sendable {
         /// Where replay starts: later than asked when output was lost.
         let from: UInt64
+        /// Where the session's output ended when the attach was answered. What is below is a replay.
+        let to: UInt64
         let nextInput: UInt64
         let resumeToken: TerminalBytes
     }
@@ -221,11 +255,65 @@ struct TerminalAttachCommand: TerminalCommand {
     }
 }
 
+extension TerminalOpenCommand.Opened {
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        terminalID = try container.decode(String.self, forKey: .terminalID)
+        resumeToken = try container.decodeTerminalSecret(forKey: .resumeToken)
+        guard terminalID.utf8.count <= 128 else {
+            throw DecodingError.dataCorruptedError(forKey: .terminalID, in: container, debugDescription: "Too long an id")
+        }
+    }
+}
+
+extension TerminalAttachCommand.Attached {
+    private enum CodingKeys: String, CodingKey { case from, to, nextInput, resumeToken }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        from = try container.decodeTerminalNumber(forKey: .from)
+        to = try container.decodeTerminalNumber(forKey: .to)
+        nextInput = try container.decodeTerminalNumber(forKey: .nextInput)
+        resumeToken = try container.decodeTerminalSecret(forKey: .resumeToken)
+        guard from <= to else {
+            throw DecodingError.dataCorruptedError(forKey: .to, in: container, debugDescription: "The replay ends before it begins")
+        }
+    }
+}
+
+extension KeyedDecodingContainer {
+    /// An offset or sequence number: the host has none at or above 2^53.
+    func decodeTerminalNumber(forKey key: Key) throws -> UInt64 {
+        let number = try decode(UInt64.self, forKey: key)
+        guard number < 1 << 53 else {
+            throw DecodingError.dataCorruptedError(forKey: key, in: self, debugDescription: "Too large a number")
+        }
+        return number
+    }
+
+    /// A nonce or token, which the host makes 32 bytes long: no more is held or signed.
+    func decodeTerminalSecret(forKey key: Key) throws -> TerminalBytes {
+        let secret = try decode(TerminalBytes.self, forKey: key)
+        guard secret.data.count <= 32 else {
+            throw DecodingError.dataCorruptedError(forKey: key, in: self, debugDescription: "Too long a secret")
+        }
+        return secret
+    }
+}
+
 struct TerminalInputCommand: TerminalCommand {
     struct Reply: Decodable, Sendable {
         let nextInput: UInt64
         /// The host had no room for it, and applied nothing.
         let full: Bool
+
+        private enum CodingKeys: String, CodingKey { case nextInput, full }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            nextInput = try container.decodeTerminalNumber(forKey: .nextInput)
+            full = try container.decode(Bool.self, forKey: .full)
+        }
     }
     static let type = "terminal_input"
     let terminalID: String

@@ -66,6 +66,10 @@ struct FakeTerminals {
     var inputs: [Data] = []
     /// Refuses the next attach with these words.
     var attachRefusal: String?
+    /// What the next attach answers as `to`, when the rest was printed while it answered.
+    var attachTo: Int?
+    /// What the next attach answers as `from`, wrongly.
+    var attachFrom: Int?
     /// Replays only as far as the window allows, then as acks come, instead of all at once.
     var replaysInSteps = false
     /// Acks beyond what was ever sent.
@@ -336,7 +340,10 @@ extension FakeHost {
         terminals.sessions[id]!.size = size
         terminals.sessions[id]!.sent = from
         terminals.sessions[id]!.acked = from
-        try await answer(["attached": ["from": from, "next_input": session.nextInput, "resume_token": session.token.base64EncodedString()] as [String: Any]])
+        let to = terminals.attachTo ?? session.printed.count
+        let told = terminals.attachFrom ?? from
+        (terminals.attachTo, terminals.attachFrom) = (nil, nil)
+        try await answer(["attached": ["from": told, "to": to, "next_input": session.nextInput, "resume_token": session.token.base64EncodedString()] as [String: Any]])
         if terminals.replaysInSteps { return await pump(id) }
         // All of the ring is replayed; only reading on waits for acks.
         // It may have ended while the reply went out.

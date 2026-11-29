@@ -18,6 +18,7 @@ SwiftUI, Swift 6 strict concurrency, iOS 26+. One XcodeGen project; the app targ
   - `Connection/` — the network client. `NetworkDialer` opens TLS 1.3 pinned to the host's key and a WebSocket (Network.framework); `AddressRace` tries a host's addresses at once with the key-change rules; `HostPairer` pairs by `qr` on `/pair` and keeps the host in a `PairedHostStore`; `RemoteHostConnection` answers the `/v1` challenge, says `Hello`, sends typed `HostCommand`s, streams events and reconnects with the last cursor. `HostConnection` is the protocol a demo host can implement too. `HostModels` and `HostCommands` hold only what the first screens need; unknown fields, states and event kinds are tolerated.
   - `Demo/` — `DemoHostConnection`, the built-in "Demo Mac" (App Review's demo mode): `DemoSeed`'s workspace in memory, no network, canned replies after an injectable delay, events with the real cursor rules. Commands it cannot simulate fail with "Not available in the demo." Keep the seed telling the story of `design/mockups/`.
 - **`WiffletreeDesignSystem`** — the Tidal tokens (`Tidal`, light and dark, from `design/mockups/styles.css`) and the shared components: buttons, chips, badges, the demo tag, status labels, icon tiles, the symbol. SwiftUI, iOS only.
+- **`GhosttyTerminal`** — Ghostty's terminal engine, libghostty-vt, behind a Swift API: `Terminal` (an actor, off the main thread), its `Limits`, `Snapshot` to draw, keys, mouse, paste, selection and `Notice`s. No UIKit, and no C type leaves it. The limits match `crates/ghostty-vt` in the host's repository; change both together. `README.md` there says how to bump the pinned release.
 - **`Wiffletree/`** — the app. `Info.plist` and the entitlements are generated from `project.yml`; edit them there.
   - `Model/` — `AppModel` (paired hosts, the demo host, the selection) and `LiveHost` (one host's connection, state and snapshot, kept current from its events on the main actor). Views stay thin over these.
   - `Pairing/`, `Hosts/`, `Shell/` (the tab bar and the host header with its menu), and one folder per tab: `Projects/`, `Inbox/`, `Usage/`, `Settings/`. Keep the tab folders independent of each other.
@@ -28,6 +29,7 @@ SwiftUI, Swift 6 strict concurrency, iOS 26+. One XcodeGen project; the app targ
 
 ```bash
 cd Packages/WiffletreeKit && swift test
+cd Packages/GhosttyTerminal && swift test
 ./scripts/generate.sh   # after adding, moving or deleting files; never bare `xcodegen generate`
 xcodebuild build -scheme Wiffletree -destination 'generic/platform=iOS Simulator'
 xcodebuild test -scheme Wiffletree -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5'

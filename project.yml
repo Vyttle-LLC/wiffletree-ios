@@ -11,12 +11,16 @@ settings:
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
     ENABLE_USER_SCRIPT_SANDBOXING: "YES"
+    # libghostty-vt has no Intel simulator library, so no Intel simulator build.
+    "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
 packages:
   # Local layered packages. The app target is a thin composition root.
   WiffletreeKit:
     path: Packages/WiffletreeKit
   WiffletreeDesignSystem:
     path: Packages/WiffletreeDesignSystem
+  GhosttyTerminal:
+    path: Packages/GhosttyTerminal
 targets:
   Wiffletree:
     type: application
@@ -33,6 +37,7 @@ targets:
     dependencies:
       - package: WiffletreeKit
       - package: WiffletreeDesignSystem
+      - package: GhosttyTerminal
     info:
       path: Wiffletree/Info.plist
       properties:

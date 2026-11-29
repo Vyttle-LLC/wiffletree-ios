@@ -19,12 +19,17 @@ final class SoftwareKey: TerminalKey {
     func wait(_ waits: Bool) { state.withLock { $0.waits = waits } }
     func signWrongly() { state.withLock { $0.wrong = true } }
 
+    /// The match comes once the stream ends, even for a prompt that was taken down meanwhile.
+    func hold(_ gate: AsyncStream<Void>?) { self.gate.withLock { $0 = gate } }
+    private let gate = Mutex(nil as AsyncStream<Void>?)
+
     func sign(_ message: Data, reason: String) async throws(TerminalKeyError) -> Data {
         let now = state.withLock { state in
             state.signatures += 1
             return state
         }
         if now.lost { throw .lost }
+        if let gate = gate.withLock({ $0 }) { await Task.detached { for await _ in gate {} }.value }
         if now.waits {
             try? await Task.sleep(for: .seconds(30))
             throw .cancelled
@@ -81,6 +86,12 @@ final class FakeTerminalHost: TerminalHost {
         var shell = FakeShell(id: "t1")
         /// Held by `status` until released, when given.
         var statusGate: AsyncStream<Void>?
+        /// Each holds its command until the stream ends; an enrolment has come by then.
+        var checkGate: AsyncStream<Void>?
+        var enrollGate: AsyncStream<Void>?
+        var forgetGate: AsyncStream<Void>?
+        /// The link is lost before the enrolment's answer.
+        var enrollFails = false
         /// Held by `openShell`, after the signature, until released.
         var openGate: AsyncStream<Void>?
     }
@@ -109,7 +120,9 @@ final class FakeTerminalHost: TerminalHost {
     }
 
     func check(scanned: String) async throws {
-        if let error = try call("check").checkError { throw error }
+        let state = try call("check")
+        if let gate = state.checkGate { for await _ in gate {} }
+        if let error = state.checkError { throw error }
     }
 
     func enroll(scanned: String, publicKey: Data) async throws -> TerminalEnrollment {
@@ -118,14 +131,16 @@ final class FakeTerminalHost: TerminalHost {
             $0.enrolled = publicKey
             if state.enrollment == .waiting { $0.pendingKeyID = KeyID(publicKey: publicKey) }
         }
+        if let gate = state.enrollGate { for await _ in gate {} }
+        if state.enrollFails { throw ConnectionError.closed }
         return state.enrollment
     }
 
     func forget() async throws {
-        _ = try call("forget")
-        state.withLock { ($0.enabled, $0.pendingKeyID, $0.keyID) = (false, nil, nil) }
+        let state = try call("forget")
+        if let gate = state.forgetGate { for await _ in gate {} }
+        self.state.withLock { ($0.enabled, $0.pendingKeyID, $0.keyID) = (false, nil, nil) }
     }
-
     func devices() async throws -> [TerminalDevice] { try call("devices").devices }
     func turnOff(device: KeyID) async throws { _ = try call("turnOff \(device.short)") }
     func stop(_ terminalID: String, of device: KeyID) async throws { _ = try call("stop \(terminalID) of \(device.short)") }
@@ -218,6 +233,15 @@ actor FakeSurface: TerminalSurface {
     }
 
     func outputWasLost() { losses += 1 }
+}
+
+extension HostTerminal {
+    /// As a setup sheet that stays on screen does.
+    func setUp(scanned: String) async -> SetUpResult {
+        let attempt = TerminalSetupAttempt()
+        attempt.gate.open()
+        return await setUp(scanned: scanned, attempt: attempt)
+    }
 }
 
 extension TerminalStatus {

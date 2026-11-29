@@ -20,6 +20,8 @@ final class HostTerminal {
         case on(KeyID)
         /// Allowed, but the faces changed, so this iPhone can't sign.
         case keyLost
+        /// Turned off or cancelled here, and the host has yet to be told.
+        case offUntold
         /// Allowed, but iOS deleted this iPhone's key, as it does when the passcode is removed.
         case keyGone
     }
@@ -28,6 +30,8 @@ final class HostTerminal {
         case asked
         case alreadyUsed
         case failed(String)
+        /// The sheet went meanwhile, and nothing is set up.
+        case ended
     }
 
     let hostName: String
@@ -58,6 +62,9 @@ final class HostTerminal {
     @ObservationIgnored private let makeSurface: (@MainActor () -> any TerminalSurface)?
     /// Counts what changes the setup, so a status asked for before it is dropped.
     @ObservationIgnored private var changes = 0
+    @ObservationIgnored private weak var shownAttempt: TerminalSetupAttempt?
+    @ObservationIgnored private var runningAttempt: TerminalSetupAttempt?
+    @ObservationIgnored private var isRemoved = false
 
     init(
         hostID: KeyID,
@@ -83,8 +90,9 @@ final class HostTerminal {
 
     var setup: Setup {
         _ = tick
+        if memory.owesForget(hostID) { return .offUntold }
         if codeWasUsed { return .alreadyUsed }
-        guard let status else { return memory.owesForget(hostID) ? .off : .unknown }
+        guard let status else { return .unknown }
         if let pending = status.pendingKeyID {
             guard let askedAt, elapsed() - askedAt <= Self.vouchesFor else { return .unknown }
             return .waiting(hasOurKey: pending == key?.id)
@@ -147,13 +155,37 @@ final class HostTerminal {
         try await host.check(scanned: scanned)
     }
 
+    /// A setup sheet shows, to be ended with the host or with Terminal.
+    func shows(_ attempt: TerminalSetupAttempt) {
+        shownAttempt = attempt
+    }
+
     /// Makes a Face ID key, tries it once here, and asks the host to allow it, proving the scan.
-    func setUp(scanned: String) async -> SetUpResult {
+    /// Stops where it is when `attempt` ends. What was sent by then is forgotten.
+    func setUp(scanned: String, attempt: TerminalSetupAttempt) async -> SetUpResult {
+        // Its late answer would undo this one's key.
+        guard runningAttempt == nil else { return .failed("The last setup is still finishing. Try again in a moment.") }
+        runningAttempt = attempt
+        defer { runningAttempt = nil }
         do {
             try await forgetIfOwed()
+            try attempt.goOn()
             let key = try keyring.make()
-            try await Self.tryOut(key, reason: "Set up Terminal on \(hostName)")
-            let enrollment = try await host.enroll(scanned: scanned, publicKey: key.publicKey)
+            try await Self.tryOut(key, reason: "Set up Terminal on \(hostName)", gate: attempt.gate)
+            try attempt.goOn()
+            let enrollment: TerminalEnrollment
+            do {
+                // Owed at once, so the app may be ended while the answer is awaited.
+                attempt.onEnd = { [weak self] in self?.cancelledHere() }
+                defer { attempt.onEnd = nil }
+                enrollment = try await host.enroll(scanned: scanned, publicKey: key.publicKey)
+                try attempt.goOn()
+            } catch where attempt.hasEnded {
+                // Again, in case the host was told before it had the enrolment.
+                cancelledHere()
+                await refresh()
+                return .ended
+            }
             switch enrollment {
             case .waiting:
                 try keyring.save(key, for: hostID)
@@ -174,15 +206,25 @@ final class HostTerminal {
                 return .failed(words)
             }
         } catch {
-            return .failed(error.localizedDescription)
+            return attempt.hasEnded ? .ended : .failed(error.localizedDescription)
         }
+    }
+
+    /// A setup ended with its enrolment sent: its key is not kept, and the host is to forget it.
+    private func cancelledHere() {
+        guard !isRemoved else { return }
+        keyring.delete(for: hostID)
+        memory.setKeptKey(nil, hostID)
+        memory.setOwesForget(true, hostID)
+        key = nil
+        changed()
     }
 
     /// Signs throwaway bytes, so a Face ID that does not work is found before anyone allows the
     /// key. It is told to no one.
-    private static func tryOut(_ key: any TerminalKey, reason: String) async throws {
+    private static func tryOut(_ key: any TerminalKey, reason: String, gate: TerminalPromptGate) async throws {
         let message = Data((0..<32).map { _ in UInt8.random(in: .min ... .max) })
-        let signature = try await key.sign(message, reason: reason)
+        let signature = try await gate.ask { try await key.sign(message, reason: reason) }
         guard let publicKey = try? P256.Signing.PublicKey(x963Representation: key.publicKey),
               let signature = try? P256.Signing.ECDSASignature(rawRepresentation: signature),
               publicKey.isValidSignature(signature, for: message)
@@ -191,6 +233,7 @@ final class HostTerminal {
 
     /// Deletes the key here at once, and tells the host now or when it is next connected.
     func turnOff() async {
+        endSetups()
         keyring.delete(for: hostID)
         memory.setKeptKey(nil, hostID)
         memory.setOwesForget(true, hostID)
@@ -199,6 +242,11 @@ final class HostTerminal {
         key = nil
         changed()
         await refresh()
+    }
+
+    private func endSetups() {
+        shownAttempt?.end()
+        runningAttempt?.end()
     }
 
     private func forgetIfOwed() async throws {
@@ -218,6 +266,8 @@ final class HostTerminal {
 
     /// The host was removed from this iPhone.
     func removed() {
+        isRemoved = true
+        endSetups()
         keyring.delete(for: hostID)
         memory.setKeptKey(nil, hostID)
         memory.setOwesForget(false, hostID)

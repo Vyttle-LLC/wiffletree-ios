@@ -218,7 +218,11 @@ final class TerminalScreenModel: Identifiable {
                     state = .askingFaceID
                     opened = try await host.openShell(signer: signer, size: size)
                 }
-                guard !hasLeft else { return }
+                // Turned off here meanwhile: no one is left to end the shell that came.
+                guard !hasLeft else {
+                    try? await opened.close()
+                    return
+                }
                 shell = opened
                 await opened.resize(to: size)
                 if isShown { readEvents() }

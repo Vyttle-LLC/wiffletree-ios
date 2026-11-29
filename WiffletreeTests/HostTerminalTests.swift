@@ -297,6 +297,7 @@ struct HostTerminalTests {
         release.finish()
         for _ in 0..<300 where screen.isOpening { try await Task.sleep(for: .milliseconds(10)) }
         #expect(!screen.holdsShell)
+        #expect(harness.host.shell.closed == 1)
     }
 
     @Test func turningOffDeletesTheKeyAtOnceAndTellsTheHostWhenItCan() async {
@@ -306,7 +307,7 @@ struct HostTerminalTests {
         harness.host.set { $0.offline = true }
 
         await harness.terminal.turnOff()
-        #expect(harness.terminal.setup == .off)
+        #expect(harness.terminal.setup == .offUntold)
         #expect(harness.keyring.kept(for: harness.hostID) == nil)
         #expect(!harness.terminal.canOpen)
         #expect(harness.memory.owesForget(harness.hostID))
@@ -385,6 +386,7 @@ struct HostTerminalTests {
 
     @Test func aCodeReadBeforeScanningOrTwiceSetsUpOnce() async {
         let flow = TerminalSetupFlow(terminal: harness.terminal)
+        flow.setActive(true)
         await flow.scanned("code")
         #expect(harness.host.calls.isEmpty)
         flow.scan()

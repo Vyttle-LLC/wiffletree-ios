@@ -362,7 +362,7 @@ struct PairingAgainTests {
     @Test func homesRowFollowsTheNewHost() async throws {
         let shown = try Shown()
         defer { shown.window.isHidden = true }
-        try await shown.show(RootView())
+        try await shown.show(RootView(terminals: Terminals(deviceID: { nil })))
         shown.first.connect()
         try await eventually { shown.app.selected?.snapshot != nil }
         try await Task.sleep(for: .milliseconds(300))

@@ -1,0 +1,265 @@
+import Foundation
+import Observation
+import WiffletreeKit
+
+/// The terminal's screen and the shell behind it, which outlives the screen: leaving it keeps the
+/// shell until it ends. Nothing typed or shown is kept anywhere but in memory.
+@MainActor
+@Observable
+final class TerminalScreenModel: Identifiable {
+    enum State: Equatable {
+        case opening
+        case askingFaceID
+        case attached
+        case reattaching
+        /// Face ID failed or was cancelled. The words to show.
+        case faceIDFailed(String)
+        /// The faces changed: Terminal has to be set up again.
+        case keyLost
+        case networkNotAllowed
+        /// The host's words, or this app's where it gave none.
+        case refused(String)
+        case ended(TerminalEndingWords)
+    }
+
+    enum Banner: Equatable {
+        case back(minutes: Int)
+        case outputLost
+    }
+
+    let hostName: String
+    private(set) var state = State.opening
+    private(set) var banner: Banner?
+    private(set) var surface: any TerminalSurface
+
+    @ObservationIgnored private let host: any TerminalHost
+    @ObservationIgnored private let signer: FaceIDSigner
+    @ObservationIgnored private let gate: TerminalPromptGate
+    @ObservationIgnored private let makeSurface: @MainActor () -> any TerminalSurface
+    @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private var shell: (any TerminalShell)?
+    @ObservationIgnored private var reader: Task<Void, Never>?
+    /// The latest reader, cancelled or not.
+    @ObservationIgnored private var lastReader: Task<Void, Never>?
+    @ObservationIgnored private var opener:Task<Void, Never>?
+    @ObservationIgnored private var size = TerminalSize(cols: 80, rows: 24)
+    @ObservationIgnored private var isShown = false
+    @ObservationIgnored private var isActive = false
+    @ObservationIgnored private var wentAway: Date?
+    /// Why the last signature was not made.
+    @ObservationIgnored private var refusedForNoScreen = false
+
+    init(
+        hostName: String,
+        host: any TerminalHost,
+        signer: FaceIDSigner,
+        gate: TerminalPromptGate,
+        makeSurface: @escaping @MainActor () -> any TerminalSurface,
+        now: @escaping () -> Date = Date.init
+    ) {
+        self.hostName = hostName
+        self.host = host
+        self.signer = signer
+        self.gate = gate
+        self.makeSurface = makeSurface
+        self.now = now
+        surface = makeSurface()
+    }
+
+    /// Whether a shell is kept for the next time the screen shows.
+    var holdsShell: Bool { shell != nil }
+
+    // MARK: - The screen comes and goes
+
+    /// The screen shows, in an app that is active or not.
+    func show(isActive: Bool) {
+        isShown = true
+        setActive(isActive)
+        readEvents()
+        if shell == nil { open() }
+    }
+
+    func setActive(_ active: Bool) {
+        guard active != isActive else { return }
+        isActive = active
+        updateGate()
+        if active, isShown, refusedForNoScreen { tryAgain() }
+    }
+
+    func appWentToBackground() {
+        if state == .attached {
+            wentAway = now()
+            banner = nil
+        }
+        gate.close()
+    }
+
+    /// The screen went away. Its shell stays; no prompt does.
+    func hide() {
+        isShown = false
+        updateGate()
+        reader?.cancel()
+        reader = nil
+        if shell == nil { opener?.cancel() }
+    }
+
+    /// Lets go of the shell without ending it, such as when the key was deleted.
+    func leave() {
+        hide()
+        shell = nil
+    }
+
+    private func updateGate() {
+        if !isShown {
+            gate.close()
+        } else if isActive {
+            gate.open()
+        } else {
+            gate.pause()
+        }
+    }
+
+    // MARK: - What the person does
+
+    func tryAgain() {
+        refusedForNoScreen = false
+        banner = nil
+        guard let shell else { return open() }
+        state = .reattaching
+        Task { await shell.reattach() }
+    }
+
+    /// A new terminal after one that ended, with a screen of its own.
+    func openAnother() {
+        guard shell == nil else { return }
+        surface = makeSurface()
+        banner = nil
+        open()
+    }
+
+    func send(_ bytes: Data) async throws {
+        try await shell?.send(bytes)
+    }
+
+    func resize(to size: TerminalSize) {
+        self.size = size
+        guard let shell else { return }
+        Task { await shell.resize(to: size) }
+    }
+
+    /// Ends the shell. Returns why it could not be ended, in words.
+    func end() async -> String? {
+        do {
+            try await shell?.close()
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    func dismissBanner() {
+        banner = nil
+    }
+
+    // MARK: - Opening
+
+    private func open() {
+        guard opener == nil else { return }
+        state = .opening
+        opener = Task {
+            defer { opener = nil }
+            do {
+                let status = try await host.status()
+                guard status.networkAllowed else { return state = .networkNotAllowed }
+                guard isShown else { return }
+                let opened: any TerminalShell
+                if let left = status.sessions.max(by: { $0.openedAt < $1.openedAt }) {
+                    opened = try host.attachShell(to: left.terminalID, signer: signer, size: size)
+                } else {
+                    state = .askingFaceID
+                    opened = try await host.openShell(signer: signer, size: size)
+                }
+                shell = opened
+                await opened.resize(to: size)
+                if isShown { readEvents() }
+            } catch {
+                state = self.state(for: error)
+            }
+        }
+    }
+
+    private func state(for error: any Error) -> State {
+        switch error {
+        case TerminalKeyError.lost: return .keyLost
+        case TerminalKeyError.noScreen:
+            refusedForNoScreen = true
+            return .faceIDFailed("Terminal stays closed.")
+        case let error as TerminalKeyError: return .faceIDFailed("\(error.localizedDescription) Terminal stays closed.")
+        case TerminalError.faceIDNeeded: return .faceIDFailed("\(hostName) didn’t accept this iPhone’s Face ID key. Terminal stays closed.")
+        case TerminalError.networkNotAllowed: return .networkNotAllowed
+        default: return .refused(error.localizedDescription)
+        }
+    }
+
+    // MARK: - From the shell
+
+    /// The one task that reads the shell's events, while the screen shows.
+    private func readEvents() {
+        guard reader == nil, let shell else { return }
+        let events = shell.shellEvents
+        let previous = lastReader
+        let reader = Task { [weak self] in
+            // One event at a time, in order: the one before may still be applying its last.
+            await previous?.value
+            for await event in events {
+                await self?.apply(event, of: shell)
+            }
+        }
+        self.reader = reader
+        lastReader = reader
+    }
+
+    private func apply(_ event: TerminalSession.Event, of shell: any TerminalShell) async {
+        switch event {
+        case .attached:
+            refusedForNoScreen = false
+            state = .attached
+            if let wentAway, banner != .outputLost {
+                banner = .back(minutes: max(1, Int(now().timeIntervalSince(wentAway) / 60)))
+            }
+            wentAway = nil
+        case .reattaching:
+            state = .reattaching
+        case .askingFaceID:
+            state = .askingFaceID
+        case .output(let output):
+            await surface.feed(output.data)
+            await shell.drew(upTo: output.end)
+        case .lost:
+            banner = .outputLost
+            await surface.outputWasLost()
+        case .paused(.faceIDNeeded):
+            paused()
+        case .paused(.refused(let words)):
+            state = .refused(words)
+        case .paused(.networkNotAllowed):
+            state = .networkNotAllowed
+        case .ended(let ending):
+            self.shell = nil
+            reader = nil
+            refusedForNoScreen = false
+            state = .ended(TerminalEndingWords(ending, hostName: hostName, at: now()))
+        }
+    }
+
+    /// The session says only that Face ID is needed; the signer knows why it was not given.
+    private func paused() {
+        if let error = gate.lastError {
+            state = self.state(for: error)
+            gate.lastError = nil
+        } else {
+            state = .faceIDFailed("Face ID is needed again. Terminal stays closed.")
+        }
+        if isShown, isActive, refusedForNoScreen { tryAgain() }
+    }
+}

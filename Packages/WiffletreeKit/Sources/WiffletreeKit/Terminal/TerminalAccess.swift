@@ -37,6 +37,14 @@ public final class TerminalAccess: Sendable {
         try await connection().terminalLink().terminalRequest(TerminalStatusCommand())
     }
 
+    /// Throws when what was scanned is not a code for setting Terminal up on this host and device,
+    /// so nothing is made or asked for it. Nothing is sent.
+    public func check(scanned: String) async throws {
+        let code = try TerminalSetupCode(scanned: scanned)
+        let link = try await connection().terminalLink()
+        try code.check(hostID: link.hostID, deviceID: link.deviceID)
+    }
+
     /// Asks the human at the host to let this device use terminals with a key, proving the scan of
     /// the code the host shows. A code for another host or device throws, and nothing is sent. A
     /// key already enrolled stays in force until the new one is allowed.

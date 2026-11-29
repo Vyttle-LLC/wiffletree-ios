@@ -4,12 +4,13 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
+    let terminals: Terminals
     @State private var isPairingAgain = false
 
     var body: some View {
         Group {
             if let host = app.selected {
-                HostShell(host: host)
+                HostShell(host: host, terminals: terminals)
                     .id(host.id)
             } else {
                 WelcomeView()
@@ -26,6 +27,9 @@ struct RootView: View {
             Text("\(notice.reason) This iPhone has forgotten it.")
         }
         .pairingFlow(isPresented: $isPairingAgain, start: .addHost)
+        .onChange(of: Set(app.hosts.filter(\.offersTerminal).compactMap(\.paired?.id)), initial: true) { _, ids in
+            terminals.connected(to: ids)
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { app.returnedToForeground() }
         }

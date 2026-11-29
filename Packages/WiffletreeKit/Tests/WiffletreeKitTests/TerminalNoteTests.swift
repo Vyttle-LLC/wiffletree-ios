@@ -27,10 +27,41 @@ struct TerminalNoteTests {
         ])
     }
 
-    @Test(arguments: [("\"key_allowed\"", "key_allowed"), ("\"from_the_future\"", "from_the_future"), ("null", nil), ("7", nil), ("{}", nil)])
-    func aTerminalNotesKindIsKeptWhateverItIs(_ kind: String, _ read: String?) throws {
+    @Test(arguments: [
+        ("\"opened\"", TerminalNote.Kind.opened), ("\"turned_off\"", .turnedOff), ("\"key_allowed\"", .keyAllowed),
+        ("\"network_added\"", .networkAdded), ("\"not_allowed\"", .notAllowed),
+        ("\"from_the_future\"", .unknown), ("\"\"", .unknown), ("null", .unknown), ("7", .unknown), ("{}", .unknown)
+    ])
+    func aTerminalNotesKindIsWhatTheHostSaysOrUnknown(_ kind: String, _ read: TerminalNote.Kind) throws {
         let notes = try snapshot(notes: #"[{"note": "terminal", "id": "n", "device_name": "x", "at": 1, "kind": \#(kind)}]"#).workspaceNotes
         #expect(notes == [.terminal(TerminalNote(id: "n", deviceName: "x", at: 1, turnedOffBy: nil, kind: read))])
+    }
+
+    /// Never an open, which an allowed key or an added network would then read as.
+    @Test func aNoteThatDoesNotSayItsKindIsUnknown() throws {
+        let notes = try snapshot(notes: #"[{"note": "terminal", "id": "n", "device_name": "x", "at": 1, "change": "allowed"}]"#).workspaceNotes
+        #expect(notes == [.terminal(TerminalNote(id: "n", deviceName: "x", at: 1, turnedOffBy: nil, kind: .unknown))])
+    }
+
+    @Test(arguments: [Int64.min, -1, 1 << 53, .max])
+    func aNotesTimeStaysWhereADateCanBe(_ at: Int64) throws {
+        let notes = try snapshot(notes: #"[{"note": "terminal", "id": "n", "device_name": "x", "at": \#(at)}]"#).workspaceNotes
+        let clamped: Int64 = at < 0 ? 0 : (1 << 53) - 1
+        #expect(notes == [.terminal(TerminalNote(id: "n", deviceName: "x", at: clamped, turnedOffBy: nil))])
+    }
+
+    @Test func notesAndWhatTheyHoldAreLimited() throws {
+        let long = String(repeating: "n", count: 10_000)
+        let one = #"{"note": "terminal", "id": "\#(long)", "device_name": "\#(long)", "at": 1, "turned_off_by": "\#(long)"}"#
+        let unknown = #"{"note": "\#(long)"}"#
+        let notes = try snapshot(notes: "[" + Array(repeating: "\(one),\(unknown)", count: 500).joined(separator: ",") + "]").workspaceNotes
+        #expect(notes.count == WorkspaceNote.limit)
+        for note in notes {
+            switch note {
+            case .terminal(let note): #expect(note.id.count == 256 && note.deviceName.count == 256 && note.turnedOffBy?.count == 256)
+            case .unknown(let kind): #expect(kind.count == 256)
+            }
+        }
     }
 
     /// One bad note must not cost the person the whole workspace, nor the note after it.

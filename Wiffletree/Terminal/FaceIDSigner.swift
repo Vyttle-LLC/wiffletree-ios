@@ -25,7 +25,7 @@ final class TerminalPromptGate {
         asking.values.forEach { $0.cancel() }
     }
 
-    /// Runs `sign` while the gate stays open.
+    /// Runs `sign` if the gate is open, until `close()`.
     func ask(_ sign: @escaping @Sendable () async throws -> Data) async throws -> Data {
         lastError = nil
         guard isOpen else {

@@ -72,7 +72,7 @@ public struct Snapshot: Decodable, Sendable {
         ticketsOwned = try container.decodeIfPresent([String: Int].self, forKey: .ticketsOwned)
         meFacts = try container.decodeIfPresent([String: MeFacts].self, forKey: .meFacts)
         pullRequestChecks = try container.decodeIfPresent([PullRequestCheck].self, forKey: .pullRequestChecks)
-        workspaceNotes = (try? container.decodeIfPresent([WorkspaceNote].self, forKey: .workspaceNotes)) ?? []
+        workspaceNotes = Array((try? container.decodeIfPresent([WorkspaceNote].self, forKey: .workspaceNotes))?.prefix(WorkspaceNote.limit) ?? [])
     }
 
     /// The projects still open. Archiving a project's coordinator closes the project, and the

@@ -49,7 +49,7 @@ struct TerminalInbox {
     var held: (bytes: Int, messages: Int) { state.held.withLock { ($0.bytes, $0.messages) } }
 
     /// Takes only this terminal's messages from now on: another's, drawn and acknowledged by its
-    /// own session, would pile up here without limit while nothing reads.
+    /// own session, would use up the room here while nothing reads.
     func limit(to terminalID: String) {
         state.held.withLock { $0.terminalID = terminalID }
     }
@@ -76,6 +76,13 @@ struct TerminalInbox {
             return true
         }
         if isTaken { sink.yield(.message(message)) }
+    }
+
+    /// The reply to the command sent with this inbox came here. An ending before it was an earlier
+    /// attachment's, so the next is heard too.
+    func markReply() {
+        state.held.withLock { $0.endCame = false }
+        sink.yield(.reply)
     }
 
     /// Whoever takes an item from `items` says so, which makes room.

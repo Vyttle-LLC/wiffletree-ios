@@ -13,7 +13,7 @@ actor HostSession {
     private var pending: [String: CheckedContinuation<Data, any Error>] = [:]
     private var terminalInboxes: [UUID: TerminalInbox] = [:]
     /// Inboxes told where among the messages the reply to a request came.
-    private var replyMarks: [String: AsyncStream<TerminalInbox.Item>.Continuation] = [:]
+    private var replyMarks: [String: TerminalInbox] = [:]
     private var endedWith: ConnectionError?
     private var reader: Task<ConnectionError, Never>?
 
@@ -84,7 +84,7 @@ actor HostSession {
     /// the reply came among its messages, refused or not.
     func terminalRequest<Command: TerminalCommand>(_ command: Command, marking inbox: TerminalInbox? = nil) async throws(ConnectionError) -> Command.Reply {
         let line = requestLine(command)
-        replyMarks[line.id] = inbox?.sink
+        replyMarks[line.id] = inbox
         // Unless the reply's frame already did.
         defer { markReply(to: line.id) }
         guard welcome.capabilities.contains("terminal") else { throw .terminalNotOffered }
@@ -92,7 +92,7 @@ actor HostSession {
     }
 
     private func markReply(to id: String) {
-        replyMarks.removeValue(forKey: id)?.yield(.reply)
+        replyMarks.removeValue(forKey: id)?.markReply()
     }
 
     private func requestLine<Command: HostCommand>(_ command: Command) -> RequestLine<Command> {

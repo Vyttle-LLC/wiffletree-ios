@@ -95,10 +95,13 @@ struct TerminalSessionTests {
     @Test func aReconnectThatLosesTheCapabilitySendsNothing() async throws {
         var (session, events, connection) = try await open()
         defer { connection.close() }
+        // A numbered piece is waiting to be sent again.
+        await host.setTerminals { $0.inputFaults = [.hold] }
+        try await session.send(bytes("ls\n"))
+        try await eventually { await host.terminals.inputSeqs == [1] }
         await host.offer(["events"])
         let before = await host.commands.count { $0.hasPrefix("terminal_") }
         await host.dropConnections()
-        try await session.send(bytes("ls\n"))
         _ = await through(.ended(.connectionStopped(.terminalNotOffered)), &events)
         #expect(await host.commands.count { $0.hasPrefix("terminal_") } == before)
     }
@@ -149,17 +152,17 @@ struct TerminalSessionTests {
         await host.offer(["events", "terminal"])
         let key = KeyID(publicKey: signer.publicKey)
         var status = try await terminals.status()
-        #expect(!status.enabled && !status.pending && status.keyID == nil && status.networkAllowed && status.sessions.isEmpty)
+        #expect(!status.enabled && status.pendingKeyID == nil && status.keyID == nil && status.networkAllowed && status.sessions.isEmpty)
 
         let code = await host.openSetup(secret: Data((0..<16).map { UInt8($0) }), for: device.id)
         #expect(try await terminals.enroll(scanned: code, publicKey: signer.publicKey) == .waiting)
         status = try await terminals.status()
-        #expect(!status.enabled && status.pending)
+        #expect(!status.enabled && status.pendingKeyID == key)
 
         await host.allowPendingKey()
         let session = try await terminals.open(signer: signer, size: size)
         status = try await terminals.status()
-        #expect(status.enabled && !status.pending && status.keyID == key)
+        #expect(status.enabled && status.pendingKeyID == nil && status.keyID == key)
         #expect(status.sessions.map(\.terminalID) == [session.id])
         #expect(status.sessions.first?.attached == true)
         #expect(status.sessions.first?.endsAt == nil)
@@ -222,11 +225,10 @@ struct TerminalSessionTests {
         let paste = Data((0..<200_000).map { UInt8(truncatingIfNeeded: $0 / 7) })
         await host.setTerminals { $0.inputFaults = [applied ? .dropAfterApplying : .dropBeforeApplying] }
         try await session.send(paste)
-        _ = await through(.reattaching, &events)
-        try await session.send(bytes("typed while away"))
         _ = await through(.attached, &events)
-        try await eventually { await typed(session.id).count >= paste.count + 16 }
-        #expect(await typed(session.id) == paste + bytes("typed while away"))
+        try await session.send(bytes("typed after"))
+        try await eventually { await typed(session.id).count >= paste.count + 11 }
+        #expect(await typed(session.id) == paste + bytes("typed after"))
         #expect(await host.terminals.inputSeqs == (applied ? [1, 2, 3, 4] : [1, 1, 2, 3, 4]))
         #expect(signer.messages.count == 1)
     }
@@ -336,10 +338,13 @@ struct TerminalSessionTests {
         await host.setTerminals { $0.inputFaults = [.refuse("Not now")] }
         try await session.send(bytes("x"))
         #expect(await events.next() == .paused(.refused("Not now")))
-        try await session.send(bytes("y"))
+        await #expect(throws: TerminalError.notAttached) { try await session.send(bytes("y")) }
+        _ = try await terminals.status()
         #expect(await host.terminals.inputSeqs == [1])
         await session.reattach()
-        _ = await through(.attached, &events)
+        // No second pause came before it.
+        #expect(await through(.attached, &events) == [.reattaching, .attached])
+        try await session.send(bytes("y"))
         try await eventually { await typed(session.id) == bytes("xy") }
     }
 
@@ -672,10 +677,10 @@ struct TerminalSessionTests {
         let again = await connect()
         defer { again.close() }
         let session = try terminals.attach(to: first.id,signer: signer, size: size)
-        try await session.send(bytes("b"))
         var events = session.events.makeAsyncIterator()
         #expect(await through(.attached, &events) == [.reattaching, .askingFaceID, .attached])
         #expect(await output(5, from: &events) == bytes("shown"))
+        try await session.send(bytes("b"))
         try await eventually { await typed(first.id) == bytes("ab") }
         #expect(await host.terminals.inputSeqs == [1, 2])
     }
@@ -966,7 +971,7 @@ struct TerminalSessionTests {
         let seen = await rest(of: &events)
         #expect(seen == [
             .output(TerminalOutput(offset: 0, bytes: TerminalBytes(bytes("bye")))),
-            .ended(.closed(expected, exitStatus: 3))
+            .ended(.closed(expected, exitStatus: expected == .exited ? 3 : nil))
         ])
     }
 
@@ -988,12 +993,28 @@ struct TerminalSessionTests {
         #expect(await rest(of: &events) == [.ended(.closed(ending.1))])
     }
 
+    /// An ending that came before the attach was answered is not this attachment's, and must not
+    /// stand in the way of the one that is.
+    @Test func theEndingAfterAnAttachThatPassedOverOneIsHeard() async throws {
+        var (session, events, connection) = try await open()
+        defer { connection.close() }
+        await host.setTerminals { $0.inputFaults = [.refuse("Not now")] }
+        try await session.send(bytes("x"))
+        #expect(await events.next() == .paused(.refused("Not now")))
+        let id = session.id
+        await host.setTerminals { $0.beforeAttachReply = [FakeHost.closed(id, "taken_over", nil)] }
+        await session.reattach()
+        _ = await through(.attached, &events)
+        await host.endTerminal(id, reason: "exited", exitStatus: 4)
+        #expect(await rest(of: &events) == [.ended(.closed(.exited, exitStatus: 4))])
+    }
+
     @Test func aSessionTakenOverIsNotTakenBack() async throws {
         var (session, events, connection) = try await open()
         defer { connection.close() }
         await host.takeOver(session.id)
         #expect(await rest(of: &events) == [.ended(.closed(.takenOver))])
-        try await session.send(bytes("x"))
+        await #expect(throws: TerminalError.notAttached) { try await session.send(bytes("x")) }
         _ = try await connection.request(PingCommand())
         #expect(await host.commands.count { $0 == "terminal_attach" || $0 == "terminal_input" } == 0)
     }
@@ -1092,7 +1113,7 @@ struct TerminalSessionTests {
         await stop(connection, how)
         #expect(await rest(of: &events) == [.ended(.connectionStopped(how.error))])
         // Nothing it held is taken up again.
-        try await session.send(bytes("x"))
+        await #expect(throws: TerminalError.notAttached) { try await session.send(bytes("x")) }
         await session.reattach()
         #expect(await session.holdsNothing)
     }
@@ -1104,12 +1125,16 @@ struct TerminalSessionTests {
         let (released, release) = AsyncStream<Void>.makeStream()
         var session: TerminalSession? = try await terminals.open(signer: signer, size: size)
         var events = try #require(session).events.makeAsyncIterator()
-        await host.setTerminals { $0.now += .seconds(301) }
+        await host.setTerminals {
+            $0.now += .seconds(301)
+            $0.inputFaults = [.hold]
+        }
         signer.cancel(cancels)
         signer.whileAsking { for await _ in released {} }
+        try await session?.send(bytes("hunter2"))
+        try await eventually { await host.terminals.inputSeqs == [1] }
         await host.dropConnections()
         _ = await through(.askingFaceID, &events)
-        try await session?.send(bytes("hunter2"))
         await stop(connection, how)
         // At once, while the prompt still shows.
         #expect(await rest(of: &events) == [.ended(.connectionStopped(how.error))])
@@ -1161,6 +1186,8 @@ struct TerminalSessionTests {
         let first = try terminals.attach(to: opened.id, signer: signer, size: size)
         let second = try terminals.attach(to: opened.id, signer: signer, size: size)
         #expect(first !== opened && first === second)
+        var events = first.events.makeAsyncIterator()
+        _ = await through(.attached, &events)
         try await first.send(bytes("one "))
         try await second.send(bytes("two"))
         try await eventually { await typed(opened.id) == bytes("one two") }

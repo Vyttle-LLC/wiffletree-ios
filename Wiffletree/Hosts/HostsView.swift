@@ -5,6 +5,7 @@ import WiffletreeDesignSystem
 struct HostsView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    let terminals: Terminals
     @State private var removing: LiveHost?
     @State private var isAddingHost = false
 
@@ -48,7 +49,7 @@ struct HostsView: View {
 
     private func link(_ host: LiveHost) -> some View {
         NavigationLink {
-            HostDetailView(host: host)
+            HostDetailView(host: host, terminals: terminals)
         } label: {
             HostRow(host: host, isCurrent: host.id == app.selectedID)
         }

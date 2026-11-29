@@ -6,14 +6,19 @@ import WiffletreeDesignSystem
 struct HostHeader: View {
     @Environment(AppModel.self) private var app
     @Environment(LiveHost.self) private var host
+    let terminals: Terminals
     @State private var isShowingHosts = false
     @State private var isAddingHost = false
+    @State private var openedTerminal: TerminalScreenModel?
 
     var body: some View {
+        let terminal = terminals.terminal(of: host)
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
                 Menu {
-                    HostMenu(current: host.id, isShowingHosts: $isShowingHosts, isAddingHost: $isAddingHost)
+                    HostMenu(
+                        current: host.id, isShowingHosts: $isShowingHosts, isAddingHost: $isAddingHost,
+                        openTerminal: terminal?.canOpen == true ? { openedTerminal = terminal?.openScreen() } : nil)
                 } label: {
                     HStack(spacing: 6) {
                         Text(host.name)
@@ -34,7 +39,8 @@ struct HostHeader: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .sheet(isPresented: $isShowingHosts) { HostsView() }
+        .terminalScreen($openedTerminal, of: terminal, on: host)
+        .sheet(isPresented: $isShowingHosts) { HostsView(terminals: terminals) }
         .pairingFlow(isPresented: $isAddingHost, start: .addHost)
     }
 }
@@ -45,6 +51,8 @@ private struct HostMenu: View {
     let current: HostID
     @Binding var isShowingHosts: Bool
     @Binding var isAddingHost: Bool
+    /// Nil where Terminal can't open.
+    let openTerminal: (() -> Void)?
 
     var body: some View {
         ForEach(app.listedHosts) { listed in
@@ -60,12 +68,16 @@ private struct HostMenu: View {
             }
         }
         Divider()
+        if let openTerminal {
+            Button("Terminal", systemImage: "terminal", action: openTerminal)
+            Divider()
+        }
         Button("All hosts…", systemImage: "desktopcomputer") { isShowingHosts = true }
         Button("Add a Mac", systemImage: "qrcode.viewfinder") { isAddingHost = true }
     }
 
     private func subtitle(_ host: LiveHost) -> String {
-        let count = host.openAttentionCount
+        let count = host.inboxCount
         return count > 0 ? "\(host.status.title) · \(count) need you" : host.status.title
     }
 }

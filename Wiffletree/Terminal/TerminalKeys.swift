@@ -35,7 +35,7 @@ enum TerminalKeyError: Error, Equatable {
     case lockedOut
     /// The faces changed, or the key is gone: Terminal has to be set up again.
     case lost
-    /// No terminal screen shows, so nothing may ask for Face ID.
+    /// No screen that may ask for Face ID shows.
     case noScreen
     case notKept
 }

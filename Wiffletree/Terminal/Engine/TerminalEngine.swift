@@ -17,7 +17,7 @@ enum TerminalRequest: Sendable, Equatable {
     case selectAll
     case copy
 
-    /// Something the person types, which must not reach anyone else's session.
+    /// Text as the person types it.
     static func text(_ text: String) -> TerminalRequest { .key(KeyInput(text: text)) }
 }
 

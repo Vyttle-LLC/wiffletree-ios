@@ -1,7 +1,7 @@
 import Foundation
 import WiffletreeKit
 
-/// Whether a terminal's screen shows, in an active app, where Face ID may be asked.
+/// Whether a screen that may ask for Face ID, the terminal's or setup's, shows in an active app.
 @MainActor
 final class TerminalPromptGate {
     private var asking: [UUID: Task<Data, any Error>] = [:]

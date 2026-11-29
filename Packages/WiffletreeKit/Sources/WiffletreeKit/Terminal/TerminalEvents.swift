@@ -17,6 +17,16 @@ public struct TerminalEvents: AsyncSequence, Sendable {
         queue.yield(event)
     }
 
+    /// Output not yet read that begins below `end` is a replay by the time it is.
+    func markReplay(below end: UInt64) {
+        queue.markReplay(below: end)
+    }
+
+    /// Lets go of the output not yet read.
+    func dropOutput() {
+        queue.dropOutput()
+    }
+
     /// No more events; those not yet read still are.
     func finish() {
         queue.finish()
@@ -62,6 +72,22 @@ public struct TerminalEvents: AsyncSequence, Sendable {
                 return waiter
             }
             waiter?.resume(returning: event)
+        }
+
+        func markReplay(below end: UInt64) {
+            state.withLock { state in
+                for (index, event) in state.events.enumerated() {
+                    guard case .output(var output) = event, output.offset < end else { continue }
+                    output.isReplay = true
+                    state.events[index] = .output(output)
+                }
+            }
+        }
+
+        func dropOutput() {
+            state.withLock { state in
+                state.events.removeAll { if case .output = $0 { true } else { false } }
+            }
         }
 
         func finish() {

@@ -8,6 +8,8 @@ struct FakeTerminals {
     enum InputFault {
         case dropBeforeApplying, dropAfterApplying, hold, full
         case refuse(String)
+        /// Takes other commands meanwhile, and once the stream ends applies it or has no room.
+        case late(AsyncStream<Void>, applies: Bool)
     }
 
     struct Session {
@@ -66,6 +68,10 @@ struct FakeTerminals {
     var inputs: [Data] = []
     /// Refuses the next attach with these words.
     var attachRefusal: String?
+    /// What the next attach answers as `to`, when the rest was printed while it answered.
+    var attachTo: Int?
+    /// What the next attach answers as `from`, wrongly.
+    var attachFrom: Int?
     /// Replays only as far as the window allows, then as acks come, instead of all at once.
     var replaysInSteps = false
     /// Acks beyond what was ever sent.
@@ -264,7 +270,7 @@ extension FakeHost {
             case "terminal_attach":
                 try await attach(terminalID, command, size, data: data, from: device, on: channel, answer: answer)
             case "terminal_input":
-                try await input(terminalID, seq: (command["seq"] as! NSNumber).uint64Value, data("bytes")!, on: channel, answer: answer)
+                try await input(terminalID, seq: (command["seq"] as! NSNumber).uint64Value, data("bytes")!, requestID: id, on: channel, answer: answer)
             case "terminal_resize":
                 _ = try attached(terminalID, channel)
                 terminals.sessions[terminalID]!.size = size
@@ -336,7 +342,10 @@ extension FakeHost {
         terminals.sessions[id]!.size = size
         terminals.sessions[id]!.sent = from
         terminals.sessions[id]!.acked = from
-        try await answer(["attached": ["from": from, "next_input": session.nextInput, "resume_token": session.token.base64EncodedString()] as [String: Any]])
+        let to = terminals.attachTo ?? session.printed.count
+        let told = terminals.attachFrom ?? from
+        (terminals.attachTo, terminals.attachFrom) = (nil, nil)
+        try await answer(["attached": ["from": told, "to": to, "next_input": session.nextInput, "resume_token": session.token.base64EncodedString()] as [String: Any]])
         if terminals.replaysInSteps { return await pump(id) }
         // All of the ring is replayed; only reading on waits for acks.
         // It may have ended while the reply went out.
@@ -348,7 +357,7 @@ extension FakeHost {
         }
     }
 
-    private func input(_ id: String, seq: UInt64, _ bytes: Data, on channel: PipeEnd, answer: ([String: Any]) async throws -> Void) async throws {
+    private func input(_ id: String, seq: UInt64, _ bytes: Data, requestID: String, on channel: PipeEnd, answer: ([String: Any]) async throws -> Void) async throws {
         let session = try attached(id, channel)
         terminals.inputSeqs.append(seq)
         terminals.inputs.append(bytes)
@@ -374,6 +383,17 @@ extension FakeHost {
             break
         case .refuse(let words):
             throw Refusal(words: words)
+        case .late(let released, let applies):
+            let requestID = requestID
+            Task {
+                for await _ in released {}
+                if applies, seq == terminals.sessions[id]!.nextInput {
+                    terminals.sessions[id]!.typed.append(bytes)
+                    terminals.sessions[id]!.nextInput += 1
+                }
+                let result: [String: Any] = ["next_input": Int(terminals.sessions[id]!.nextInput), "full": !applies]
+                try await channel.send(Self.line(["version": 2, "id": requestID, "result": result, "error": NSNull()]))
+            }
         }
     }
 
@@ -400,7 +420,8 @@ extension FakeHost {
 
     private func status() -> [String: Any] {
         [
-            "enabled": terminals.enabled, "pending": terminals.setup?.key != nil,
+            "enabled": terminals.enabled,
+            "pending_key_id": terminals.setup?.key.map { KeyID(publicKey: $0).hex as Any } ?? NSNull(),
             "key_id": terminals.key.map { KeyID(publicKey: $0).hex as Any } ?? NSNull(), "network_allowed": terminals.networkAllowed,
             "sessions": summaries(),
             "a_field_from_the_future": true

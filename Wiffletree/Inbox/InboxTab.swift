@@ -6,13 +6,14 @@ import WiffletreeKit
 /// (mockup 12): what needs you, and what was decided.
 struct InboxTab: View {
     @Environment(LiveHost.self) private var host
+    let terminals: Terminals
     @State private var model: InboxModel?
 
     var body: some View {
         NavigationStack {
             Group {
                 if let model {
-                    InboxScreen(model: model)
+                    InboxScreen(model: model, terminals: terminals)
                 } else {
                     Tidal.base
                 }
@@ -32,9 +33,12 @@ private struct InboxScreen: View {
 
     @Environment(HumanMerges.self) private var merges
     let model: InboxModel
+    let terminals: Terminals
     @State private var section = Section.needsYou
+    @State private var isShowingTerminalAccess = false
 
     var body: some View {
+        let terminal = terminals.terminal(of: model.host)
         VStack(spacing: 0) {
             // The list says it is not connected, and since when, over the items it still shows.
             if section == .answered || model.host.snapshot == nil {
@@ -43,7 +47,8 @@ private struct InboxScreen: View {
             }
             Picker("Show", selection: $section) {
                 // Before a first snapshot, nobody knows how many.
-                Text(model.host.snapshot == nil ? "Needs you" : "Needs you · \(model.open.count)").tag(Section.needsYou)
+                Text(model.host.snapshot == nil ? "Needs you" : "Needs you · \(model.open.count + model.terminalNotes.count)")
+                    .tag(Section.needsYou)
                 Text("Answered").tag(Section.answered)
             }
             .pickerStyle(.segmented)
@@ -51,21 +56,29 @@ private struct InboxScreen: View {
             .padding(.bottom, 4)
 
             switch section {
-            case .needsYou: NeedsYouList(model: model, merges: merges)
+            case .needsYou:
+                NeedsYouList(
+                    model: model, merges: merges,
+                    showTerminalAccess: terminal == nil ? nil : { isShowingTerminalAccess = true })
             case .answered: AnsweredList(history: model.history)
             }
         }
         .background(Tidal.base)
         .onChange(of: section, initial: true) { merges.isListChosen = section == .needsYou }
+        .navigationDestination(isPresented: $isShowingTerminalAccess) {
+            if let terminal { TerminalDevicesView(terminal: terminal) }
+        }
     }
 }
 
-/// A card per open item, newest first, then the pull requests only the human can merge. Only a
-/// question swipes to Dismiss.
+/// A card per open item, newest first, then the notes about terminals and the pull requests only
+/// the human can merge. Only a question swipes to Dismiss.
 struct NeedsYouList: View {
     @Environment(\.openChat) private var openChat
     let model: InboxModel
     let merges: HumanMerges
+    /// Nil where this iPhone can't look at who has Terminal.
+    var showTerminalAccess: (() -> Void)?
 
     var body: some View {
         // Ages grow while the list is open.
@@ -106,6 +119,10 @@ struct NeedsYouList: View {
                             .tint(Tidal.subtle)
                         }
                     }
+                }
+                // Above the pull requests, so that no long list of them hides a red one.
+                if !model.terminalNotes.isEmpty {
+                    TerminalNotesSection(notes: model.terminalNotes, hostName: model.host.name, showAccess: showTerminalAccess)
                 }
                 HumanMergeRows(list: merges.list) { row in
                     if merges.ask(about: row) { openChat(row.projectID) }

@@ -6,31 +6,31 @@ struct HostShell: View {
     enum Section: Hashable { case projects, inbox, usage, settings }
 
     let host: LiveHost
+    let terminals: Terminals
     @State private var section = Section.projects
     @State private var projectsPath: [ProjectRoute] = []
+    @State private var chatsOpened = 0
 
     var body: some View {
         TabView(selection: $section) {
             Tab("Projects", systemImage: "square.grid.2x2", value: .projects) {
-                ProjectsTab(path: $projectsPath)
+                ProjectsTab(terminals: terminals, path: $projectsPath)
             }
             Tab("Inbox", systemImage: "tray", value: .inbox) {
-                InboxTab()
+                InboxTab(terminals: terminals)
             }
-            .badge(host.openAttentionCount)
+            .badge(host.inboxCount)
             Tab("Usage", systemImage: "gauge.with.dots.needle.33percent", value: .usage) {
                 UsageTab()
             }
             Tab("Settings", systemImage: "gearshape", value: .settings) {
-                SettingsTab()
+                SettingsTab(terminals: terminals)
             }
         }
         .modifier(WithHumanMerges(host: host, isInboxOpen: section == .inbox))
         .environment(host)
-        .environment(\.openChat, OpenChatAction { [path = $projectsPath, section = $section] projectID in
-            path.wrappedValue = [.chat(projectID: projectID)]
-            section.wrappedValue = .projects
-        })
+        .environment(\.openChat, OpenChatAction(path: $projectsPath, section: $section, count: $chatsOpened))
+        .environment(\.chatsOpened, chatsOpened)
         .environment(\.showSection, ShowSectionAction { [binding = $section] in binding.wrappedValue = $0 })
     }
 }
@@ -78,7 +78,20 @@ struct OpenChatAction: Sendable {
     }
 }
 
+extension OpenChatAction {
+    /// Shows the chat in the Projects tab, and counts it for a screen that lies over the tabs.
+    init(path: Binding<[ProjectRoute]>, section: Binding<HostShell.Section>, count: Binding<Int>) {
+        self.init { projectID in
+            count.wrappedValue += 1
+            path.wrappedValue = [.chat(projectID: projectID)]
+            section.wrappedValue = .projects
+        }
+    }
+}
+
 extension EnvironmentValues {
+    /// How many chats `openChat` has opened.
+    @Entry var chatsOpened = 0
     @Entry var openChat = OpenChatAction { _ in }
     @Entry var showSection = ShowSectionAction { _ in }
 }

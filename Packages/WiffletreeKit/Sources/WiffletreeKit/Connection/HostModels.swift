@@ -34,16 +34,20 @@ public struct Snapshot: Decodable, Sendable {
     public let meFacts: [String: MeFacts]?
     /// When each repository was last checked on GitHub. Nil from an older host, which doesn't say.
     public let pullRequestChecks: [PullRequestCheck]?
+    /// Notes about the whole workspace. The host sends a device those it lists in its `Hello`.
+    public let workspaceNotes: [WorkspaceNote]
 
     private enum CodingKeys: String, CodingKey {
-        case projects, spaces, sessions, runtimes, attention, tickets, repositories, ticketsOwned, meFacts, pullRequestChecks
+        case projects, spaces, sessions, runtimes, attention, tickets, repositories, ticketsOwned, meFacts, pullRequestChecks,
+             workspaceNotes
     }
 
     public init(
         projects: [Project], spaces: [Space] = [], sessions: [Session], runtimes: [SessionRuntime] = [],
         attention: [Attention], tickets: [Ticket], repositories: [Repository] = [], ticketsOwned: [String: Int]? = nil,
-        meFacts: [String: MeFacts]? = nil, pullRequestChecks: [PullRequestCheck]? = nil
+        meFacts: [String: MeFacts]? = nil, pullRequestChecks: [PullRequestCheck]? = nil, workspaceNotes: [WorkspaceNote] = []
     ) {
+        self.workspaceNotes = workspaceNotes
         self.projects = projects
         self.spaces = spaces
         self.sessions = sessions
@@ -68,6 +72,7 @@ public struct Snapshot: Decodable, Sendable {
         ticketsOwned = try container.decodeIfPresent([String: Int].self, forKey: .ticketsOwned)
         meFacts = try container.decodeIfPresent([String: MeFacts].self, forKey: .meFacts)
         pullRequestChecks = try container.decodeIfPresent([PullRequestCheck].self, forKey: .pullRequestChecks)
+        workspaceNotes = WorkspaceNote.limited((try? container.decodeIfPresent([WorkspaceNote].self, forKey: .workspaceNotes)) ?? [])
     }
 
     /// The projects still open. Archiving a project's coordinator closes the project, and the
@@ -88,7 +93,7 @@ public struct Snapshot: Decodable, Sendable {
             projects: open, spaces: spaces,
             sessions: sessions.filter { openIDs.contains($0.projectID) }, runtimes: runtimes,
             attention: attention.filter { openIDs.contains($0.projectID) }, tickets: tickets, repositories: repositories,
-            ticketsOwned: ticketsOwned, meFacts: meFacts, pullRequestChecks: pullRequestChecks
+            ticketsOwned: ticketsOwned, meFacts: meFacts, pullRequestChecks: pullRequestChecks, workspaceNotes: workspaceNotes
         )
     }
 

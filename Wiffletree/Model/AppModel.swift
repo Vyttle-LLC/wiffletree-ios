@@ -11,13 +11,15 @@ final class AppModel {
     struct Dependencies {
         var store: any PairedHostStore
         var preferences: Preferences
-        var connect: (PairedHost) throws -> any HostConnection
+        var connect: @MainActor (PairedHost) throws -> any HostConnection
         var demo: () -> any HostConnection
         /// Pairs by a scanned QR code; the pairer keeps the host in `store`.
         var pair: @MainActor (QRPayload) async throws -> PairedHost
         /// How this iPhone appears on the Mac.
         var deviceName: String
         var now: () -> Date = Date.init
+        /// Told when a host is forgotten, so nothing else of it is kept.
+        var removed: @MainActor (KeyID) -> Void = { _ in }
     }
 
     /// Why a host was forgotten without being asked, shown once.
@@ -109,6 +111,7 @@ final class AppModel {
     func remove(_ id: KeyID) {
         try? dependencies.store.remove(id: id)
         dependencies.preferences.setLastSeen(nil, for: id)
+        dependencies.removed(id)
         guard let index = hosts.firstIndex(where: { $0.id == .paired(id) }) else { return }
         hosts.remove(at: index).stop()
         if selectedID == .paired(id) { select(hosts.first?.id) }

@@ -5,6 +5,7 @@ import WiffletreeDesignSystem
 struct SettingsTab: View {
     @Environment(AppModel.self) private var app
     @Environment(LiveHost.self) private var current
+    let terminals: Terminals
     @State private var isAddingHost = false
 
     var body: some View {
@@ -14,7 +15,7 @@ struct SettingsTab: View {
                 Section("Hosts") {
                     ForEach(app.listedHosts) { host in
                         NavigationLink {
-                            HostDetailView(host: host)
+                            HostDetailView(host: host, terminals: terminals)
                         } label: {
                             HostRow(host: host, isCurrent: false, detail: .access)
                         }

@@ -38,7 +38,8 @@ struct HelloLine: Encodable {
             protocols: [hostProtocolVersion, hostProtocolVersion],
             appVersion: appVersion,
             client: .init(name: "Wiffletree for iPhone", kind: "iphone"),
-            capabilities: []
+            // Asks for the notes about terminals, which an older client could not read.
+            capabilities: ["terminal"]
         )
     }
 }
@@ -83,6 +84,9 @@ public struct HostEvent: Decodable, Equatable, Sendable {
         case usage
         /// How many things need the human: Inbox items and workspace notes.
         case attention(count: Int)
+        /// Terminals changed, raising Inbox notes of these kinds. Only a client with the app's
+        /// credential is sent it.
+        case terminal(noted: [TerminalNote.Kind] = [])
         /// Events were lost: take a fresh snapshot, then continue.
         case resync
         /// A kind this client does not know yet.
@@ -97,7 +101,7 @@ public struct HostEvent: Decodable, Equatable, Sendable {
         self.kind = kind
     }
 
-    private enum CodingKeys: String, CodingKey { case cursor, kind, sessions, count }
+    private enum CodingKeys: String, CodingKey { case cursor, kind, sessions, count, noted }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -108,6 +112,10 @@ public struct HostEvent: Decodable, Equatable, Sendable {
         case "progress": .progress
         case "usage": .usage
         case "attention": .attention(count: try container.decode(Int.self, forKey: .count))
+        // Read leniently: an event that fails to decode would end the stream of all of them.
+        case "terminal":
+            .terminal(noted: ((try? container.decode([String].self, forKey: .noted)) ?? [])
+                .prefix(WorkspaceNote.limit).map(TerminalNote.Kind.init(told:)))
         case "resync": .resync
         case let other: .unknown(other)
         }

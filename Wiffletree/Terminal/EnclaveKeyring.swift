@@ -106,6 +106,12 @@ struct EnclaveKey: TerminalKey, Codable {
     }
 }
 
+/// Holds nothing of the key in what a log or a dump prints.
+extension EnclaveKey: CustomStringConvertible, CustomReflectable {
+    var description: String { "EnclaveKey" }
+    var customMirror: Mirror { Mirror(self, children: []) }
+}
+
 /// One Face ID prompt, and the one signature it allows.
 private struct FaceIDPrompt: @unchecked Sendable {
     // Invalidated from whichever thread cancels, which LAContext allows.

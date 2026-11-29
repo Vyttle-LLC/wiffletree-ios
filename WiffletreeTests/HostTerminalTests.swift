@@ -148,12 +148,13 @@ struct HostTerminalTests {
         #expect(harness.terminal.setup == .off)
     }
 
+    /// Half a second short of the five, which the row's redraw may take.
     @Test(arguments: [true, false])
-    func anAnswerOlderThanFiveSecondsVouchesForNothing(isOurs: Bool) async {
+    func anAnswerOlderThanItMayBeVouchesForNothing(isOurs: Bool) async {
         _ = await harness.terminal.setUp(scanned: "code")
         if !isOurs { harness.host.set { $0.pendingKeyID = DeviceKey().id } }
         await harness.terminal.refresh()
-        harness.clock += .seconds(5)
+        harness.clock += .milliseconds(4500)
         #expect(harness.terminal.setup == .waiting(hasOurKey: isOurs))
         harness.clock += .milliseconds(1)
         #expect(harness.terminal.setup == .unknown)
@@ -319,6 +320,13 @@ struct HostTerminalTests {
             (.biometryNotAvailable, .faceIDUnavailable), (.notInteractive, .noScreen)
         ]
         for (code, error) in expected { #expect(TerminalKeyError(faceID: LAError(code)) == error) }
+    }
+
+    @Test(arguments: [Int64.min, -1, 0, 1, 1 << 53, .max])
+    func noTimeTheHostGivesCrashesTheRows(_ time: Int64) {
+        let summary = TerminalSummary.fake("t", openedAt: time, endsAt: time)
+        #expect(summary.away(at: .now) != nil)
+        #expect(!summary.opened.formatted(date: .omitted, time: .shortened).isEmpty)
     }
 
     @Test func awayTimeIsShownWithWhatIsLeft() {

@@ -31,6 +31,8 @@ final class TerminalScreenModel: Identifiable {
     private(set) var state = State.opening
     private(set) var banner: Banner?
     private(set) var surface: any TerminalSurface
+    /// Why what was typed last was not taken, to show until typing is taken again.
+    private(set) var typingRefused: String?
 
     @ObservationIgnored private let host: any TerminalHost
     @ObservationIgnored private let signer: FaceIDSigner
@@ -137,8 +139,15 @@ final class TerminalScreenModel: Identifiable {
         open()
     }
 
-    func send(_ bytes: Data) async throws {
-        try await shell?.send(bytes)
+    /// Types `bytes`, or says why not: never while anything but the attached terminal shows.
+    func send(_ bytes: Data) async {
+        do {
+            guard state == .attached, let shell else { throw TerminalError.notAttached }
+            try await shell.send(bytes)
+            typingRefused = nil
+        } catch {
+            typingRefused = error.localizedDescription
+        }
     }
 
     func resize(to size: TerminalSize) {
@@ -224,6 +233,7 @@ final class TerminalScreenModel: Identifiable {
         case .attached:
             refusedForNoScreen = false
             state = .attached
+            typingRefused = nil
             if let wentAway, banner != .outputLost {
                 banner = .back(minutes: max(1, Int(now().timeIntervalSince(wentAway) / 60)))
             }
@@ -233,7 +243,7 @@ final class TerminalScreenModel: Identifiable {
         case .askingFaceID:
             state = .askingFaceID
         case .output(let output):
-            await surface.feed(output.data)
+            await surface.feed(output)
             await shell.drew(upTo: output.end)
         case .lost:
             banner = .outputLost
@@ -262,4 +272,10 @@ final class TerminalScreenModel: Identifiable {
         }
         if isShown, isActive, refusedForNoScreen { tryAgain() }
     }
+}
+
+/// Holds nothing typed or shown in what a log or a dump prints.
+extension TerminalScreenModel: @MainActor CustomStringConvertible, @MainActor CustomReflectable {
+    var description: String { "TerminalScreenModel" }
+    var customMirror: Mirror { Mirror(self, children: []) }
 }

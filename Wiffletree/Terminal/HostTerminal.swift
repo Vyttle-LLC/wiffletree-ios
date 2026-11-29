@@ -41,8 +41,9 @@ final class HostTerminal {
     /// Whether the host ever answered, so a dropped connection does not take its screens down.
     private(set) var wasReached = false
 
-    /// How old a status may be to vouch for the request that waits.
-    static let vouchesFor = Duration.seconds(5)
+    /// How old a status may be to vouch for the request that waits: the contract's 5 s, less the
+    /// half second until the row is drawn again.
+    static let vouchesFor = Duration.milliseconds(4500)
 
     @ObservationIgnored private let hostID: KeyID
     @ObservationIgnored private let host: any TerminalHost
@@ -261,6 +262,12 @@ final class HostTerminal {
         screen.hide()
         if !screen.holdsShell { self.screen = nil }
     }
+}
+
+/// Holds nothing of the keys, the access or the terminal in what a log or a dump prints.
+extension HostTerminal: @MainActor CustomStringConvertible, @MainActor CustomReflectable {
+    var description: String { "HostTerminal" }
+    var customMirror: Mirror { Mirror(self, children: []) }
 }
 
 /// What Terminal remembers between launches: nothing secret, typed or shown.

@@ -42,8 +42,9 @@ extension TerminalSession: TerminalShell {
 
 /// Where a shell's output goes: the terminal engine's screen state, kept with the session.
 protocol TerminalSurface: AnyObject, Sendable {
-    /// Applies `data` to the screen state, and returns once it is applied.
-    func feed(_ data: Data) async
+    /// Applies `output` to the screen state, and returns once it is applied. A replay rings no
+    /// bell, sets no title and is answered by nothing.
+    func feed(_ output: TerminalOutput) async
     /// Output is missing before the next `feed`.
     func outputWasLost() async
 }

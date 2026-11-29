@@ -18,7 +18,10 @@ struct TerminalScreen: View {
 
     var body: some View {
         NavigationStack {
-            content
+            VStack(spacing: 8) {
+                if let refused = model.typingRefused { TerminalTypingRefused(words: refused) }
+                content
+            }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Tidal.deepTeal)
                 .navigationTitle("Terminal")
@@ -144,6 +147,22 @@ struct TerminalTile: View {
             .frame(width: size, height: size)
             .background(Tidal.deepTeal, in: .rect(cornerRadius: size * 0.27))
             .accessibilityHidden(true)
+    }
+}
+
+/// Says that what was typed was not taken, whatever else the screen shows.
+private struct TerminalTypingRefused: View {
+    let words: String
+
+    var body: some View {
+        Label(words, systemImage: "exclamationmark.triangle")
+            .font(.footnote)
+            .foregroundStyle(Tidal.paper)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(10)
+            .background(Tidal.tintYellow, in: .rect(cornerRadius: 10))
+            .padding(.horizontal, 12)
+            .onAppear { AccessibilityNotification.Announcement(words).post() }
     }
 }
 

@@ -105,6 +105,60 @@ struct TerminalScreenTests {
         #expect(!harness.host.calls.contains("open"))
     }
 
+    // MARK: - Typing
+
+    @Test func typingReachesTheShellOnlyWhileAttachedAndIsOtherwiseRefusedVisibly() async throws {
+        let harness = Harness()
+        try await harness.open()
+        await harness.model.send(Data("a".utf8))
+        #expect(harness.shell.typed == Data("a".utf8) && harness.model.typingRefused == nil)
+
+        for event in [TerminalSession.Event.reattaching, .askingFaceID, .paused(.faceIDNeeded), .paused(.refused("No"))] {
+            let before = harness.model.state
+            harness.shell.yield(event)
+            try await eventually { harness.model.state != before }
+            await harness.model.send(Data("b".utf8))
+            #expect(harness.model.typingRefused == TerminalError.notAttached.localizedDescription)
+        }
+        #expect(harness.shell.typed == Data("a".utf8))
+
+        harness.shell.yield(.attached)
+        try await eventually { harness.model.state == .attached }
+        #expect(harness.model.typingRefused == nil)
+    }
+
+    @Test func typingTheSessionRefusesIsSaid() async throws {
+        let harness = Harness()
+        try await harness.open()
+        harness.shell.refuse(.inputFull)
+        await harness.model.send(Data("a".utf8))
+        #expect(harness.model.typingRefused == TerminalError.inputFull.localizedDescription)
+        harness.shell.refuse(nil)
+        await harness.model.send(Data("a".utf8))
+        #expect(harness.model.typingRefused == nil)
+    }
+
+    @Test func typingBeforeAnythingOpenedOrAfterItEndedIsRefused() async throws {
+        let harness = Harness()
+        await harness.model.send(Data("a".utf8))
+        #expect(harness.model.typingRefused != nil)
+        try await harness.open()
+        harness.shell.yield(.ended(.closed(.exited, exitStatus: 0)))
+        try await eventually { !harness.model.holdsShell }
+        await harness.model.send(Data("a".utf8))
+        #expect(harness.model.typingRefused != nil)
+    }
+
+    @Test func theSurfaceIsToldWhichOutputIsAReplay() async throws {
+        let harness = Harness()
+        try await harness.open()
+        harness.shell.print("old", isReplay: true)
+        harness.shell.print("new")
+        try await eventually { harness.shell.drawn.count == 2 }
+        #expect(await harness.surface.replayed == "old")
+        #expect(await harness.surface.text == "oldnew")
+    }
+
     // MARK: - Prompts need a screen
 
     @Test func aSessionAloneWithNoScreenAsksNoFaceID() async throws {
@@ -222,6 +276,40 @@ struct TerminalScreenTests {
     func endingsTheHostMadeSayThatSomeProgramsMayGoOn(_ reason: TerminalEndReason) {
         let said = TerminalEndingWords(.closed(reason), hostName: "Studio Mac", at: .now)
         #expect(said.detail.contains("may still be running"))
+    }
+}
+
+@MainActor
+@Suite(.timeLimit(.minutes(1)))
+struct TerminalAppSecrecyTests {
+    private func printed(_ value: Any) -> String {
+        var dumped = ""
+        dump(value, to: &dumped)
+        return "\(value) \(String(reflecting: value)) \(dumped)"
+    }
+
+    @Test func theEnclaveKeyPrintsNoHandle() throws {
+        let handle = Data("handle-of-the-enclave-key".utf8)
+        let fields: [String: Any] = ["handle": handle, "publicKey": DeviceKey().publicKey, "faces": Data("faces-hash".utf8)]
+        let stored = try PropertyListSerialization.data(fromPropertyList: fields, format: .binary, options: 0)
+        let printed = printed(try PropertyListDecoder().decode(EnclaveKey.self, from: stored))
+        // `dump` lists bytes one to a line.
+        let lines = printed.split(separator: "\n").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " -")) }.joined(separator: ",")
+        #expect(!lines.contains(handle.prefix(6).map(String.init).joined(separator: ",")))
+        #expect(!printed.contains("handle-of") && !printed.contains("faces-hash") && !printed.contains(handle.base64EncodedString()))
+    }
+
+    @Test func theScreenAndTheHostTerminalPrintNothingTheyHold() async throws {
+        let harness = Harness()
+        try await harness.open()
+        harness.shell.print("hunter2")
+        try await eventually { harness.shell.drawn == [7] }
+        let terminal = HostTerminal(
+            hostID: harness.hostID, hostName: "Studio Mac", host: harness.host, keyring: harness.keyring,
+            memory: TerminalMemory(UserDefaults(suiteName: "tests.\(UUID())")!), deviceID: { nil }, makeSurface: { FakeSurface() })
+        _ = terminal.openScreen()
+        #expect(!printed(harness.model).contains("hunter2"))
+        #expect(!printed(terminal).contains("SoftwareKey"))
     }
 }
 

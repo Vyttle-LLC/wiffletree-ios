@@ -156,13 +156,17 @@ final class FakeShell: TerminalShell {
 
     func yield(_ event: TerminalSession.Event) { events.yield(event) }
 
-    func print(_ text: String) {
+    private let input = Mutex((typed: Data(), refusal: nil as TerminalError?))
+    var typed: Data { input.withLock { $0.typed } }
+    func refuse(_ error: TerminalError?) { input.withLock { $0.refusal = error } }
+
+    func print(_ text: String, isReplay: Bool = false) {
         let data = Data(text.utf8)
         let offset = state.withLock { state in
             defer { state.offset += UInt64(data.count) }
             return state.offset
         }
-        yield(.output(TerminalOutput(offset: offset, bytes: TerminalBytes(data))))
+        yield(.output(TerminalOutput(offset: offset, bytes: TerminalBytes(data), isReplay: isReplay)))
     }
 
     /// Asks the signer, as a session does when its token has expired.
@@ -177,7 +181,12 @@ final class FakeShell: TerminalShell {
         }
     }
 
-    func send(_ bytes: Data) async throws {}
+    func send(_ bytes: Data) async throws {
+        try input.withLock { input in
+            if let refusal = input.refusal { throw refusal }
+            input.typed += bytes
+        }
+    }
     func resize(to size: TerminalSize) async {}
     func drew(upTo offset: UInt64) async { state.withLock { $0.drawn.append(offset) } }
     func reattach() async { state.withLock { $0.reattached += 1 } }
@@ -192,7 +201,11 @@ actor FakeSurface: TerminalSurface {
 
     init(firstTakes delay: Duration = .zero) { self.delay = delay }
 
-    func feed(_ data: Data) async {
+    private(set) var replayed = ""
+
+    func feed(_ output: TerminalOutput) async {
+        let data = output.data
+        if output.isReplay { replayed += String(decoding: data, as: UTF8.self) }
         let delay = delay
         self.delay = .zero
         if delay > .zero { try? await Task.detached { try await Task.sleep(for: delay) }.value }

@@ -6,6 +6,7 @@ import WiffletreeKit
 struct TerminalSection: View {
     @Environment(\.scenePhase) private var scenePhase
     let terminal: HostTerminal
+    var host: LiveHost?
     @State private var isOnScreen = false
     @State private var isSettingUp = false
     @State private var isTurningOff = false
@@ -23,7 +24,7 @@ struct TerminalSection: View {
         let state = state
         Section {
             // On the row that is always here, so nothing presented goes with another row.
-            TerminalSetupRow(state: state, hostName: terminal.hostName)
+            TerminalSetupRow(state: state, hostName: terminal.hostName, hasFaceID: terminal.hasFaceID)
                 .background {
                     if terminal.setup == .waiting(hasOurKey: true) {
                         Color.clear.privacyCover("Terminal on \(terminal.hostName)")
@@ -52,7 +53,7 @@ struct TerminalSection: View {
                 }
                 .onChange(of: scenePhase) { terminal.timePassed() }
                 .sheet(isPresented: $isSettingUp) { TerminalSetupView(terminal: terminal) }
-                .terminalScreen($opened, of: terminal)
+                .terminalScreen($opened, of: terminal, on: host)
                 .confirmationDialog("Turn off Terminal on this iPhone?", isPresented: $isTurningOff, titleVisibility: .visible) {
                     Button("Turn off", role: .destructive) { Task { await terminal.turnOff() } }
                 } message: {
@@ -62,7 +63,7 @@ struct TerminalSection: View {
             case .unknown:
                 EmptyView()
             case .off, .offUntold:
-                setUp("Set up Terminal…")
+                if terminal.hasFaceID { setUp("Set up Terminal…") }
             case .keyLost, .keyGone:
                 setUp("Set up Terminal…")
                 turnOff("Turn off on this iPhone")
@@ -105,7 +106,7 @@ struct TerminalSection: View {
     @ViewBuilder private func footer(_ state: HostTerminal.Setup) -> some View {
         switch state {
         case .unknown, .off:
-            Text("Run a shell on \(terminal.hostName) from this iPhone, for jobs like logging in to a tool. It needs Face ID, and works only from networks you chose on \(terminal.hostName).")
+            Text("Run a shell on \(terminal.hostName) from this iPhone, for jobs like logging in to a tool. It needs \(terminal.hasFaceID ? "Face ID" : "an iPhone with Face ID, which this one doesn’t have"), and works only from networks you chose on \(terminal.hostName).")
         case .offUntold:
             Text("Terminal was turned off or its setup cancelled on this iPhone, and the key is not kept. \(terminal.hostName) is told when it is next connected. If it still shows a request, choose Decline there.")
         case .waiting(hasOurKey: true):
@@ -127,6 +128,7 @@ struct TerminalSection: View {
 struct TerminalSetupRow: View {
     let state: HostTerminal.Setup
     let hostName: String
+    var hasFaceID = true
 
     var body: some View {
         HStack(spacing: 12) {
@@ -153,7 +155,7 @@ struct TerminalSetupRow: View {
     private var detail: String? {
         switch state {
         case .unknown: "Checking…"
-        case .off: "Off"
+        case .off: hasFaceID ? "Off" : "Needs an iPhone with Face ID"
         case .offUntold: "Off here · \(hostName) hasn’t been told yet"
         case .waiting(hasOurKey: true): "Click Allow on \(hostName)’s card"
         case .waiting(hasOurKey: false), .alreadyUsed: "Choose Decline on \(hostName)"

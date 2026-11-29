@@ -52,7 +52,7 @@ struct HostDetailView: View {
             }
 
             if let terminal = terminals.terminal(of: host) {
-                TerminalSection(terminal: terminal)
+                TerminalSection(terminal: terminal, host: host)
             }
 
             if host.id != app.selectedID {

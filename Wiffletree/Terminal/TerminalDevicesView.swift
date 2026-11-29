@@ -122,6 +122,6 @@ extension TerminalSummary {
     func away(at now: Date) -> String? {
         guard !attached, let endsAt else { return nil }
         let left = max(0, Int((Double(endsAt) / 1000 - now.timeIntervalSince1970) / 60 + 0.5))
-        return "Away \(max(0, 10 - left)) min · ends in \(left) min if you don’t return"
+        return "Away \(max(0, TerminalWords.awayMinutes - left)) min · ends in \(left) min if you don’t return"
     }
 }

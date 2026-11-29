@@ -50,6 +50,9 @@ final class FakeKeyring: TerminalKeyring {
     var next: SoftwareKey { state.withLock { $0.next } }
     var made: Int { state.withLock { $0.made } }
     func kept(for host: KeyID) -> SoftwareKey? { state.withLock { $0.keys[host] } }
+    private let face = Mutex(true)
+    var hasFaceID: Bool { face.withLock { $0 } }
+    func setHasFaceID(_ has: Bool) { face.withLock { $0 = has } }
     func setUnavailable() { state.withLock { $0.unavailable = true } }
 
     func make() throws(TerminalKeyError) -> any TerminalKey {
@@ -207,32 +210,56 @@ final class FakeShell: TerminalShell {
             input.typed += bytes
         }
     }
-    func resize(to size: TerminalSize) async {}
+    private let told = Mutex((sizes: [TerminalSize](), answers: [(bytes: Data, offset: UInt64)](), startedOver: 0))
+    var sizes: [TerminalSize] { told.withLock { $0.sizes } }
+    var answers: [(bytes: Data, offset: UInt64)] { told.withLock { $0.answers } }
+    var startedOver: Int { told.withLock { $0.startedOver } }
+
+    func resize(to size: TerminalSize) async { told.withLock { $0.sizes.append(size) } }
+    func answer(_ bytes: Data, to output: TerminalOutput) async { told.withLock { $0.answers.append((bytes, output.offset)) } }
+    func startOver() async { told.withLock { $0.startedOver += 1 } }
     func drew(upTo offset: UInt64) async { state.withLock { $0.drawn.append(offset) } }
     func reattach() async { state.withLock { $0.reattached += 1 } }
     func close() async throws { state.withLock { $0.closed += 1 } }
 }
 
 /// Keeps what it was fed, the first piece slowly when asked.
-actor FakeSurface: TerminalSurface {
+@MainActor
+final class FakeSurface: TerminalSurface {
     private(set) var text = ""
     private(set) var losses = 0
     private var delay: Duration
+    var onOutcome: ((TerminalOutcome, _ era: Int) async -> Void)?
+    var onAnswer: ((Data) async -> Void)?
+    private(set) var asked: [(request: TerminalRequest, era: Int)] = []
+    private(set) var forgets = 0
+    private(set) var isAbandoned = false
+    var takesRequests = true
+    /// What it answers to any output.
+    var answers = Data()
 
     init(firstTakes delay: Duration = .zero) { self.delay = delay }
 
     private(set) var replayed = ""
 
-    func feed(_ output: TerminalOutput) async {
+    func ask(_ request: TerminalRequest, era: Int) -> Bool {
+        if takesRequests { asked.append((request, era)) }
+        return takesRequests
+    }
+    func forgetRequests() { forgets += 1 }
+    func abandon() { isAbandoned = true }
+
+    func feed(_ output: TerminalOutput) async -> Data {
         let data = output.data
         if output.isReplay { replayed += String(decoding: data, as: UTF8.self) }
         let delay = delay
         self.delay = .zero
         if delay > .zero { try? await Task.detached { try await Task.sleep(for: delay) }.value }
         text += String(decoding: data, as: UTF8.self)
+        return answers
     }
 
-    func outputWasLost() { losses += 1 }
+    func outputWasLost() async { losses += 1 }
 }
 
 extension HostTerminal {

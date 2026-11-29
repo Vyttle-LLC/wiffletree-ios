@@ -13,6 +13,16 @@ struct EnclaveKeyring: TerminalKeyring {
         self.service = service
     }
 
+    /// Asked once: an iPhone does not gain one.
+    private static let hasFaceID: Bool = {
+        let context = LAContext()
+        // The type is known only after this, whatever it answers.
+        _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+        return context.biometryType == .faceID
+    }()
+
+    var hasFaceID: Bool { Self.hasFaceID }
+
     func make() throws(TerminalKeyError) -> any TerminalKey {
         let context = LAContext()
         guard SecureEnclave.isAvailable,

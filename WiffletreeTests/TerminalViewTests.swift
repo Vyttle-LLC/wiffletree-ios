@@ -1,0 +1,527 @@
+import GhosttyTerminal
+import Testing
+import UIKit
+@testable import Wiffletree
+@testable import WiffletreeKit
+
+@MainActor
+private func eventually(_ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+    for _ in 0..<500 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(condition(), sourceLocation: sourceLocation)
+}
+
+/// A screen attached to a shell, on a surface the test looks into.
+@MainActor
+private final class Harness {
+    let hostID = DeviceKey().id
+    let host = FakeTerminalHost()
+    let keyring = FakeKeyring()
+    let gate = TerminalPromptGate()
+    var fakes: [FakeSurface] = []
+    let makesReal: Bool
+    lazy var model = TerminalScreenModel(
+        hostName: "Studio Mac", host: host,
+        signer: FaceIDSigner(keyring: keyring, host: hostID, hostName: "Studio Mac", gate: gate), gate: gate,
+        makeSurface: { [unowned self] in
+            if makesReal { return EngineSurface() }
+            fakes.append(FakeSurface())
+            return fakes.last!
+        })
+
+    var fake: FakeSurface { fakes.last! }
+    var shell: FakeShell { host.shell }
+    var asked: [TerminalRequest] { fake.asked.map(\.request) }
+
+    init(real: Bool = false) {
+        makesReal = real
+        try! keyring.save(keyring.next, for: hostID)
+    }
+
+    func open() async throws {
+        model.show(isActive: true)
+        try await eventually { self.model.holdsShell }
+        shell.yield(.attached)
+        try await eventually { self.model.state == .attached }
+    }
+
+    func detach(_ event: TerminalSession.Event = .reattaching) async throws {
+        shell.yield(event)
+        try await eventually { self.model.state != .attached }
+    }
+
+    func attach() async throws {
+        shell.yield(.attached)
+        try await eventually { self.model.state == .attached }
+    }
+
+    var real: EngineSurface { model.surface as! EngineSurface }
+    func view(_ size: CGSize = CGSize(width: 390, height: 400)) -> TerminalView {
+        let view = TerminalView(model: model, surface: real)
+        view.frame = CGRect(origin: .zero, size: size)
+        view.layoutIfNeeded()
+        return view
+    }
+}
+
+@MainActor
+@Suite(.timeLimit(.minutes(1)))
+struct TerminalModelTests {
+    // MARK: - Typing
+
+    @Test func whatTheEngineMakesOfTypingIsSentInOrder() async throws {
+        let harness = Harness(real: true)
+        try await harness.open()
+        for letter in "echo hi" { harness.model.keys.type(String(letter)) }
+        harness.model.keys.press(.enter)
+        try await eventually { harness.shell.typed == Data("echo hi\r".utf8) }
+    }
+
+    @Test(arguments: [TerminalSession.Event.reattaching, .askingFaceID, .paused(.faceIDNeeded), .ended(.closed(.exited, exitStatus: 0))])
+    func typingWhileNotAttachedIsRefusedAndSaid(_ event: TerminalSession.Event) async throws {
+        let harness = Harness()
+        try await harness.open()
+        try await harness.detach(event)
+        harness.model.keys.type("a")
+        harness.model.paste("b")
+        #expect(harness.asked.isEmpty)
+        #expect(harness.model.typingRefused == WiffletreeKit.TerminalError.notAttached.localizedDescription)
+    }
+
+    @Test func whatWasTypedBeforeACutIsNotSentAfterIt() async throws {
+        let harness = Harness()
+        try await harness.open()
+        harness.model.keys.type("a")
+        let era = try #require(harness.fake.asked.last?.era)
+        let forgets = harness.fake.forgets
+        try await harness.detach(.askingFaceID)
+        #expect(harness.fake.forgets == forgets + 1)
+        try await harness.attach()
+        // The engine comes back with it only now.
+        await harness.fake.onOutcome?(.input(Data("secret".utf8)), era)
+        await harness.fake.onOutcome?(.confirmPaste("secret"), era)
+        await harness.fake.onOutcome?(.link("https://example.com"), era)
+        #expect(harness.shell.typed.isEmpty && harness.model.pasteToConfirm == nil && harness.model.link == nil)
+        harness.model.keys.type("b")
+        await harness.fake.onOutcome?(.input(Data("b".utf8)), try #require(harness.fake.asked.last?.era))
+        #expect(harness.shell.typed == Data("b".utf8))
+    }
+
+    @Test func anEngineThatTakesNoMoreIsSaid() async throws {
+        let harness = Harness()
+        try await harness.open()
+        harness.fake.takesRequests = false
+        harness.model.keys.type("a")
+        #expect(harness.model.typingRefused?.contains("not sent") == true)
+    }
+
+    // MARK: - Pasting
+
+    @Test func aPasteThatNeedsItIsAskedAbout() async throws {
+        let harness = Harness(real: true)
+        try await harness.open()
+        harness.model.paste("a\nb")
+        try await eventually { harness.model.pasteToConfirm == "a\nb" }
+        #expect(harness.shell.typed.isEmpty)
+        harness.model.confirmPaste(false)
+        #expect(harness.model.pasteToConfirm == nil)
+        harness.model.paste("a\nb")
+        try await eventually { harness.model.pasteToConfirm != nil }
+        harness.model.confirmPaste(true)
+        try await eventually { harness.shell.typed.starts(with: Data("a".utf8)) && harness.shell.typed.count == 3 }
+    }
+
+    @Test func aPasteWaitingWhenTypingIsCutOffIsLetGo() async throws {
+        let harness = Harness(real: true)
+        try await harness.open()
+        harness.model.paste("a\nb")
+        try await eventually { harness.model.pasteToConfirm != nil }
+        try await harness.detach()
+        #expect(harness.model.pasteToConfirm == nil)
+        try await harness.attach()
+        harness.model.confirmPaste(true)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(harness.shell.typed.isEmpty)
+    }
+
+    @Test func tooLongAPasteIsRefused() async throws {
+        let harness = Harness()
+        try await harness.open()
+        harness.model.paste(String(repeating: "a", count: 1024 * 1024 + 1))
+        #expect(harness.asked.isEmpty && harness.model.typingRefused == WiffletreeKit.TerminalError.inputFull.localizedDescription)
+    }
+
+    // MARK: - Answers
+
+    @Test func liveOutputIsAnsweredAndAReplayIsNot() async throws {
+        let harness = Harness()
+        try await harness.open()
+        harness.fake.answers = Data("R".utf8)
+        harness.shell.print("old", isReplay: true)
+        harness.shell.print("new")
+        try await eventually { harness.shell.drawn.count == 2 }
+        #expect(harness.shell.answers.map(\.bytes) == [Data("R".utf8)] && harness.shell.answers.map(\.offset) == [3])
+        #expect(harness.shell.typed.isEmpty)
+    }
+
+    @Test func aResizesAnswerGoesAsAnAnswerToWhatWasPrintedLive() async throws {
+        let harness = Harness()
+        try await harness.open()
+        await harness.fake.onAnswer?(Data("R".utf8))
+        #expect(harness.shell.answers.isEmpty)
+        harness.shell.print("x")
+        try await eventually { harness.shell.drawn == [1] }
+        await harness.fake.onAnswer?(Data("R".utf8))
+        #expect(harness.shell.answers.count == 1 && harness.shell.typed.isEmpty)
+        try await harness.detach()
+        await harness.fake.onAnswer?(Data("R".utf8))
+        #expect(harness.shell.answers.count == 1)
+    }
+
+    // MARK: - Restart
+
+    @Test func restartDropsTheEngineAndStartsTheShellOver() async throws {
+        let harness = Harness()
+        try await harness.open()
+        let first = harness.fake
+        harness.shell.print("x")
+        try await eventually { harness.shell.drawn == [1] }
+        harness.model.restart()
+        #expect(first.isAbandoned && harness.model.surface === harness.fake && harness.fake !== first)
+        try await eventually { harness.shell.startedOver == 1 }
+        #expect(harness.model.banner == .restarted && harness.model.holdsShell)
+        harness.shell.print("y")
+        try await eventually { harness.shell.drawn == [1, 2] }
+        #expect(harness.fake.text == "y" && first.text == "x")
+        // The old one hears of nothing more.
+        harness.model.keys.type("a")
+        #expect(first.asked.isEmpty && harness.asked.count == 1)
+    }
+
+    /// The reader waits for the engine that does not answer: Restart frees it.
+    @Test func restartGetsPastAnEngineThatNeverComesBack() async throws {
+        let engine = try await FakeEngine.make()
+        let gate = AsyncStream<Void>.makeStream()
+        engine.set { $0.feedGate = gate.stream }
+        let surfaces = [EngineSurface(make: { _ in engine }), EngineSurface()]
+        var made = 0
+        let host = FakeTerminalHost(), keyring = FakeKeyring(), prompts = TerminalPromptGate(), id = DeviceKey().id
+        try keyring.save(keyring.next, for: id)
+        let model = TerminalScreenModel(
+            hostName: "Studio Mac", host: host, signer: FaceIDSigner(keyring: keyring, host: id, hostName: "Studio Mac", gate: prompts),
+            gate: prompts, makeSurface: {
+                made += 1
+                return surfaces[made - 1]
+            })
+        model.show(isActive: true)
+        try await eventually { model.holdsShell }
+        host.shell.yield(.attached)
+        host.shell.print("bad")
+        try await eventually { engine.calls.contains("feed") }
+        for _ in 0..<20 { surfaces[0].tick() }
+        #expect(surfaces[0].isStalled)
+        model.restart()
+        try await eventually { host.shell.startedOver == 1 }
+        host.shell.print("good")
+        try await eventually { host.shell.drawn.last == 7 }
+        try await eventually { surfaces[1].frame?.screen.rows[0].text.contains("good") == true }
+        gate.continuation.finish()
+    }
+
+    // MARK: - Size
+
+    @Test func sizesAreToldOnceTheySettle() async throws {
+        let harness = Harness()
+        try await harness.open()
+        for rows in 10...20 { harness.model.resize(to: TerminalSize(cols: 48, rows: rows)) }
+        try await eventually { harness.shell.sizes.last == TerminalSize(cols: 48, rows: 20) }
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(harness.shell.sizes.count { $0.cols == 48 } == 1)
+    }
+}
+
+@MainActor
+@Suite(.timeLimit(.minutes(1)))
+struct TerminalTypingTests {
+    private func typed(_ act: (TerminalTyping) -> Void) -> [TerminalRequest] {
+        let keys = TerminalTyping()
+        var asked: [TerminalRequest] = []
+        keys.ask = { asked.append($0) }
+        act(keys)
+        return asked
+    }
+
+    @Test func textReturnTabAndSeveralLines() {
+        #expect(typed { $0.type("ab") } == [.text("ab")])
+        #expect(typed { $0.type("\n") } == [.key(KeyInput(.enter))])
+        #expect(typed { $0.type("\t") } == [.key(KeyInput(.tab))])
+        #expect(typed { $0.type("a\nb") } == [.paste("a\nb", confirmed: false)])
+        #expect(typed { $0.type("") }.isEmpty)
+    }
+
+    @Test func anArmedControlIsForOneKeyAndALockedOneForAll() {
+        let control = TerminalTyping.control("c")
+        #expect(typed { $0.toggleControl(); $0.type("c"); $0.type("c") } == [.key(control), .text("c")])
+        #expect(typed { $0.lockControl(); $0.type("c"); $0.type("C") } == [.key(control), .key(control)])
+        #expect(typed { $0.lockControl(); $0.toggleControl(); $0.type("c") } == [.text("c")])
+        #expect(typed { $0.toggleControl(); $0.toggleControl(); $0.type("c") } == [.text("c")])
+        #expect(typed { $0.toggleControl(); $0.press(.left); $0.press(.left) } == [
+            .key(KeyInput(.left, modifiers: .control)), .key(KeyInput(.left))
+        ])
+    }
+
+    @Test func controlIsLetGoWithTheTerminal() {
+        #expect(typed { $0.lockControl(); $0.letGo(); $0.type("c") } == [.text("c")])
+    }
+
+    @Test func aHardwareKeyboardsKeysAreTakenAndItsTextLeftToTheTextSystem() throws {
+        func key(_ code: UIKeyboardHIDUsage, _ flags: UIKeyModifierFlags = [], _ text: String = "") -> KeyInput? {
+            HardwareKey(code: code, flags: flags, unmodified: text)?.input(.press)
+        }
+        #expect(key(.keyboardEscape) == KeyInput(.escape))
+        #expect(key(.keyboardUpArrow, .shift) == KeyInput(.up, modifiers: .shift))
+        #expect(key(.keyboardF5) == KeyInput(.function(5)))
+        #expect(key(.keyboardC, .control, "c") == KeyInput(.character("c"), modifiers: .control, text: "c", unshifted: "c"))
+        #expect(key(.keyboardA, [], "a") == nil)
+        #expect(key(.keyboardE, .alternate, "e") == nil)
+        // ⌘ is the app's.
+        #expect(key(.keyboardV, .command, "v") == nil && key(.keyboardLeftArrow, .command) == nil)
+    }
+}
+
+@MainActor
+@Suite(.serialized, .timeLimit(.minutes(1)))
+struct TerminalViewTests {
+    // MARK: - The keyboard
+
+    @Test func noKeyboardLearnsCorrectsPredictsOrRewrites() async throws {
+        let view = Harness(real: true).view()
+        let traits: any UITextInputTraits = view
+        #expect(traits.autocorrectionType == .no && traits.spellCheckingType == .no && traits.autocapitalizationType == UITextAutocapitalizationType.none)
+        #expect(traits.smartQuotesType == .no && traits.smartDashesType == .no && traits.smartInsertDeleteType == .no)
+        #expect(traits.inlinePredictionType == .no && traits.writingToolsBehavior == UIWritingToolsBehavior.none)
+        #expect(traits.keyboardAppearance == .dark)
+    }
+
+    @Test func theKeyboardIsGivenNothingOfWhatWasTyped() async throws {
+        let harness = Harness(real: true)
+        try await harness.open()
+        let view = harness.view()
+        for letter in "hunter2" { view.insertText(String(letter)) }
+        let all = try #require(view.textRange(from: view.beginningOfDocument, to: view.endOfDocument))
+        #expect(view.text(in: all) == "" && view.hasText)
+        try await eventually { harness.shell.typed == Data("hunter2".utf8) }
+    }
+
+    @Test func composingSendsNothingUntilItSettles() async throws {
+        let harness = Harness(real: true)
+        try await harness.open()
+        let view = harness.view()
+        view.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0))
+        view.setMarkedText("にほん", selectedRange: NSRange(location: 3, length: 0))
+        let marked = try #require(view.markedTextRange)
+        #expect(view.text(in: marked) == "にほん" && !view.composing.isHidden)
+        view.insertText("日本")
+        #expect(view.markedTextRange == nil && view.composing.isHidden)
+        try await eventually { harness.shell.typed == Data("日本".utf8) }
+        view.setMarkedText("é", selectedRange: NSRange(location: 1, length: 0))
+        view.unmarkText()
+        try await eventually { harness.shell.typed == Data("日本é".utf8) }
+    }
+
+    @Test func backspaceIsTheShellsUnlessSomethingIsComposed() async throws {
+        let harness = Harness(real: true)
+        try await harness.open()
+        let view = harness.view()
+        view.setMarkedText("x", selectedRange: NSRange(location: 1, length: 0))
+        view.deleteBackward()
+        #expect(view.markedTextRange == nil)
+        view.deleteBackward()
+        try await eventually { harness.shell.typed == Data([0x7f]) }
+    }
+
+    @Test func leavingTheViewSendsNothingOfWhatWasComposed() async throws {
+        let harness = Harness(real: true)
+        try await harness.open()
+        let view = harness.view()
+        view.setMarkedText("secret", selectedRange: NSRange(location: 6, length: 0))
+        _ = view.resignFirstResponder()
+        #expect(view.markedTextRange == nil)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(harness.shell.typed.isEmpty)
+    }
+
+    @Test func leavingTheAppTakesWhatIsComposedOffTheKeyboard() async throws {
+        let rig = try TerminalVouchingTests.Rig()
+        let harness = Harness(real: true)
+        try await harness.open()
+        let view = harness.view()
+        rig.window.rootViewController = UIViewController()
+        rig.window.rootViewController?.view.addSubview(view)
+        rig.window.isHidden = false
+        defer { rig.window.isHidden = true }
+        view.setMarkedText("secret", selectedRange: NSRange(location: 6, length: 0))
+        NotificationCenter.default.post(name: UIScene.willDeactivateNotification, object: rig.window.windowScene)
+        #expect(view.markedTextRange == nil && view.composing.isHidden)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(harness.shell.typed.isEmpty)
+    }
+
+    /// Until someone is let back in, nothing of what it showed is on screen.
+    @Test(arguments: [TerminalSession.Event.reattaching, .askingFaceID, .paused(.faceIDNeeded)])
+    func whatItShowedIsHiddenUnlessAttached(_ event: TerminalSession.Event) async throws {
+        let rig = try TerminalVouchingTests.Rig()
+        var frames: [[UInt8]] = []
+        for text in ["\u{1b}[41m\(String(repeating: "secret ", count: 60))", ""] {
+            let harness = Harness(real: true)
+            try await harness.open()
+            rig.show(TerminalScreen(model: harness.model))
+            harness.shell.print(text + "x")
+            try await eventually { harness.shell.drawn.count == 1 }
+            await rig.settle()
+            frames.append(rig.pixels())
+            try await harness.detach(event)
+            await rig.settle()
+            frames.append(rig.pixels())
+        }
+        #expect(TerminalVouchingTests.Rig.difference(frames[0], frames[2]) > 0.05)
+        #expect(TerminalVouchingTests.Rig.difference(frames[1], frames[3]) < 0.001)
+        rig.window.isHidden = true
+    }
+
+    @Test func dictationIsNotTaken() async throws {
+        let harness = Harness(real: true)
+        try await harness.open()
+        harness.view().insertDictationResult([])
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(harness.shell.typed.isEmpty)
+    }
+
+    /// Odd positions from a keyboard must not crash the app.
+    @Test func oddRangesAreTaken() {
+        let view = Harness(real: true).view()
+        for range in [NSRange(location: 99, length: 4), NSRange(location: 0, length: .max), NSRange(location: 1, length: 0)] {
+            view.setMarkedText("ab", selectedRange: range)
+            #expect(view.selectedTextRange != nil)
+            #expect(view.text(in: TerminalTextRange(range)) != nil)
+        }
+        #expect(view.position(from: view.endOfDocument, offset: .max) == nil)
+        #expect(view.position(from: view.beginningOfDocument, offset: -1) == nil)
+    }
+
+    @Test func onlyAnAttachedTerminalTakesTheKeyboard() async throws {
+        let harness = Harness(real: true)
+        let view = harness.view()
+        #expect(!view.canBecomeFirstResponder)
+        try await harness.open()
+        #expect(view.canBecomeFirstResponder)
+        try await harness.detach()
+        #expect(!view.canBecomeFirstResponder)
+    }
+
+    // MARK: - The pasteboard
+
+    @Test func nothingIsCopiedUnasked() async throws {
+        let harness = Harness(real: true)
+        try await harness.open()
+        UIPasteboard.general.items = []
+        let before = UIPasteboard.general.changeCount
+        let view = harness.view()
+        harness.shell.print("hello world\u{1b}]52;c;aGVsbG8=\u{7}")
+        try await eventually { harness.real.frame?.screen.rows[0].text.contains("world") == true }
+        view.insertText("typed")
+        harness.model.ask(.selectWord(x: 4, y: 4))
+        harness.model.ask(.endSelection)
+        try await eventually { harness.real.hasSelection }
+        #expect(view.canPerformAction(#selector(UIResponder.copy(_:)), withSender: nil))
+        #expect(UIPasteboard.general.changeCount == before)
+        view.copy(nil)
+        try await eventually { UIPasteboard.general.changeCount > before }
+        #expect(UIPasteboard.general.string == "hello")
+        UIPasteboard.general.items = []
+    }
+
+    // MARK: - Drawing and size
+
+    @Test(arguments: [CGSize(width: 390, height: 400), CGSize(width: 1, height: 1), CGSize(width: 9000, height: 20000)])
+    func theGridFitsTheViewWithinTheBounds(_ size: CGSize) {
+        let painter = TerminalPainter(fontSize: 13, scale: 3)
+        let grid = painter.size(fitting: size)
+        #expect(Limits.columns.contains(grid.columns) && Limits.rows.contains(grid.rows))
+        #expect((1...1000).contains(grid.columns) && (1...1000).contains(grid.rows))
+        if size.width == 390 {
+            #expect(grid.columns == Int(390 / painter.cell.width) && grid.rows == Int(400 / painter.cell.height))
+        }
+    }
+
+    @Test func theViewsSizeReachesTheEngineAndTheShell() async throws {
+        let harness = Harness(real: true)
+        try await harness.open()
+        let view = harness.view()
+        let grid = view.painter.size(fitting: view.bounds.size)
+        try await eventually { harness.real.columns == grid.columns && harness.real.rows == grid.rows }
+        try await eventually { harness.shell.sizes.last == TerminalSize(cols: grid.columns, rows: grid.rows) }
+    }
+
+    @Test func theTextIsFrom10To18Points() {
+        let view = Harness(real: true).view()
+        #expect(view.fontSize == 13)
+        view.setFontSize(3)
+        #expect(view.fontSize == 10)
+        view.setFontSize(99)
+        #expect(view.fontSize == 18)
+    }
+
+    /// What is drawn by damage is what a whole drawing would give, colors of the screen included.
+    @Test func drawingByDamageShowsWhatDrawingAllWould() async throws {
+        let rig = try TerminalVouchingTests.Rig()
+        let harness = Harness(real: true)
+        try await harness.open()
+        let view = harness.view()
+        rig.window.rootViewController = UIViewController()
+        rig.window.rootViewController?.view.addSubview(view)
+        rig.window.isHidden = false
+        defer { rig.window.isHidden = true }
+        let steps = [
+            "hello\r\nworld", "\u{1b}[8;9H", "\u{1b}[3;2H", "\u{1b}[?25l", "\u{1b}[?25h", "\u{1b}[1;1HJ","\u{1b}[5;5H\u{1b}[41mred\u{1b}[0m", "\u{1b}]11;#402020\u{7}", "\u{1b}]10;#00ff00\u{7}",
+            "\u{1b}[?5h", "\u{1b}[?5l", "日本 é https://example.com/a", "\u{1b}[2J\u{1b}[Hdone"
+        ]
+        var offset = 0
+        for step in steps {
+            harness.shell.print(step)
+            offset += step.utf8.count
+            try await eventually { harness.shell.drawn.last == UInt64(offset) }
+            await rig.settle()
+            try await Task.sleep(for: .milliseconds(60))
+            let incremental = rig.pixels()
+            view.setNeedsDisplay()
+            await rig.settle()
+            #expect(incremental == rig.pixels(), "after \(step.debugDescription)")
+        }
+    }
+
+    @Test func theTerminalIsDarkInEitherAppearance() async throws {
+        let harness = Harness(real: true)
+        let view = harness.view()
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            let traits = UITraitCollection(userInterfaceStyle: style)
+            #expect(view.backgroundColor?.resolvedColor(with: traits) == UIColor(RGB(0x1A, 0x26, 0x2D)))
+        }
+        #expect(view.overrideUserInterfaceStyle == .dark)
+    }
+
+    // MARK: - VoiceOver
+
+    @Test func voiceOverReadsTheRowsAndLeadsToTheirLinks() async throws {
+        let harness = Harness(real: true)
+        try await harness.open()
+        let view = harness.view()
+        harness.shell.print("one  two\r\n\r\nsee https://example.com/x\r\n\u{1b}[8msecret\u{1b}[0m")
+        try await eventually { harness.real.frame?.links.count == 1 }
+        let rows = try #require(view.accessibilityElements as? [UIAccessibilityElement])
+        #expect(rows.map(\.accessibilityLabel) == ["one  two", "see https://example.com/x"])
+        #expect(view.accessibilityLabel == "Terminal")
+        let action = try #require(rows[1].accessibilityCustomActions?.first)
+        #expect(action.actionHandler?(action) == true)
+        #expect(harness.model.link?.destination == "https://example.com/x")
+    }
+}

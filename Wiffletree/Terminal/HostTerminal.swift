@@ -112,6 +112,9 @@ final class HostTerminal {
     /// Shells this iPhone has open on the host.
     var sessions: [TerminalSummary] { status?.sessions ?? [] }
 
+    /// Without it Terminal can't be set up here.
+    var hasFaceID: Bool { keyring.hasFaceID }
+
     /// Nothing opens without a view to draw it.
     var canOpen: Bool {
         guard case .on = setup else { return false }

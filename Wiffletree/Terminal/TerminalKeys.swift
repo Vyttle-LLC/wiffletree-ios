@@ -17,6 +17,8 @@ extension TerminalKey {
 
 /// Where the terminal keys live: one for each host, on this device only.
 protocol TerminalKeyring: Sendable {
+    /// Whether this iPhone is one with Face ID, set up or not.
+    var hasFaceID: Bool { get }
     /// A new key, kept nowhere until `save`.
     func make() throws(TerminalKeyError) -> any TerminalKey
     func key(for host: KeyID) -> (any TerminalKey)?

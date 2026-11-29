@@ -4,6 +4,7 @@ import WiffletreeKit
 
 /// A host's settings: whether Terminal is set up on this iPhone, and the other devices'.
 struct TerminalSection: View {
+    @Environment(\.scenePhase) private var scenePhase
     let terminal: HostTerminal
     @State private var isSettingUp = false
     @State private var isTurningOff = false
@@ -21,6 +22,15 @@ struct TerminalSection: View {
                         try? await Task.sleep(for: .seconds(2))
                     }
                 }
+                .task {
+                    // Apart from the asking, which may hang: words the host no longer stands
+                    // behind go all the same.
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .milliseconds(500))
+                        terminal.timePassed()
+                    }
+                }
+                .onChange(of: scenePhase) { terminal.timePassed() }
                 .sheet(isPresented: $isSettingUp) { TerminalSetupView(terminal: terminal) }
                 .terminalScreen($opened, of: terminal)
             switch state {
@@ -76,7 +86,7 @@ struct TerminalSection: View {
         case .alreadyUsed:
             Text("Another device used the code first. Choose Decline on \(terminal.hostName), then show a new code and scan it.")
         case .on:
-            Text("Turning it off deletes the Face ID key. Adding a face or a fingerprint in iOS also makes it unusable, and you set Terminal up again.")
+            Text("Turning it off deletes the Face ID key. Adding a face in iOS also makes it unusable, and you set Terminal up again.")
         case .keyLost:
             Text("The faces enrolled in iOS changed, so the Face ID key can’t be used any more. Set Terminal up again with a new code from \(terminal.hostName).")
         }

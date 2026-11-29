@@ -11,19 +11,32 @@ private final class Harness {
     let host = FakeTerminalHost()
     let keyring = FakeKeyring()
     let memory = TerminalMemory(UserDefaults(suiteName: "tests.\(UUID())")!)
-    var time = Date(timeIntervalSince1970: 1_000_000)
+    var clock = ContinuousClock.now
     lazy var terminal = makeTerminal()
 
     /// Another launch of the app: what is in memory is gone.
     func makeTerminal() -> HostTerminal {
         HostTerminal(
             hostID: hostID, hostName: "Studio Mac", host: host, keyring: keyring, memory: memory,
-            deviceID: { [ownID] in ownID }, now: { [unowned self] in time }, makeSurface: { FakeSurface() })
+            deviceID: { [ownID] in ownID }, elapsed: { [unowned self] in clock }, makeSurface: { FakeSurface() })
+    }
+
+    /// Asks for the status, and does `work` before the host's answer of now arrives.
+    func whileStatusIsAsked(_ work: () async -> Void) async {
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        host.set { $0.statusGate = gate }
+        let asked = host.calls.count
+        let asking = Task { await terminal.refresh() }
+        while host.calls.count == asked { await Task.yield() }
+        host.set { $0.statusGate = nil }
+        await work()
+        release.finish()
+        await asking.value
     }
 
     func allow() {
         let key = keyring.kept(for: hostID)?.id
-        host.set { ($0.enabled, $0.pending, $0.keyID) = (true, false, key) }
+        host.set { ($0.enabled, $0.pendingKeyID, $0.keyID) = (true, nil, key) }
     }
 }
 
@@ -79,37 +92,129 @@ struct HostTerminalTests {
     }
 
     @Test func aUsedCodeWarnsAndKeepsNoKeyEvenWhileAnotherRequestWaits() async {
-        harness.host.set { ($0.enrollment, $0.pending) = (.alreadyUsed, true) }
+        harness.host.set { ($0.enrollment, $0.pendingKeyID) = (.alreadyUsed, DeviceKey().id) }
         #expect(await harness.terminal.setUp(scanned: "code") == .alreadyUsed)
         #expect(harness.terminal.setup == .alreadyUsed)
         #expect(harness.keyring.kept(for: harness.hostID) == nil)
+        // It is over once the host says no request waits.
+        harness.host.set { $0.pendingKeyID = nil }
+        await harness.terminal.refresh()
+        #expect(harness.terminal.setup == .off)
     }
 
-    /// The words the human allows on come only from the host's answer to this process.
-    @Test func theMacHasThisKeyIsSaidOnlyWhileTheAnswerIsFresh() async {
-        harness.host.set { $0.pending = true }
-        await harness.terminal.refresh()
-        #expect(harness.terminal.setup == .waiting(hasOurKey: false))
-
+    /// The first scan's key waits, and the same code scanned again is answered "already used". The
+    /// Mac's card warns, so nothing here may vouch, after a relaunch either.
+    @Test func aCodeScannedTwiceIsNotVouchedForEvenAfterARelaunch() async {
         _ = await harness.terminal.setUp(scanned: "code")
-        #expect(harness.terminal.setup == .waiting(hasOurKey: true))
-        harness.terminal.disconnected()
-        #expect(harness.terminal.setup == .waiting(hasOurKey: false))
-
+        harness.host.set { $0.enrollment = .alreadyUsed }
         _ = await harness.terminal.setUp(scanned: "code")
-        harness.time += HostTerminal.requestLifetime
-        #expect(harness.terminal.setup == .waiting(hasOurKey: false))
-
-        _ = await harness.terminal.setUp(scanned: "code")
-        harness.host.set { $0.pending = false }
-        await harness.terminal.refresh()
-        harness.host.set { $0.pending = true }
-        await harness.terminal.refresh()
-        #expect(harness.terminal.setup == .waiting(hasOurKey: false))
-
+        #expect(harness.terminal.setup == .alreadyUsed)
         let relaunched = harness.makeTerminal()
         await relaunched.refresh()
         #expect(relaunched.setup == .waiting(hasOurKey: false))
+    }
+
+    // MARK: - Whether the Mac has this iPhone's key
+
+    @Test func aRequestWithThisIPhonesKeyIsVouchedForAndOneWithAnotherIsNot() async {
+        _ = await harness.terminal.setUp(scanned: "code")
+        #expect(harness.terminal.setup == .waiting(hasOurKey: true))
+        harness.host.set { $0.pendingKeyID = DeviceKey().id }
+        await harness.terminal.refresh()
+        #expect(harness.terminal.setup == .waiting(hasOurKey: false))
+    }
+
+    @Test func aKeyThatBeginsAlikeIsNotThisIPhones() async throws {
+        _ = await harness.terminal.setUp(scanned: "code")
+        let own = harness.keyring.next.id.hex
+        let alike = try #require(KeyID(hex: own.dropLast() + (own.hasSuffix("0") ? "1" : "0")))
+        harness.host.set { $0.pendingKeyID = alike }
+        await harness.terminal.refresh()
+        #expect(harness.terminal.setup == .waiting(hasOurKey: false))
+    }
+
+    @Test func anothersRequestIsWarnedOfEvenWhileTerminalIsOn() async {
+        _ = await harness.terminal.setUp(scanned: "code")
+        harness.allow()
+        harness.host.set { $0.pendingKeyID = DeviceKey().id }
+        await harness.terminal.refresh()
+        #expect(harness.terminal.setup == .waiting(hasOurKey: false))
+    }
+
+    @Test func noRequestWaitingEndsIt() async {
+        _ = await harness.terminal.setUp(scanned: "code")
+        harness.host.set { $0.pendingKeyID = nil }
+        await harness.terminal.refresh()
+        #expect(harness.terminal.setup == .off)
+    }
+
+    @Test(arguments: [true, false])
+    func anAnswerOlderThanFiveSecondsVouchesForNothing(isOurs: Bool) async {
+        _ = await harness.terminal.setUp(scanned: "code")
+        if !isOurs { harness.host.set { $0.pendingKeyID = DeviceKey().id } }
+        await harness.terminal.refresh()
+        harness.clock += .seconds(5)
+        #expect(harness.terminal.setup == .waiting(hasOurKey: isOurs))
+        harness.clock += .milliseconds(1)
+        #expect(harness.terminal.setup == .unknown)
+
+        // A try that fails keeps the old answer, and it stays old.
+        harness.host.set { $0.offline = true }
+        await harness.terminal.refresh()
+        #expect(harness.terminal.setup == .unknown)
+        harness.host.set { $0.offline = false }
+        await harness.terminal.refresh()
+        #expect(harness.terminal.setup == .waiting(hasOurKey: isOurs))
+    }
+
+    @Test func timePassingIsSeenByWhatDrawsIt() async {
+        _ = await harness.terminal.setUp(scanned: "code")
+        await confirmation { drawn in
+            withObservationTracking { _ = harness.terminal.setup } onChange: { drawn() }
+            harness.terminal.timePassed()
+        }
+    }
+
+    @Test func aReplyThatTookTooLongIsOldWhenItComes() async {
+        _ = await harness.terminal.setUp(scanned: "code")
+        await harness.whileStatusIsAsked { harness.clock += .seconds(6) }
+        #expect(harness.terminal.setup == .unknown)
+    }
+
+    @Test func aStatusInFlightWhenTheConnectionDropsVouchesForNothing() async {
+        _ = await harness.terminal.setUp(scanned: "code")
+        await harness.whileStatusIsAsked { harness.terminal.disconnected() }
+        #expect(harness.terminal.setup == .unknown)
+        await harness.terminal.refresh()
+        #expect(harness.terminal.setup == .waiting(hasOurKey: true))
+    }
+
+    /// One asked for while the request was this iPhone's, answered after a later one that says it
+    /// is another's.
+    @Test func anEarlierStatusDoesNotUndoALaterOneWhenTheRequestChanged() async {
+        _ = await harness.terminal.setUp(scanned: "code")
+        await harness.whileStatusIsAsked {
+            harness.clock += .seconds(1)
+            harness.host.set { $0.pendingKeyID = DeviceKey().id }
+            await harness.terminal.refresh()
+            #expect(harness.terminal.setup == .waiting(hasOurKey: false))
+        }
+        #expect(harness.terminal.setup == .waiting(hasOurKey: false))
+    }
+
+    @Test func aRelaunchVouchesForTheKeptKeyOnceTheHostSaysSo() async {
+        _ = await harness.terminal.setUp(scanned: "code")
+        let relaunched = harness.makeTerminal()
+        #expect(relaunched.setup == .unknown)
+        await relaunched.refresh()
+        #expect(relaunched.setup == .waiting(hasOurKey: true))
+    }
+
+    /// Nothing but `waiting` leads to a kept key, so a request of which that was never heard is not vouched for.
+    @Test func aRequestWhoseAnswerNeverCameIsNotVouchedFor() async {
+        harness.host.set { $0.pendingKeyID = harness.keyring.next.id }
+        await harness.terminal.refresh()
+        #expect(harness.terminal.setup == .waiting(hasOurKey: false))
     }
 
     @Test func anotherKeyInForceIsNotThisIPhones() async {
@@ -135,6 +240,7 @@ struct HostTerminalTests {
         harness.host.set { $0.offline = true }
 
         await harness.terminal.turnOff()
+        #expect(harness.terminal.setup == .off)
         #expect(harness.keyring.kept(for: harness.hostID) == nil)
         #expect(!harness.terminal.canOpen)
         #expect(harness.memory.owesForget(harness.hostID))

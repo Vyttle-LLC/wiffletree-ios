@@ -400,7 +400,8 @@ extension FakeHost {
 
     private func status() -> [String: Any] {
         [
-            "enabled": terminals.enabled, "pending": terminals.setup?.key != nil,
+            "enabled": terminals.enabled,
+            "pending_key_id": terminals.setup?.key.map { KeyID(publicKey: $0).hex as Any } ?? NSNull(),
             "key_id": terminals.key.map { KeyID(publicKey: $0).hex as Any } ?? NSNull(), "network_allowed": terminals.networkAllowed,
             "sessions": summaries(),
             "a_field_from_the_future": true

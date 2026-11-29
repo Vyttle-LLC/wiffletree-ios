@@ -90,9 +90,15 @@ extension Snapshot {
         guard rows.indices.contains(row), rows[row].cells.indices.contains(column) else {
             return nil
         }
+        let cells = rows[row].cells
+        // A wide character's second cell stands for its first.
+        let isTail = column > 0 && cells[column].width == .spacer && cells[column - 1].width == .wide
+        let column = isTail ? column - 1 : column
+        let own = scalars(column, row)
+        if own.isEmpty || own.contains(where: Self.ends) { return nil }
         let before = wordEnd(from: column, row, step: -1)
         let after = wordEnd(from: column, row, step: 1)
-        let word = before.reversed() + scalars(column, row) + after
+        let word = before.reversed() + own + after
         // A link may follow text with no space between, as in `(https://example.com)`.
         let tapped = before.count
         var start: Int?

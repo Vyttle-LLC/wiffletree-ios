@@ -85,6 +85,33 @@ extension Tests.LinkTests {
         #expect(screen.printedLink(column: 9, row: 0) == expected)
     }
 
+    @Test(arguments: [
+        ("http://a.ex\u{1b}[C.evil.com", 11),
+        ("http://a.ex .evil.com", 11),
+        ("\u{1b}[2Khttp://a.ex/x\u{1b}[1;15Hnext", 13),
+        ("http://a.ex)bar", 11),
+        ("http://a.ex<foo", 11),
+        ("<a href=\"http://a.ex\">", 20),
+    ])
+    func aCellBetweenWordsIsNotPartOfALink(text: String, column: Int) async throws {
+        let wide = Terminal.Size(columns: 40, rows: 5, cellWidth: 10, cellHeight: 20)
+        let screen = try await make(text, size: wide).snapshot()
+        #expect(screen.printedLink(column: column, row: 0) == nil)
+        #expect(screen.printedLink(column: column - 1, row: 0)?.hasPrefix("http://a.ex") == true)
+    }
+
+    @Test func bothCellsOfAWideCharacterAreInItsLink() async throws {
+        let screen = try await make("http://a.ex/日本").snapshot()
+        for column in 12..<16 {
+            #expect(screen.printedLink(column: column, row: 0) == "http://a.ex/日本")
+        }
+        #expect(screen.printedLink(column: 16, row: 0) == nil)
+        // The blank cell a wide character was wrapped at.
+        let wrapped = try await make("http://a.example/xx界").snapshot()
+        #expect(wrapped.printedLink(column: 19, row: 0) == nil)
+        #expect(wrapped.printedLink(column: 18, row: 0) == "http://a.example/xx界")
+    }
+
     @Test func aPrintedLinkDoesNotReachIntoANewLine() async throws {
         let screen = try await make("http://a.example/abc\r\ndef").snapshot()
         #expect(screen.printedLink(column: 0, row: 0) == "http://a.example/abc")

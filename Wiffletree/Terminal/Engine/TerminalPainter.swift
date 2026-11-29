@@ -52,6 +52,8 @@ struct TerminalPainter {
         for (index, row) in screen.rows.enumerated() where self.rect(row: index, columns: 0..<max(row.cells.count, 1)).intersects(rect) {
             let linked = frame.links.compactMap { $0.cells[index] }
             for (column, cell) in row.cells.enumerated() {
+                // A wide character's second cell was drawn with its first.
+                if cell.width == .spacer, column > 0, row.cells[column - 1].width == .wide { continue }
                 draw(
                     cell, row: index, column: column, on: screen, isSelected: row.selected?.contains(column) == true,
                     isLink: cell.linked || linked.contains { $0.contains(column) }, context)

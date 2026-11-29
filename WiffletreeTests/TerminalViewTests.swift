@@ -1,4 +1,5 @@
 import GhosttyTerminal
+import SwiftUI
 import Testing
 import UIKit
 @testable import Wiffletree
@@ -351,6 +352,165 @@ struct TerminalTypingTests {
     }
 }
 
+/// The card that shows where a link leads, laid out in a window.
+@MainActor
+@Suite(.serialized, .timeLimit(.minutes(1)))
+struct TerminalLinkCardTests {
+    /// With room, and with as little as a keyboard leaves at the largest text.
+    @Test(arguments: [DynamicTypeSize.large, .xxxLarge, .accessibility5], [CGFloat(600), 420])
+    func theEndOfTheHostIsInSightWithoutScrolling(size: DynamicTypeSize, room: CGFloat) async throws {
+        let link = try #require(TerminalLink("https://\(TerminalLinkTests.long)/a/long/path?with=\(String(repeating: "x", count: 900))"))
+        let rig = try TerminalVouchingTests.Rig()
+        var layouts: [(layout: Text.Layout, frame: CGRect)] = []
+        let card = TerminalLinkCard(link: link, open: {}, close: {})
+            .overlayPreferenceValue(Text.LayoutKey.self) { anchored in
+                GeometryReader { proxy in
+                    Color.clear.onChange(of: anchored.map(\.layout), initial: true) { _, _ in
+                        layouts = anchored.map { text in
+                            let origin = proxy[text.origin]
+                            return (text.layout, text.layout.map(\.typographicBounds.rect).reduce(CGRect.null) { $0.union($1) }.offsetBy(dx: origin.x, dy: origin.y))
+                        }
+                    }
+                }
+            }
+        let height = Box()
+        rig.show(
+            Color.black.frame(width: 351, height: room)
+                .overlay(alignment: .bottom) { card.onGeometryChange(for: CGFloat.self, of: \.size.height) { height.value = $0 } }
+                .environment(\.dynamicTypeSize, size))
+        await rig.settle()
+        let host = try #require(layouts.first)
+        #expect(!host.layout.isTruncated && host.layout.count <= 4)
+        // Whole, above what scrolls and the way to open it, within the room there is.
+        #expect(height.value <= room)
+        #expect(host.frame.minY >= 0 && host.frame.maxY <= height.value - 30)
+        let font = UIFont.monospacedSystemFont(
+            ofSize: UIFont.preferredFont(
+                forTextStyle: .footnote, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))).pointSize,
+            weight: .semibold)
+        let advance = ("0" as NSString).size(withAttributes: [.font: font]).width
+        // Enough of it for the side that says whose it is.
+        let shown = host.layout.map { Int(($0.typographicBounds.width / advance).rounded()) }.reduce(0, +)
+        #expect(shown >= "…attacker.example".count)
+        #expect(layouts.dropFirst().contains { $0.layout.count > 1 })
+    }
+
+    private final class Box { var value: CGFloat = 0 }
+}
+
+@MainActor
+@Suite(.timeLimit(.minutes(1)))
+struct TerminalPainterTests {
+    enum Look: CaseIterable { case plain, colored, reversed, selected, linked }
+
+    /// Pixels of the first row's `columns` as the painter draws them.
+    private func pixels(
+        _ text: String, row: Int = 0, columns: Range<Int>, isSelected: Bool = false, resizedTo newColumns: Int? = nil
+    ) async throws -> [[UInt8]] {
+        var size = Terminal.Size(columns: 10, rows: 3, cellWidth: 24, cellHeight: 48)
+        let engine = try await GhosttyEngine(size: size)
+        _ = try await engine.feed(Data(text.utf8))
+        if isSelected { _ = try await engine.apply(.selectWord(x: 4, y: 4)) }
+        if let newColumns {
+            _ = try await engine.frame()
+            size.columns = newColumns
+            _ = try await engine.resize(size)
+        }
+        let frame = try await engine.frame()
+        let painter = TerminalPainter(fontSize: 13, scale: 3)
+        let box = painter.rect(row: row, columns: columns)
+        let (width, height) = (Int((box.width * 3).rounded()), Int((box.height * 3).rounded()))
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        let context = CGContext(
+            data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        // As UIKit's: from the top left, in points.
+        context.translateBy(x: 0, y: CGFloat(height))
+        context.scaleBy(x: 3, y: -3)
+        context.translateBy(x: -box.minX, y: -box.minY)
+        painter.draw(frame, in: box, cursorFilled: true, context: context)
+        return (0..<(width * height)).map { Array(bytes[$0 * 4..<$0 * 4 + 3]) }
+    }
+
+    private func ink(_ pixels: [[UInt8]], on paper: [UInt8]) -> Int {
+        pixels.count { pixel in zip(pixel, paper).contains { abs(Int($0) - Int($1)) > 60 } }
+    }
+
+    /// What each ground is, worked out from the theme and not by the painter: a tint once over it.
+    static let red: [UInt8] = [0xFF, 0xA6, 0xB8], screen: [UInt8] = [0x1A, 0x26, 0x2D], text: [UInt8] = [0xF3, 0xF2, 0xED]
+    private static func tinted(_ color: [Double], _ alpha: Double) -> [UInt8] {
+        zip(color, screen).map { UInt8(($0 * alpha + Double($1) * (1 - alpha)).rounded()) }
+    }
+
+    private func isAbout(_ color: [UInt8], _ expected: [UInt8]) -> Bool {
+        zip(color, expected).allSatisfy { abs(Int($0) - Int($1)) <= 2 }
+    }
+
+    /// Both halves have ink, on this ground and no other: its top corners, where nothing is drawn.
+    private func expectWhole(_ left: [[UInt8]], _ right: [[UInt8]], on ground: [UInt8], sourceLocation: SourceLocation = #_sourceLocation) {
+        #expect(isAbout(left[0], ground), "left \(left[0]), not \(ground)", sourceLocation: sourceLocation)
+        #expect(isAbout(right[0], ground), "right \(right[0]), not \(ground)", sourceLocation: sourceLocation)
+        #expect(ink(left, on: ground) > 50, sourceLocation: sourceLocation)
+        #expect(ink(right, on: ground) > 50, sourceLocation: sourceLocation)
+    }
+
+    @Test(arguments: Look.allCases, ["日", "語", "한", "🚀"])
+    func aWideCharacterIsDrawnWholeOnOneGround(_ look: Look, _ character: String) async throws {
+        let (text, ground) = switch look {
+        case .plain: (character, Self.screen)
+        case .selected: (character, Self.tinted([0x86, 0xC1, 0xBC], 0.32))
+        case .colored: ("\u{1b}[41m\(character)\u{1b}[0m", Self.red)
+        case .reversed: ("\u{1b}[7m\(character)\u{1b}[0m", Self.text)
+        case .linked: ("\u{1b}]8;;https://a.example/\u{1b}\\\(character)\u{1b}]8;;\u{1b}\\", Self.tinted([0x9A, 0xC4, 0xD8], 0.16))
+        }
+        let away = "\u{1b}[2;1H"
+        let left = try await pixels(text + away, columns: 0..<1, isSelected: look == .selected)
+        let right = try await pixels(text + away, columns: 1..<2, isSelected: look == .selected)
+        expectWhole(left, right, on: ground)
+    }
+
+    /// Its line runs under both halves, and is the same in each.
+    @Test func anUnderlineRunsUnderBothHalves() async throws {
+        let plain = "\u{1b}[41m日\u{1b}[0m\u{1b}[2;1H", lined = "\u{1b}[41;4m日\u{1b}[0m\u{1b}[2;1H"
+        for half in [0..<1, 1..<2] {
+            let without = try await pixels(plain, columns: half), with = try await pixels(lined, columns: half)
+            #expect(zip(without, with).count { $0 != $1 } > 20)
+        }
+    }
+
+    @Test(arguments: ["\u{1b}[1;1H", "\u{1b}[1;2H"])
+    func theCursorCoversBothHalvesAndShowsTheCharacter(_ place: String) async throws {
+        let text = "\u{1b}[41m日\u{1b}[0m" + place
+        expectWhole(try await pixels(text, columns: 0..<1), try await pixels(text, columns: 1..<2), on: Self.text)
+    }
+
+    /// At the row's last two columns, and where it did not fit in the last one.
+    @Test func aWideCharacterAtARowsEndIsWhole() async throws {
+        let fits = "\u{1b}[41m12345678日\u{1b}[0m\u{1b}[3;1H"
+        expectWhole(try await pixels(fits, columns: 8..<9), try await pixels(fits, columns: 9..<10), on: Self.red)
+        let wraps = "\u{1b}[41m123456789日\u{1b}[0m\u{1b}[3;1H"
+        expectWhole(try await pixels(wraps, row: 1, columns: 0..<1), try await pixels(wraps, row: 1, columns: 1..<2), on: Self.red)
+        let over = try await pixels(wraps, columns: 9..<10)
+        #expect(isAbout(over[0], Self.red), "\(over[0])")
+        #expect(ink(over, on: over[0]) == 0)
+    }
+
+    /// The blank left at a row's end after a wide character is no second half of one.
+    @Test func aBlankAfterAWideCharacterKeepsItsOwnGround() async throws {
+        let blank = try await pixels("日\u{1b}[41m \u{1b}[0m\u{1b}[3;1H", columns: 2..<3)
+        #expect(isAbout(blank[0], Self.red) && ink(blank, on: Self.red) == 0)
+    }
+
+    @Test func aWideCharacterMovedByAResizeIsWhole() async throws {
+        let text = "\u{1b}[41m12345678日\u{1b}[0m"
+        for (columns, row, at) in [(9, 1, 0), (8, 1, 0), (12, 0, 8)] {
+            let left = try await pixels(text + "\r\n", row: row, columns: at..<(at + 1), resizedTo: columns)
+            let right = try await pixels(text + "\r\n", row: row, columns: (at + 1)..<(at + 2), resizedTo: columns)
+            expectWhole(left, right, on: Self.red)
+        }
+    }
+}
+
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(1)))
 struct TerminalViewTests {
@@ -652,6 +812,50 @@ struct TerminalViewTests {
             await rig.settle()
             #expect(incremental == rig.pixels(), "after \(step.debugDescription)")
         }
+    }
+
+    /// On the real view, drawn by damage: its row marked by it, by a cell beside it, by the cursor
+    /// alone, and by each of its own two cells being written over.
+    @Test func damageKeepsAWideCharacterWhole() async throws {
+        let rig = try TerminalVouchingTests.Rig()
+        let harness = Harness(real: true)
+        try await harness.open()
+        let view = harness.view()
+        rig.window.rootViewController = UIViewController()
+        rig.window.rootViewController?.view.addSubview(view)
+        rig.window.isHidden = false
+        let cell = view.painter.cell
+        /// The share of a cell of the first row that is ink, and its ground, from the middle of its top.
+        func look(_ column: Int) -> (ink: Int, ground: [UInt8]) {
+            let all = rig.pixels()
+            func at(_ x: Int, _ y: Int) -> [UInt8] { Array(all[(y * 390 + x) * 4..<(y * 390 + x) * 4 + 3]) }
+            let left = Int((CGFloat(column) * cell.width).rounded(.up)), right = Int(CGFloat(column + 1) * cell.width)
+            let ground = at((left + right) / 2, 1)
+            var ink = 0
+            for y in 1..<Int(cell.height) - 1 {
+                for x in left..<right where zip(at(x, y), ground).contains(where: { abs(Int($0) - Int($1)) > 25 }) { ink += 1 }
+            }
+            return (ink, ground)
+        }
+        func isRed(_ color: [UInt8]) -> Bool { zip(color, TerminalPainterTests.red).allSatisfy { abs(Int($0) - Int($1)) <= 12 } }
+        var offset = 0
+        func show(_ text: String) async throws {
+            harness.shell.print(text)
+            offset += text.utf8.count
+            try await eventually { harness.shell.drawn.last == UInt64(offset) }
+            await rig.settle()
+        }
+        for step in ["\u{1b}[41m日\u{1b}[0m\u{1b}[3;1H", "\u{1b}[1;6Hx\u{1b}[3;1H", "\u{1b}[1;4H", "\u{1b}[3;1H"] {
+            try await show(step)
+            for column in [0, 1] {
+                let (ink, ground) = look(column)
+                #expect(isRed(ground) && ink > 8, "column \(column) after \(step.debugDescription): \(ink) on \(ground)")
+            }
+        }
+        try await show("\u{1b}[1;2H\u{1b}[41mz\u{1b}[0m\u{1b}[3;1H")
+        #expect(look(0).ink == 0 && look(1).ink > 8 && isRed(look(1).ground))
+        try await show("\u{1b}[1;1H\u{1b}[41m日\u{1b}[0m\u{1b}[1;1H\u{1b}[41mz\u{1b}[0m\u{1b}[3;1H")
+        #expect(look(0).ink > 8 && look(1).ink == 0 && isRed(look(0).ground))
     }
 
     @Test func theTerminalIsDarkInEitherAppearance() async throws {

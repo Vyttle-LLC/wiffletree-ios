@@ -15,7 +15,7 @@ private final class Harness {
     lazy var model = TerminalScreenModel(
         hostName: "Studio Mac", host: host,
         signer: FaceIDSigner(keyring: keyring, host: hostID, hostName: "Studio Mac", gate: gate),
-        gate: gate, makeSurface: { [surface] in surface }, now: { [unowned self] in time })
+        gate: gate, makeSurface: { [surface] in surface }, now: { [weak self] in self?.time ?? .now })
 
     var key: SoftwareKey { keyring.next }
     var shell: FakeShell { host.shell }

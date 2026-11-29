@@ -19,7 +19,8 @@ struct TerminalVouchingTests {
         lazy var terminal = HostTerminal(
             hostID: DeviceKey().id, hostName: "Studio Mac", host: host, keyring: keyring,
             memory: TerminalMemory(UserDefaults(suiteName: "tests.\(UUID())")!), deviceID: { nil },
-            elapsed: { [unowned self] in clock })
+            // A view that is still drawn may outlive the rig.
+            elapsed: { [weak self] in self?.clock ?? .now })
         let window: UIWindow
 
         init() throws {
@@ -28,6 +29,13 @@ struct TerminalVouchingTests {
             window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
             window.overrideUserInterfaceStyle = .light
             window.windowLevel = .normal + 1
+        }
+
+        /// A hidden window the scene keeps would keep its views too, whose covers answer the next
+        /// test's notifications.
+        isolated deinit {
+            window.isHidden = true
+            window.rootViewController = nil
         }
 
         func show(_ view: some View, phase: ScenePhase = .active) {

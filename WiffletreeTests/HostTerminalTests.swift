@@ -18,7 +18,7 @@ private final class Harness {
     func makeTerminal() -> HostTerminal {
         HostTerminal(
             hostID: hostID, hostName: "Studio Mac", host: host, keyring: keyring, memory: memory,
-            deviceID: { [ownID] in ownID }, elapsed: { [unowned self] in clock }, makeSurface: { FakeSurface() })
+            deviceID: { [ownID] in ownID }, elapsed: { [weak self] in self?.clock ?? .now }, makeSurface: { FakeSurface() })
     }
 
     /// Asks for the status, and does `work` before the host's answer of now arrives.

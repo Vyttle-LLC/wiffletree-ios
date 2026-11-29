@@ -29,6 +29,13 @@ public struct Repository: Decodable, Identifiable, Sendable {
         protectedBranches = try container.decodeIfPresent([String].self, forKey: .protectedBranches) ?? []
     }
 
+    /// Whether GitHub has said which branches it protects. Until then, a branch that `protects`
+    /// doesn't know may be protected all the same.
+    var hasReadProtection: Bool {
+        let branches = github?.facts?.branches
+        return branches?.rulesets != nil && branches?.protectionRules != nil
+    }
+
     /// Whether the branch is protected as the host decides it: the repository's base, GitHub's
     /// default branch, one of the human's entries, a GitHub ruleset or branch protection rule.
     public func protects(_ branch: String) -> Bool {

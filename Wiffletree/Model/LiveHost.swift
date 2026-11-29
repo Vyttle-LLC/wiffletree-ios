@@ -14,6 +14,8 @@ final class LiveHost: Identifiable {
     private(set) var state = ConnectionState.connecting
     /// The workspace as the host last described it; nil until the first snapshot arrives.
     private(set) var snapshot: Snapshot?
+    /// When the shown snapshot was asked for.
+    private(set) var snapshotAt: Date?
     /// When this iPhone last had a connection to the host.
     private(set) var lastSeen: Date?
     /// Why the last try failed, until a try connects.
@@ -112,8 +114,15 @@ final class LiveHost: Identifiable {
         state = .connecting
         lastFailure = nil
         snapshot = nil
+        snapshotAt = nil
         connection = Self.open(connect)
         watch()
+    }
+
+    /// Fetches the snapshot again, as no event says that a check of GitHub worked. While the
+    /// connection is down there is nothing to fetch, and one comes when it is back.
+    func refresh() {
+        if isConnected { refreshSnapshot() }
     }
 
     /// Ends the connection for good.
@@ -194,7 +203,9 @@ final class LiveHost: Identifiable {
         refresher = Task { [weak self] in
             while let self, self.wantsSnapshot, !Task.isCancelled {
                 self.wantsSnapshot = false
+                let asked = self.now()
                 guard let snapshot = try? await connection.request(SnapshotCommand()), !Task.isCancelled else { break }
+                self.snapshotAt = asked
                 self.snapshot = snapshot.withoutClosedProjects()
             }
             // A cancelled fetch's slot may already hold the next connection's.

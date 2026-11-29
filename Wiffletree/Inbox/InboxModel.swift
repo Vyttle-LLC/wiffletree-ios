@@ -82,7 +82,9 @@ final class InboxModel {
             .map { InboxItem($0, in: snapshot) }
     }
 
-    var canAnswer: Bool { host.level == .control }
+    /// Whether the host takes answers from this iPhone now. While it is not connected, its last
+    /// known items stay, with nothing to approve.
+    var canAnswer: Bool { host.level == .control && host.isConnected }
 
     /// Sends a question's answer: one of its options or the human's own words.
     func answer(_ item: InboxItem, with text: String) async {

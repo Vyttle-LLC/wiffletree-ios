@@ -119,7 +119,10 @@ public final class DemoHostConnection: HostConnection {
                 return Snapshot(
                     projects: workspace.projects, spaces: workspace.spaces, sessions: workspace.sessions,
                     runtimes: workspace.runtimes, attention: workspace.attention, tickets: workspace.tickets,
-                    repositories: workspace.repositories
+                    repositories: workspace.repositories,
+                    // The demo's snapshot lists every ticket, so none is only in an archive.
+                    ticketsOwned: Dictionary(workspace.tickets.map { ($0.coordinatorID, 1) }, uniquingKeysWith: +),
+                    meFacts: [:], pullRequestChecks: workspace.repositories.map(checkedNow)
                 )
             case let command as MessagesCommand:
                 return try messages(command, in: workspace)
@@ -148,6 +151,11 @@ public final class DemoHostConnection: HostConnection {
     }
 
     // MARK: - Commands
+
+    private func checkedNow(_ repository: Repository) -> PullRequestCheck {
+        let now = Int64(options.now().timeIntervalSince1970 * 1000)
+        return PullRequestCheck(repositoryID: repository.id, checkedAt: now, error: nil, watched: true, nextAt: now + 60_000)
+    }
 
     private func messages(_ command: MessagesCommand, in workspace: DemoWorkspace) throws(ConnectionError) -> [Message] {
         _ = try session(command.sessionID, in: workspace)

@@ -5,18 +5,26 @@ import WiffletreeKit
 /// The line pinned above a project's conversation, "Tickets · 3 in progress, 4 done", saying
 /// when a ticket needs you (design call 15). Tapping it opens the tickets sheet.
 struct PinnedTicketsLine: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let table: TicketTable
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                TicketsSummary(table: table)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if !table.needingYou.isEmpty {
-                    NeedsYouMark(text: "\(table.needingYou.count) needs you")
+                let layout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(spacing: 8))
+                layout {
+                    Text("\(Text("Tickets").fontWeight(.semibold).foregroundStyle(Tidal.text)) · \(table.summary)")
+                        .foregroundStyle(Tidal.subtle)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if !table.needingYou.isEmpty {
+                        NeedsYouMark(text: "\(table.needingYou.count) needs you")
+                    }
                 }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Tidal.muted)
@@ -54,7 +62,7 @@ struct TicketsSheet: View {
                             doneToggle(table)
                         }
                     } header: {
-                        header(table)
+                        TicketsHeader(table: table)
                     }
                     if table.doneCount > 0 && isShowingDone {
                         Section {
@@ -89,17 +97,6 @@ struct TicketsSheet: View {
         .presentationBackground(Tidal.base)
     }
 
-    private func header(_ table: TicketTable) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            TicketsSummary(table: table).font(.subheadline)
-            Spacer()
-            Text("Live from Wiffletree").font(.caption).foregroundStyle(Tidal.subtle)
-        }
-        .textCase(nil)
-        .lineLimit(1)
-        .padding(.top, 12)
-    }
-
     /// "› 4 done", which unfolds the done tickets, saying when one of them needs you.
     private func doneToggle(_ table: TicketTable) -> some View {
         Button {
@@ -124,18 +121,36 @@ struct TicketsSheet: View {
     }
 }
 
-/// "Tickets · 3 in progress, 4 done".
-private struct TicketsSummary: View {
+/// The sheet's title and counts: on one line, or the counts under the title when they don't fit.
+struct TicketsHeader: View {
     let table: TicketTable
 
     var body: some View {
-        Text("\(Text("Tickets").fontWeight(.semibold).foregroundStyle(Tidal.text)) · \(table.summary)")
-            .foregroundStyle(Tidal.subtle)
+        ViewThatFits(in: .horizontal) {
+            Text("\(title) · \(table.summary)")
+                .lineLimit(1)
+            VStack(alignment: .leading, spacing: 2) {
+                title
+                Text(table.summary)
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(Tidal.subtle)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .textCase(nil)
+        .padding(.top, 12)
+    }
+
+    private var title: Text {
+        Text("Tickets").font(.headline).foregroundStyle(Tidal.text)
     }
 }
 
-/// One ticket on two lines: its title, then its status word in its colour and its pull request.
-private struct TicketRow: View {
+/// One ticket: its title, then its status word in its colour and its pull request, one under the
+/// other at the accessibility sizes.
+struct TicketRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.openURL) private var openURL
     let ticket: Ticket
     let needsYou: Bool
@@ -143,22 +158,26 @@ private struct TicketRow: View {
     var body: some View {
         NavigationLink(value: ProjectRoute.ticket(id: ticket.id)) {
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 8) {
-                    Text(ticket.title).foregroundStyle(Tidal.text).lineLimit(1)
-                    if needsYou {
-                        Spacer(minLength: 0)
-                        NeedsYouMark(text: "Needs you")
-                    }
+                pair {
+                    Text(ticket.title).foregroundStyle(Tidal.text)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if needsYou { NeedsYouMark(text: "Needs you") }
                 }
-                HStack(spacing: 8) {
+                pair {
                     Text(ticket.statusWord).foregroundStyle(ticket.statusRole.tone.color)
-                    Spacer(minLength: 0)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     pullRequest
                 }
                 .font(.subheadline)
-                .lineLimit(1)
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private var pair: AnyLayout {
+        dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
     }
 
     @ViewBuilder private var pullRequest: some View {
@@ -166,6 +185,7 @@ private struct TicketRow: View {
             Button { openURL(url) } label: {
                 Text("\(Text(ticket.pullRequestLabel).underline()) \(Text("↗").font(.caption))")
                     .foregroundStyle(Tidal.blue)
+                    .multilineTextAlignment(.leading)
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("Pull request \(ticket.pullRequestLabel)")

@@ -13,9 +13,23 @@ extension Ticket {
     /// Accepted and closed tickets take no further agents or state changes.
     public var isOpen: Bool { state != .accepted && state != .closed }
 
-    /// The ticket's own state in words, with the round while a review runs, such as
+    /// Whether the ticket waits only on the human's review of its pull request, as the host's
+    /// `Ticket::in_review` has it: its review passed, or ended blocked and was then published, and
+    /// its pull request is open with no failed checks or conflicts.
+    var inReview: Bool {
+        guard let cycle = verification, let pullRequest, pullRequest.state == .open else { return false }
+        let reviewEnded = switch cycle.outcome {
+        case .blocked: state == .blocked && publishedCycle == cycle.cycle
+        case .passed: ![.accepted, .assigned, .readyForTesting, .blocked, .closed].contains(state)
+        default: false
+        }
+        return reviewEnded && pullRequest.checks != .failure && pullRequest.mergeState != "dirty"
+    }
+
+    /// "In review", or else the ticket's own state in words, with the round while a review runs, such as
     /// "Verifying · round 2".
     public var statusWord: String {
+        if inReview { return "In review" }
         let words = state.rawValue.replacing("_", with: " ")
         let word = words.prefix(1).uppercased() + words.dropFirst()
         guard let cycle = verification, cycle.outcome == .running, !cycle.rounds.isEmpty else { return word }
@@ -23,7 +37,8 @@ extension Ticket {
     }
 
     public var statusRole: StatusRole {
-        switch state {
+        if inReview { return .focus }
+        return switch state {
         case .accepted, .passed: .green
         case .blocked, .failed: .red
         case .assigned, .readyForTesting, .completed: .focus
@@ -79,13 +94,13 @@ public struct TicketTable: Sendable {
 
     public var isEmpty: Bool { inProgress.isEmpty && doneCount == 0 }
 
-    /// "3 in progress, 4 done", "3 in progress" alone, or "4 done" alone.
+    /// The desktop's counts, such as "2 in progress, 1 in review, 4 done", leaving out zeros.
     public var summary: String {
-        switch (inProgress.count, doneCount) {
-        case (0, let done): "\(done) done"
-        case (let open, 0): "\(open) in progress"
-        case (let open, let done): "\(open) in progress, \(done) done"
-        }
+        let inReview = inProgress.count(where: \.inReview)
+        return [(inProgress.count - inReview, "in progress"), (inReview, "in review"), (doneCount, "done")]
+            .filter { $0.0 > 0 }
+            .map { "\($0.0) \($0.1)" }
+            .joined(separator: ", ")
     }
 
     public func needsYou(_ ticket: Ticket) -> Bool { needingYou.contains(ticket.id) }
@@ -99,7 +114,7 @@ extension Snapshot {
     public func ticketTable(of coordinatorID: String) -> TicketTable {
         TicketTable(
             tickets: tickets.filter { $0.coordinatorID == coordinatorID },
-            owned: ticketsOwned[coordinatorID],
+            owned: ticketsOwned?[coordinatorID],
             openItems: Set(attention.filter { $0.answer == nil }.map(\.id))
         )
     }

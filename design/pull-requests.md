@@ -85,11 +85,12 @@ pull_request_reads[ticket] = { found: number | none, read_at, merge_state_known 
 ```
 
 - `read_at` is when the query was sent, not when its answer was handled. The entry is removed when a pass starts saving and set again only once that ticket's read is saved, or is equal to what is saved. The first three cases leave no entry, so the pull request is `unknown` at once, not after 10 minutes. A failed check leaves the entry to age, and its error already stops ready.
-- `found: none` only when the answer proves it. Two pull requests from forks prove nothing, because more may follow, so that branch has no entry. Better, the query reads past forks.
+- `found: none` only when the answer proves it. Two pull requests from forks prove nothing, because more may follow, so that branch has no entry.
+- **A `found` number that is closed or merged doesn't count towards "None found".** The query reads only a branch's two newest pull requests, so two newer ones can hide an older open one. For "None found" such a branch is not known, as if it had no read. Better, the query asks for a branch's open pull requests and reads past forks; then no open one is proof.
 - `merge_state_known` is false when GitHub answered unknown; rule 5 then fails.
 - It lives in memory, so a restart makes everything unknown until the first pass.
 
-**Until it exists** no pull request can be ready, and part A shows each one's time as unknown, never the repository's.
+**Until it exists** no pull request can be ready, and part A shows each one's time as unknown, never the repository's in its place.
 
 ### The mark goes stale loudly
 
@@ -170,14 +171,16 @@ merge_word: { kind: "ready" | "held", number, head, base, reason, at,
 | --- | --- | --- |
 | The check failed | "Can't check tidepool on GitHub", when a check last worked, the error and the next try; rows "Last saved …, when is unknown" | The same; rows "#221 not read since 9:24" |
 | Over 10 minutes old without an error, such as a GitHub rate limit | "tidepool not checked since 9:24"; rows as above | Rows "#221 not read since 9:24" |
-| The check worked | Rows "as last saved on the Mac; when is unknown" | Each row's own read time. A row the check didn't read and save: "Not known: #221 wasn't read" |
+| The check worked | "Oldest repository check: 1 min ago. When each row was read is unknown." (below) | Each row's own read time. A row the check didn't read and save: "Not known: #221 wasn't read" |
 | No check since the host started | "Not checked yet"; saved rows as above | The same |
 | Not on github.com | "Not on GitHub, so never checked" | The same |
 | The phone is disconnected | The list as of the last snapshot, with that time; no Approve and no Ask | The same, with each row's read time |
 | No snapshot yet | "Not known until Studio Mac answers" | The same |
-| Nothing saved | "None saved", and that one may have been missed | "None found" on the branches watched now, only when each has a fresh read, with the finished tickets that aren't checked counted below it. No state says that nothing waits |
+| Nothing saved | "None saved", the oldest repository check, and that one may have been missed | "None found" on the branches watched now, only when each has a fresh read that isn't a closed or merged pull request, with the finished tickets that aren't checked counted below it. No state says that nothing waits |
 
 Ready is taken away, with Merge and its place in the badge, whenever a pull request's own read isn't fresh.
+
+**Part A's check time is the repository's, and says so.** It is the oldest `checked_at` among the GitHub repositories watched now, in one line. When any of them has no `checked_at`, no time is shown. A fresh check doesn't prove a fresh read, so the same line says that when each row was read is unknown, or, with none saved, that one may have been missed. It never stands on a row and never makes anything ready.
 
 **"None found" speaks only for what is watched now.** The host never removes a repository's `PullRequestCheck`, so one it stopped watching keeps an ever older record, and `watched` means only "is on github.com". Such a record is ignored, in both parts. A ticket is watched while its coordinator isn't archived and it is open, or it is finished with its saved pull request open. Part A works that out from the snapshot's open tickets and sessions and the archive's finished ones. In part B the host sends it: `pull_request_reads` needs a companion list of the branches watched now, so that a missing read means unknown. An unwatched **repository's** old record means nothing, but an unwatched **ticket** is not proof of none: a finished ticket leaves the watch when its saved pull request is closed, or was never saved, and the host never reads it again. Every finished ticket of an open project, except those whose saved pull request is merged or is open and so watched, is counted in both parts as "Not checked", under the list. Many never had a pull request; the count doesn't claim that they do. A repository watched now with no check record counts as unknown.
 
@@ -196,7 +199,7 @@ Two holes to close in the host: an **accepted** ticket's pull request is only re
 | "Only you can merge": open, into a protected base, from `tickets`, `me_facts` and `archive` | "Ready to merge" and Merge on GitHub as a claim |
 | | Look again, when a head moves or a lift happens; hand checks as Inbox questions |
 | Known problems: draft, checks, conflict, behind, blocked, queue, threads, review state, unreviewed commits | Held with its reason and what lifts it; "said ready at" |
-| Failed and old checks, disconnected; each row's time as unknown | When each pull request was read and saved; "none found" |
+| The oldest repository check; failed and old checks, disconnected; each row's time as unknown | When each pull request was read and saved; "none found" |
 | | Check GitHub now, on return from GitHub |
 | Ask coordinator, as an unsent draft in the chat | Waking the coordinator for a word, and for accepted tickets |
 | Home's quiet row | Counting in the Inbox badge, the Home card and project badges |

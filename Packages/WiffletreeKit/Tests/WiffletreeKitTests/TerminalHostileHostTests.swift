@@ -25,9 +25,12 @@ struct TerminalHostileHostTests {
 
     // MARK: - Output
 
-    @Test(arguments: [
-        (tooLarge, 1), (largest, 2), ("18446744073709551615", 1), ("-1", 1), ("1.5", 1), ("1e300", 1), ("0", 64 * 1024 + 1), ("0", 4 * 1024 * 1024)
-    ])
+    /// An offset and a number of bytes. Typed, for the compiler to take it in time.
+    private static let beyondTheContract: [(String, Int)] = [
+        (tooLarge, 1), (largest, 2), ("18446744073709551615", 1), ("-1", 1), ("1.5", 1), ("1e300", 1), ("0", 65_537), ("0", 4_194_304)
+    ]
+
+    @Test(arguments: beyondTheContract)
     func outputBeyondWhatTheContractAllowsChangesNothing(_ offset: String, _ count: Int) async throws {
         var (session, events, connection) = try await rig.open()
         defer { connection.close() }
@@ -100,8 +103,8 @@ struct TerminalHostileHostTests {
         _ = try await rig.terminals.status()
         let inbox = try #require(await session.keptInbox)
         // The ending takes its 64 bytes whatever else waits.
-        #expect(inbox.held.bytes <= 2 * 1024 * 1024 + 64)
-        #expect(inbox.held.messages <= 2 * 1024 * 1024 / 64 + 1)
+        #expect(inbox.held.bytes <= 2_097_216)
+        #expect(inbox.held.messages <= 32_769)
 
         await host.endTerminal(session.id, reason: "exited", exitStatus: 3)
         rig.signer.cancel(false)

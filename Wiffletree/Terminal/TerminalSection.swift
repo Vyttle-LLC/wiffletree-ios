@@ -6,19 +6,39 @@ import WiffletreeKit
 struct TerminalSection: View {
     @Environment(\.scenePhase) private var scenePhase
     let terminal: HostTerminal
+    @State private var isOnScreen = false
     @State private var isSettingUp = false
     @State private var isTurningOff = false
     @State private var opened: TerminalScreenModel?
 
+    /// The setup as it may be drawn. Off the screen the words Allow relies on go, because SwiftUI
+    /// shows its last drawing first when the screen comes back.
+    private var state: HostTerminal.Setup {
+        let setup = terminal.setup
+        guard setup == .waiting(hasOurKey: true), !isOnScreen || scenePhase != .active else { return setup }
+        return .unknown
+    }
+
     var body: some View {
-        let state = terminal.setup
+        let state = state
         Section {
             // On the row that is always here, so nothing presented goes with another row.
             TerminalSetupRow(state: state, hostName: terminal.hostName)
+                .background {
+                    if terminal.setup == .waiting(hasOurKey: true) {
+                        Color.clear.privacyCover("Terminal on \(terminal.hostName)")
+                    }
+                }
+                .onAppear {
+                    terminal.timePassed()
+                    isOnScreen = true
+                }
+                .onDisappear { isOnScreen = false }
                 .task {
                     // The human may be answering on the host right now.
                     while !Task.isCancelled {
                         await terminal.refresh()
+                        terminal.timePassed()
                         try? await Task.sleep(for: .seconds(2))
                     }
                 }
@@ -26,20 +46,28 @@ struct TerminalSection: View {
                     // Apart from the asking, which may hang: words the host no longer stands
                     // behind go all the same.
                     while !Task.isCancelled {
-                        try? await Task.sleep(for: .milliseconds(500))
                         terminal.timePassed()
+                        try? await Task.sleep(for: .milliseconds(500))
                     }
                 }
                 .onChange(of: scenePhase) { terminal.timePassed() }
                 .sheet(isPresented: $isSettingUp) { TerminalSetupView(terminal: terminal) }
                 .terminalScreen($opened, of: terminal)
+                .confirmationDialog("Turn off Terminal on this iPhone?", isPresented: $isTurningOff, titleVisibility: .visible) {
+                    Button("Turn off", role: .destructive) { Task { await terminal.turnOff() } }
+                } message: {
+                    Text("This deletes the Face ID key and ends any terminal this iPhone has open. A program that detached itself or ran under sudo may still be running.")
+                }
             switch state {
             case .unknown:
                 EmptyView()
-            case .off, .keyLost:
-                Button("Set up Terminal…") { isSettingUp = true }
+            case .off:
+                setUp("Set up Terminal…")
+            case .keyLost, .keyGone:
+                setUp("Set up Terminal…")
+                turnOff("Turn off on this iPhone")
             case .waiting, .alreadyUsed:
-                Button("Scan a new code…") { isSettingUp = true }
+                setUp("Scan a new code…")
                 turnOff("Cancel on this iPhone")
             case .on:
                 if terminal.canOpen {
@@ -66,13 +94,12 @@ struct TerminalSection: View {
         }
     }
 
+    private func setUp(_ title: String) -> some View {
+        Button(title) { isSettingUp = true }
+    }
+
     private func turnOff(_ title: String) -> some View {
         Button(title, role: .destructive) { isTurningOff = true }
-            .confirmationDialog("Turn off Terminal on this iPhone?", isPresented: $isTurningOff, titleVisibility: .visible) {
-                Button("Turn off", role: .destructive) { Task { await terminal.turnOff() } }
-            } message: {
-                Text("This deletes the Face ID key and ends any terminal this iPhone has open. A program that detached itself or ran under sudo may still be running.")
-            }
     }
 
     @ViewBuilder private func footer(_ state: HostTerminal.Setup) -> some View {
@@ -89,6 +116,8 @@ struct TerminalSection: View {
             Text("Turning it off deletes the Face ID key. Adding a face in iOS also makes it unusable, and you set Terminal up again.")
         case .keyLost:
             Text("The faces enrolled in iOS changed, so the Face ID key can’t be used any more. Set Terminal up again with a new code from \(terminal.hostName).")
+        case .keyGone:
+            Text("This iPhone no longer has its Face ID key. iOS deletes it when the passcode is removed. Terminal is still on for this iPhone on \(terminal.hostName): turn it off here, or set it up again.")
         }
     }
 }
@@ -112,7 +141,7 @@ struct TerminalSetupRow: View {
 
     private var title: String {
         switch state {
-        case .unknown, .off, .on, .keyLost: "Terminal"
+        case .unknown, .off, .on, .keyLost, .keyGone: "Terminal"
         case .waiting(hasOurKey: true): "\(hostName) has this iPhone’s key"
         case .waiting(hasOurKey: false): "A request waits on \(hostName)"
         case .alreadyUsed: "This code was already used"
@@ -127,6 +156,7 @@ struct TerminalSetupRow: View {
         case .waiting(hasOurKey: false), .alreadyUsed: "Choose Decline on \(hostName)"
         case .on(let id): "On · key \(id.hex.prefix(4))·\(id.hex.dropFirst(4).prefix(4))…"
         case .keyLost: "Face ID changed. Set it up again"
+        case .keyGone: "The Face ID key is gone"
         }
     }
 
@@ -134,7 +164,7 @@ struct TerminalSetupRow: View {
         switch state {
         case .unknown, .off: EmptyView()
         case .waiting(hasOurKey: true): StatusLabel("", systemImage: "clock", tone: .yellow).accessibilityLabel("Waiting")
-        case .waiting(hasOurKey: false), .alreadyUsed, .keyLost:
+        case .waiting(hasOurKey: false), .alreadyUsed, .keyLost, .keyGone:
             StatusLabel("", systemImage: "exclamationmark.triangle", tone: .red).accessibilityLabel("Warning")
         case .on: StatusLabel("On", systemImage: "checkmark", tone: .green)
         }

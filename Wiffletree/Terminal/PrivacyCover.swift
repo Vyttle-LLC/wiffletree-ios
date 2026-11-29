@@ -29,13 +29,25 @@ final class PrivacyCover {
         for name in [UIScene.willDeactivateNotification, UIScene.didEnterBackgroundNotification] {
             observe(name, scene, notifications) { $0.isCovering = true }
         }
-        observe(UIScene.didActivateNotification, scene, notifications) { $0.isCovering = false }
+        observe(UIScene.didActivateNotification, scene, notifications) { cover in
+            cover.isCovering = false
+            Self.retired.removeAll { $0 === cover }
+        }
         isCovering = scene.activationState == .background || scene.activationState == .foregroundInactive
     }
 
     isolated deinit {
         observers.forEach { notifications.removeObserver($0) }
         window.isHidden = true
+    }
+
+    /// Covers whose view is gone, held until the scene they cover is active.
+    private static var retired: [PrivacyCover] = []
+
+    /// Its view is gone. What it covers stays covered until the scene is next active: iOS may have
+    /// yet to take its picture.
+    func retire() {
+        if isCovering { Self.retired.append(self) }
     }
 
     private(set) var isCovering: Bool {
@@ -100,7 +112,10 @@ private struct CoverAnchor: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            guard let scene = window?.windowScene else { return cover = nil }
+            guard let scene = window?.windowScene else {
+                cover?.retire()
+                return cover = nil
+            }
             if cover == nil { cover = PrivacyCover(title: title, scene: scene) }
         }
     }

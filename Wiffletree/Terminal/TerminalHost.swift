@@ -34,6 +34,12 @@ protocol TerminalShell: Sendable {
     func answer(_ bytes: Data, to output: TerminalOutput) async
     /// The screen state was dropped: what it was given counts as drawn, and the shell attaches again.
     func startOver() async
+    /// Someone came back to the screen: the token or Face ID is to say who, by another attach.
+    func attachAnew() async
+    /// Whether it is attached, by an attach begun since someone last came back.
+    var isLetIn: Bool { get async }
+    /// Lets go of the shell without ending it, for good.
+    func letGo() async
     func resize(to size: TerminalSize) async
     func drew(upTo offset: UInt64) async
     func reattach() async

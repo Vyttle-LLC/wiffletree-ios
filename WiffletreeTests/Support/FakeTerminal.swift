@@ -53,6 +53,8 @@ final class FakeKeyring: TerminalKeyring {
     private let face = Mutex(true)
     var hasFaceID: Bool { face.withLock { $0 } }
     func setHasFaceID(_ has: Bool) { face.withLock { $0 = has } }
+    /// The next `make` gives another key.
+    func renew() { state.withLock { $0.next = SoftwareKey() } }
     func setUnavailable() { state.withLock { $0.unavailable = true } }
 
     func make() throws(TerminalKeyError) -> any TerminalKey {
@@ -198,6 +200,7 @@ final class FakeShell: TerminalShell {
         yield(.askingFaceID)
         do {
             _ = try await signer?.sign(Data("attach".utf8))
+            entry.withLock { $0.isLetIn = true }
             yield(.attached)
         } catch {
             yield(.paused(.faceIDNeeded))
@@ -217,6 +220,39 @@ final class FakeShell: TerminalShell {
 
     func resize(to size: TerminalSize) async { told.withLock { $0.sizes.append(size) } }
     func answer(_ bytes: Data, to output: TerminalOutput) async { told.withLock { $0.answers.append((bytes, output.offset)) } }
+    enum Anew {
+        /// The token still lets in.
+        case token
+        /// The token expired, so the signer is asked.
+        case faceID
+        /// Nothing comes back, as over a dead link.
+        case nothing
+    }
+    private let entry = Mutex((isLetIn: true, anew: Anew.token, asked: 0, letGo: 0))
+    /// How often someone came back, and how the shell then lets them in.
+    var returns: Int { entry.withLock { $0.asked } }
+    var lettingGo: Int { entry.withLock { $0.letGo } }
+    func setAnew(_ anew: Anew) { entry.withLock { $0.anew = anew } }
+    var isLetIn: Bool { get async { entry.withLock { $0.isLetIn } } }
+
+    func attachAnew() async {
+        let anew = entry.withLock { state in
+            state.asked += 1
+            state.isLetIn = false
+            return state.anew
+        }
+        if anew == .nothing { return }
+        yield(.reattaching)
+        if anew == .faceID {
+            Task { await askToAttach() }
+        } else {
+            entry.withLock { $0.isLetIn = true }
+            yield(.attached)
+        }
+    }
+
+    func letGo() async { entry.withLock { $0.letGo += 1 } }
+
     func startOver() async { told.withLock { $0.startedOver += 1 } }
     func drew(upTo offset: UInt64) async { state.withLock { $0.drawn.append(offset) } }
     func reattach() async { state.withLock { $0.reattached += 1 } }

@@ -48,6 +48,8 @@ final class TerminalView: UIView {
         addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(longPressed)))
         addInteraction(editMenu)
         surface.onFrame = { [weak self] in self?.show($0) }
+        isHidden = model.state != .attached
+        model.onState = { [weak self] in self?.isHidden = $0 != .attached }
     }
 
     @available(*, unavailable)
@@ -96,7 +98,16 @@ final class TerminalView: UIView {
         guard let window else { return }
         NotificationCenter.default.addObserver(
             self, selector: #selector(sceneLeaves), name: UIScene.willDeactivateNotification, object: window.windowScene)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(sceneWentToBackground), name: UIScene.didEnterBackgroundNotification, object: window.windowScene)
         setFontSize(fontSize)
+    }
+
+    /// Before iOS suspends the app, whenever SwiftUI says it.
+    @objc private func sceneWentToBackground() {
+        model.appWentToBackground()
+        // On screen before the app is suspended, so coming back begins with it hidden.
+        CATransaction.flush()
     }
 
     /// A keyboard draws what is composed in a window of its own, which no cover is over.
@@ -233,8 +244,8 @@ final class TerminalView: UIView {
             // While an input method composes, its keys are its own.
             guard marked.text.isEmpty, let key = press.key, let typed = HardwareKey(key) else { continue }
             left.remove(press)
-            model.ask(.key(typed.input(.press)))
-            startRepeating(typed)
+            let input = model.keys.press(typed.input(.press))
+            startRepeating(input)
         }
         if !left.isEmpty { super.pressesBegan(left, with: event) }
     }
@@ -249,12 +260,14 @@ final class TerminalView: UIView {
         super.pressesCancelled(presses, with: event)
     }
 
-    private func startRepeating(_ key: HardwareKey) {
+    private func startRepeating(_ input: KeyInput) {
         stopRepeating()
-        keyRepeat = Task { [weak self] in
+        var input = input
+        input.action = .repeat
+        keyRepeat = Task { [weak self, input] in
             try? await Task.sleep(for: .milliseconds(400))
             while !Task.isCancelled, let self, isFirstResponder, model.state == .attached {
-                model.ask(.key(key.input(.repeat)))
+                model.ask(.key(input))
                 try? await Task.sleep(for: .milliseconds(50))
             }
         }
@@ -301,6 +314,11 @@ final class TerminalView: UIView {
                         model?.link = TerminalLink(link.destination)
                         return true
                     }
+                } + row.linkedRuns.map { column in
+                    UIAccessibilityCustomAction(name: "Show link") { [weak model] _ in
+                        model?.ask(.link(column: column, row: index))
+                        return true
+                    }
                 }
                 return element
             }
@@ -328,6 +346,11 @@ final class TerminalView: UIView {
 extension TerminalView: UIEditMenuInteractionDelegate {}
 
 extension GhosttyTerminal.Snapshot.Row {
+    /// Where each run of cells set as links (OSC 8) begins.
+    var linkedRuns: [Int] {
+        cells.indices.filter { cells[$0].linked && ($0 == 0 || !cells[$0 - 1].linked) }
+    }
+
     /// As it reads, with the blanks between words.
     var readText: String {
         var text = cells.map { $0.width == .spacer ? "" : $0.attributes.invisible || $0.text.isEmpty ? " " : $0.text }.joined()

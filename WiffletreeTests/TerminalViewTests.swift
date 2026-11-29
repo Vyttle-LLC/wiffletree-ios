@@ -114,6 +114,58 @@ struct TerminalModelTests {
         #expect(harness.model.typingRefused?.contains("not sent") == true)
     }
 
+    // MARK: - Coming back
+
+    @Test(arguments: [false, true])
+    func comingBackAttachesAnewEachTime(closed: Bool) async throws {
+        let harness = Harness()
+        try await harness.open()
+        for time in 1...2 {
+            if closed { harness.model.hide() } else {
+                harness.model.setActive(false)
+                harness.model.appWentToBackground()
+            }
+            #expect(harness.model.state == .reattaching)
+            if closed { harness.model.show(isActive: true) } else { harness.model.setActive(true) }
+            try await eventually { harness.model.state == .attached }
+            #expect(harness.shell.returns == time)
+        }
+    }
+
+    /// Events from before say nothing of who came back, and an inactive app asks no one.
+    @Test func nothingUnreadLetsAnyoneIn() async throws {
+        let harness = Harness()
+        try await harness.open()
+        harness.model.hide()
+        harness.shell.setAnew(.nothing)
+        harness.shell.yield(.attached)
+        harness.model.show(isActive: false)
+        harness.shell.yield(.attached)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(harness.model.state == .reattaching && harness.shell.returns == 0)
+        harness.model.setActive(true)
+        try await eventually { harness.shell.returns == 1 }
+        harness.shell.yield(.attached)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(harness.model.state == .reattaching)
+    }
+
+    /// Face ID matched, then they left, and the shell came only once someone was back.
+    @Test func aShellThatOpenedForWhoeverLeftIsAttachedToAnew() async throws {
+        let harness = Harness()
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        harness.host.set { $0.openGate = gate }
+        harness.model.show(isActive: true)
+        try await eventually { harness.keyring.next.signatures == 1 }
+        harness.model.hide()
+        harness.model.show(isActive: true)
+        harness.shell.setAnew(.nothing)
+        harness.shell.yield(.attached)
+        release.finish()
+        try await eventually { harness.shell.returns == 1 }
+        #expect(harness.model.state != .attached)
+    }
+
     // MARK: - Pasting
 
     @Test func aPasteThatNeedsItIsAskedAbout() async throws {
@@ -269,6 +321,17 @@ struct TerminalTypingTests {
         ])
     }
 
+    @Test func controlIsForAHardwareKeyboardsKeysToo() throws {
+        let left = try #require(HardwareKey(code: .keyboardLeftArrow, flags: [], unmodified: "")).input(.press)
+        let held = KeyInput(.left, modifiers: .control)
+        #expect(typed { $0.toggleControl(); $0.press(left); $0.press(left) } == [.key(held), .key(left)])
+        #expect(typed { $0.lockControl(); $0.press(left); $0.press(left) } == [.key(held), .key(held)])
+        // Its repeats are as it was pressed.
+        let keys = TerminalTyping()
+        keys.toggleControl()
+        #expect(keys.press(left) == held && keys.control == .off)
+    }
+
     @Test func controlIsLetGoWithTheTerminal() {
         #expect(typed { $0.lockControl(); $0.letGo(); $0.type("c") } == [.text("c")])
     }
@@ -386,6 +449,94 @@ struct TerminalViewTests {
         #expect(TerminalVouchingTests.Rig.difference(frames[0], frames[2]) > 0.05)
         #expect(TerminalVouchingTests.Rig.difference(frames[1], frames[3]) < 0.001)
         rig.window.isHidden = true
+    }
+
+    /// How someone comes back, and what the link did meanwhile.
+    enum Back: CaseIterable { case closed, background, coverLifts }
+    enum Link: CaseIterable { case stands, dropped }
+
+    /// The token expired and Face ID's sheet is held open: no frame shows anything of what there
+    /// was, with nothing unread or with the 250 KiB a session may be given.
+    @Test(arguments: Back.allCases, [false, true])
+    func whatItShowedIsHiddenUntilFaceIDSaysWhoCameBack(_ back: Back, unread: Bool) async throws {
+        for link in Link.allCases { try await comesBack(back, link, unread: unread) }
+    }
+
+    private func comesBack(_ back: Back, _ link: Link, unread: Bool) async throws {
+        let rig = try TerminalVouchingTests.Rig()
+        defer { rig.window.isHidden = true }
+        let harness = Harness(real: true)
+        try await harness.open()
+        rig.show(TerminalScreen(model: harness.model))
+        harness.shell.print("\u{1b}[41m\(String(repeating: "secret ", count: 60))")
+        try await eventually { harness.shell.drawn.count == 1 }
+        await rig.settle()
+        let secret = rig.pixels()
+
+        let scene = rig.window.windowScene
+        let signatures = harness.keyring.next.signatures
+        harness.keyring.next.wait(true)
+        harness.shell.setAnew(.faceID)
+        if back == .closed {
+            rig.window.rootViewController = UIViewController()
+            await rig.settle()
+        } else {
+            NotificationCenter.default.post(name: UIScene.willDeactivateNotification, object: scene)
+            harness.model.setActive(false)
+            NotificationCenter.default.post(name: UIScene.didEnterBackgroundNotification, object: scene)
+            // What was committed is on screen some frames later, and the app is away longer.
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        if unread { for _ in 0..<62 { harness.shell.print(String(repeating: "secret ", count: 590)) } }
+        if link == .dropped { harness.shell.yield(.reattaching) }
+        // One from an attach made while no one was here.
+        harness.shell.yield(.attached)
+        switch back {
+        case .closed: rig.show(TerminalScreen(model: harness.model))
+        case .background:
+            harness.model.setActive(true)
+            NotificationCenter.default.post(name: UIScene.didActivateNotification, object: scene)
+        case .coverLifts:
+            // The cover goes before SwiftUI says the scene is active.
+            NotificationCenter.default.post(name: UIScene.didActivateNotification, object: scene)
+        }
+        for (index, frame) in await rig.frames().enumerated() {
+            #expect(
+                TerminalVouchingTests.Rig.difference(secret, frame) > 0.05, "\(back), \(link), unread \(unread), frame \(index)")
+            if back == .coverLifts, index == 10 { harness.model.setActive(true) }
+        }
+        #expect(harness.model.state != .attached)
+        try await eventually { harness.keyring.next.signatures == signatures + 1 }
+        #expect(harness.model.state != .attached)
+        harness.model.hide()
+    }
+
+    /// Once Face ID matched it is there again.
+    @Test(arguments: [false, true])
+    func whatItShowedComesBackWithFaceID(closed: Bool) async throws {
+        let rig = try TerminalVouchingTests.Rig()
+        defer { rig.window.isHidden = true }
+        let harness = Harness(real: true)
+        try await harness.open()
+        rig.show(TerminalScreen(model: harness.model))
+        harness.shell.print("\u{1b}[41m\(String(repeating: "secret ", count: 60))")
+        try await eventually { harness.shell.drawn.count == 1 }
+        await rig.settle()
+        let secret = rig.pixels()
+        harness.shell.setAnew(.faceID)
+        if closed {
+            rig.window.rootViewController = UIViewController()
+            await rig.settle()
+            rig.show(TerminalScreen(model: harness.model))
+        } else {
+            harness.model.setActive(false)
+            harness.model.appWentToBackground()
+            harness.model.setActive(true)
+        }
+        try await eventually { harness.model.state == .attached }
+        harness.model.dismissBanner()
+        await rig.settle()
+        #expect(TerminalVouchingTests.Rig.difference(secret, rig.pixels()) < 0.2)
     }
 
     @Test func dictationIsNotTaken() async throws {
@@ -523,5 +674,20 @@ struct TerminalViewTests {
         let action = try #require(rows[1].accessibilityCustomActions?.first)
         #expect(action.actionHandler?(action) == true)
         #expect(harness.model.link?.destination == "https://example.com/x")
+    }
+
+    @Test func voiceOverLeadsToLinksThatWereSetToo() async throws {
+        let harness = Harness(real: true)
+        try await harness.open()
+        let view = harness.view()
+        harness.shell.print("a \u{1b}]8;;https://one.example/\u{1b}\\one\u{1b}]8;;\u{1b}\\ b \u{1b}]8;;https://two.example/\u{1b}\\two\u{1b}]8;;\u{1b}\\")
+        try await eventually { harness.real.frame?.screen.rows[0].text.contains("two") == true }
+        let rows = try #require(view.accessibilityElements as? [UIAccessibilityElement])
+        let actions = try #require(rows.first?.accessibilityCustomActions)
+        #expect(actions.count == 2)
+        for (action, destination) in zip(actions, ["https://one.example/", "https://two.example/"]) {
+            #expect(action.actionHandler?(action) == true)
+            try await eventually { harness.model.link?.destination == destination }
+        }
     }
 }

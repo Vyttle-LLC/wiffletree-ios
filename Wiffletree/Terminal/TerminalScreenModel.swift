@@ -33,8 +33,17 @@ final class TerminalScreenModel: Identifiable {
 
     let hostName: String
     private(set) var state = State.opening {
-        didSet { if oldValue == .attached, state != .attached { leftAttached() } }
+        didSet {
+            if oldValue == .attached, state != .attached { leftAttached() }
+            onState?(state)
+        }
     }
+    /// Told at once, for a view that must not show its last drawing when the app comes back.
+    @ObservationIgnored var onState: ((State) -> Void)?
+    /// Counts the times the screen or the app went away.
+    @ObservationIgnored private var visit = 0
+    /// It went away, and no one was asked to be let in since.
+    @ObservationIgnored private var isShut = false
     private(set) var banner: Banner?
     private(set) var surface: any TerminalSurface
     /// A paste of more than one line, to be asked about before it is typed.
@@ -107,8 +116,43 @@ final class TerminalScreenModel: Identifiable {
         // Closed when the screen last went, whether or not the app did.
         updateGate()
         if isActive, refusedForNoScreen { tryAgain() }
+        cameIn()
         readEvents()
         if shell == nil { open() }
+    }
+
+    /// Someone came back: what it showed stays out of sight until the token or Face ID said who.
+    /// Until then no event lets them in, since it may have waited unread from before.
+    private func cameIn() {
+        guard isShown, isActive, isShut else { return }
+        let visit = visit
+        guard let shell else { return isShut = false }
+        Task {
+            await shell.attachAnew()
+            guard visit == self.visit else { return }
+            isShut = false
+            // Its event may have been passed over.
+            await letIn(to: shell)
+        }
+    }
+
+    private func shut() {
+        visit += 1
+        isShut = true
+        if state == .attached { state = .reattaching }
+    }
+
+    /// Shows the terminal, if whoever is here now was let in.
+    private func letIn(to shell: any TerminalShell) async {
+        let visit = visit
+        guard !isShut, await shell.isLetIn, visit == self.visit, self.shell?.id == shell.id else { return }
+        refusedForNoScreen = false
+        state = .attached
+        typingRefused = nil
+        if let cameBack, banner != .outputLost {
+            banner = .back(minutes: max(1, Int(cameBack.after / 60)))
+        }
+        cameBack = nil
     }
 
     func setActive(_ active: Bool) {
@@ -120,6 +164,7 @@ final class TerminalScreenModel: Identifiable {
             self.wentAway = nil
         }
         if active, isShown, refusedForNoScreen { tryAgain() }
+        cameIn()
     }
 
     func appWentToBackground() {
@@ -128,6 +173,7 @@ final class TerminalScreenModel: Identifiable {
             banner = nil
         }
         gate.close()
+        shut()
     }
 
     /// The screen went away. Its shell stays; no prompt does.
@@ -136,13 +182,17 @@ final class TerminalScreenModel: Identifiable {
         updateGate()
         reader?.cancel()
         reader = nil
+        shut()
     }
 
     /// Lets go of the shell without ending it, such as when the key was deleted.
     func leave() {
         hide()
         hasLeft = true
+        // At once for the next screen, and for the session's own list as soon as it can be.
+        if let shell { Task { await shell.letGo() } }
         shell = nil
+        surface.abandon()
     }
 
     private func updateGate() {
@@ -315,6 +365,7 @@ final class TerminalScreenModel: Identifiable {
     private func open() {
         guard opener == nil, !hasLeft else { return }
         state = .opening
+        let begun = visit
         opener = Task {
             defer {
                 opener = nil
@@ -338,6 +389,11 @@ final class TerminalScreenModel: Identifiable {
                     return
                 }
                 shell = opened
+                // The match was made for whoever was here then.
+                if visit != begun {
+                    isShut = true
+                    cameIn()
+                }
                 await opened.resize(to: size)
                 if isShown { readEvents() }
             } catch {
@@ -380,13 +436,7 @@ final class TerminalScreenModel: Identifiable {
     private func apply(_ event: TerminalSession.Event, of shell: any TerminalShell) async {
         switch event {
         case .attached:
-            refusedForNoScreen = false
-            state = .attached
-            typingRefused = nil
-            if let cameBack, banner != .outputLost {
-                banner = .back(minutes: max(1, Int(cameBack.after / 60)))
-            }
-            cameBack = nil
+            await letIn(to: shell)
         case .reattaching:
             state = .reattaching
             if let cameBack, now().timeIntervalSince(cameBack.at) > Self.dropNoticedWithin { self.cameBack = nil }

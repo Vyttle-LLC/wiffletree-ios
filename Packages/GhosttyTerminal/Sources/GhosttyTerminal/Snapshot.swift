@@ -1,6 +1,7 @@
 /// What to draw: a copy of the visible rows, read without the terminal.
 public struct Snapshot: Sendable, Equatable {
-    /// What changed since the last snapshot.
+    /// What changed in the rows and their colors since the last snapshot. The cursor is not part of
+    /// it: draw it from every snapshot.
     public enum Damage: Sendable {
         case nothing
         /// The rows marked as changed.

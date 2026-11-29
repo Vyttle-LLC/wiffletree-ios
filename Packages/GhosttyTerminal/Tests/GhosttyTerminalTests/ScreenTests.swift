@@ -58,6 +58,45 @@ extension Tests.ScreenTests {
         #expect(screen.rows.map(\.text) == ["one", "two", "three", "", ""])
     }
 
+    @Test(arguments: [
+        "\u{1b}]10;#00ff00\u{7}", "\u{1b}]11;#ff0000\u{7}", "\u{1b}[?5h", "\u{1b}]4;1;#0000ff\u{7}",
+    ])
+    func aChangeOfTheScreensColorsChangesEveryRow(sequence: String) async throws {
+        let terminal = try await make()
+        let theme = Terminal.Theme(
+            foreground: RGB(1, 1, 1), background: RGB(2, 2, 2), cursor: RGB(3, 3, 3), ansi: [])
+        try await terminal.setTheme(theme)
+        try await terminal.run("red \u{1b}[31mx")
+        let before = try await terminal.snapshot()
+        // Set, and set back.
+        for step in [sequence, "\u{1b}]110\u{7}\u{1b}]111\u{7}\u{1b}]104\u{7}\u{1b}[?5l"] {
+            try await terminal.run(step)
+            let after = try await terminal.snapshot()
+            #expect(after.damage == .everything && after.rows.allSatisfy(\.changed))
+            #expect(after.rows.map(\.text) == before.rows.map(\.text))
+            #expect(try await terminal.snapshot().damage == .nothing)
+        }
+        let after = try await terminal.snapshot()
+        #expect((after.foreground, after.background) == (theme.foreground, theme.background))
+        // Set to what they are already.
+        try await terminal.run("\u{1b}]11;#020202\u{7}")
+        #expect(try await terminal.snapshot().damage == .nothing)
+    }
+
+    @Test func aSelectionChangesTheRowsItCovers() async throws {
+        let terminal = try await make("one\r\ntwo")
+        _ = try await terminal.snapshot()
+        for expected in [0..<20, nil] as [Range<Int>?] {
+            if expected == nil {
+                try await terminal.clearSelection()
+            } else {
+                try await terminal.selectAll()
+            }
+            let screen = try await terminal.snapshot()
+            #expect(screen.rows[0].changed && screen.rows[0].selected == expected)
+        }
+    }
+
     @Test func aCellsTextIsDrawnUpToALimit() async throws {
         let terminal = try await make("a" + String(repeating: "\u{301}", count: 5000) + "b")
         let cells = try await terminal.snapshot().rows[0].cells

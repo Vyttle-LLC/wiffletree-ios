@@ -38,7 +38,12 @@ final class Screen {
             case GHOSTTY_RENDER_STATE_DIRTY_PARTIAL: .rows
             default: .everything
             }
+        let colors = (snapshot.foreground, snapshot.background)
         try readColors()
+        // The engine marks no row for these, but every cell with no color of its own shows them.
+        if colors != (snapshot.foreground, snapshot.background) {
+            snapshot.damage = .everything
+        }
         try readCursor()
         try readRows()
         try check(ghostty_render_state_clean(raw))

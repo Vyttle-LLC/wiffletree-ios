@@ -27,6 +27,12 @@ struct TerminalNoteTests {
         ])
     }
 
+    @Test(arguments: [("\"key_allowed\"", "key_allowed"), ("\"from_the_future\"", "from_the_future"), ("null", nil), ("7", nil), ("{}", nil)])
+    func aTerminalNotesKindIsKeptWhateverItIs(_ kind: String, _ read: String?) throws {
+        let notes = try snapshot(notes: #"[{"note": "terminal", "id": "n", "device_name": "x", "at": 1, "kind": \#(kind)}]"#).workspaceNotes
+        #expect(notes == [.terminal(TerminalNote(id: "n", deviceName: "x", at: 1, turnedOffBy: nil, kind: read))])
+    }
+
     /// One bad note must not cost the person the whole workspace, nor the note after it.
     @Test(arguments: [
         #"{"note": "device_paired", "device_id": "x"}"#, #"{"note": "from_the_future", "deep": [{}]}"#, #"{"note": 7}"#, #"{"note": null}"#,

@@ -347,6 +347,34 @@ struct TerminalLinkTests {
         #expect(TerminalLink(text) == nil)
     }
 
+    /// 63 characters is the most of a label, and 253 of a name.
+    @Test(arguments: [63, 64], [253, 254])
+    func aHostThatCannotBeLookedUpIsNoLink(label: Int, length: Int) {
+        let first = String(repeating: "a", count: label)
+        var host = first
+        while host.count + 2 <= length { host += ".b" }
+        if host.count < length { host += "c" }
+        #expect(host.count == length)
+        #expect((TerminalLink("https://\(host)/") != nil) == (label == 63 && length == 253))
+    }
+
+    static let long = "device.sso.us-east-1.amazonaws.com.\(String(repeating: "login-verify.", count: 12))attacker.example"
+
+    @Test(arguments: [(9, 4), (12, 4), (30, 4), (45, 4), (0, 4), (1, 1)])
+    func aHostThatDoesNotFitLosesItsBeginning(columns: Int, lines: Int) throws {
+        let link = try #require(TerminalLink("https://\(Self.long)/path?to=https://bank.example"))
+        let shown = link.host(columns: columns, lines: lines)
+        #expect(shown.count <= max(columns * lines, 2))
+        #expect(shown.hasPrefix("…") && Self.long.hasSuffix(shown.dropFirst()))
+        if columns * lines >= 17 { #expect(shown.hasSuffix("attacker.example")) }
+    }
+
+    @Test func aHostThatFitsIsWhole() throws {
+        let link = try #require(TerminalLink("https://example.com/a"))
+        #expect(link.host(columns: 11, lines: 1) == "example.com")
+        #expect(link.host(columns: 10, lines: 1) == "…ample.com")
+    }
+
     /// A name that only looks like another is shown as the network will look it up.
     @Test func aHostInOtherLettersIsShownAsItIsLookedUp() throws {
         let link = try #require(TerminalLink("https://аpple.com/"))

@@ -8,12 +8,26 @@ struct TerminalLink: Equatable {
 
     var destination: String { url.absoluteString }
 
+    var host: String { url.host(percentEncoded: true) ?? "" }
+
     init?(_ text: String) {
         guard let url = URL(string: text), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
-              let host = url.host(percentEncoded: true), !host.isEmpty,
+              let host = url.host(percentEncoded: true), !host.isEmpty, host.count <= Self.longestHost,
+              host.split(separator: ".").allSatisfy({ $0.count <= Self.longestLabel }),
               host.unicodeScalars.allSatisfy({ $0.isASCII && $0 > " " }), url.user == nil, url.password == nil
         else { return nil }
         self.url = url
+    }
+
+    /// The most a name that can be looked up has.
+    private static let longestHost = 253
+    private static let longestLabel = 63
+
+    /// The host in so many lines of so many characters. One that does not fit loses its beginning:
+    /// who owns a name is said at its end.
+    func host(columns: Int, lines: Int) -> String {
+        let room = max(columns * lines, 2)
+        return host.count <= room ? host : "…" + host.suffix(room - 1)
     }
 
     /// The same URL for Safari alone, so that neither another browser nor an app that claims the

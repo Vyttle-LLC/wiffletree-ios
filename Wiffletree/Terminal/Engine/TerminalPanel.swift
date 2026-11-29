@@ -77,37 +77,63 @@ struct TerminalLinkCard: View {
     let link: TerminalLink
     let open: () -> Void
     let close: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var hostWidth: CGFloat = 0
+    @State private var destinationHeight: CGFloat = 0
+
+    private static let hostLines = 4
+
+    private var hostFont: UIFont {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
+        let size = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: traits).pointSize
+        return .monospacedSystemFont(ofSize: size, weight: .semibold)
+    }
 
     var body: some View {
+        let font = hostFont
+        let columns = Int(hostWidth / ("0" as NSString).size(withAttributes: [.font: font]).width)
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "arrow.up.forward.square")
                     .foregroundStyle(Tidal.blue)
                     .accessibilityHidden(true)
-                ScrollView {
-                    // Breaks anywhere, and nowhere with a hyphen, which would read as the link's own.
-                    Text(verbatim: link.destination.map(String.init).joined(separator: "\u{200b}"))
-                        .accessibilityLabel(link.destination)
-                        .font(.footnote.monospaced())
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(maxHeight: 240)
-                .fixedSize(horizontal: false, vertical: true)
+                // Outside what scrolls, so its end is in sight beside the way to open it.
+                Text(verbatim: Self.unhyphenated(link.host(columns: columns, lines: Self.hostLines)))
+                    .accessibilityLabel(link.host)
+                    .font(Font(font))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self, of: \.size.width) { hostWidth = $0 }
                 Button("Close", systemImage: "xmark", action: close)
                     .labelStyle(.iconOnly)
                     .foregroundStyle(Tidal.subtle)
             }
+            .layoutPriority(1)
+            ScrollView {
+                Text(verbatim: Self.unhyphenated(link.destination))
+                    .accessibilityLabel(link.destination)
+                    .font(.footnote.monospaced())
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { destinationHeight = $0 }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: min(destinationHeight, 240))
             Button("Open in Safari", action: open)
                 .fontWeight(.semibold)
                 .foregroundStyle(Tidal.accent)
                 .frame(maxWidth: .infinity, alignment: .trailing)
+                .layoutPriority(1)
         }
         .foregroundStyle(Tidal.paper)
         .padding(12)
         .background(Tidal.overlay, in: .rect(cornerRadius: 12))
         .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
         .onAppear { AccessibilityNotification.ScreenChanged().post() }
+    }
+
+    /// Breaks anywhere, and nowhere with a hyphen, which would read as the link's own.
+    private static func unhyphenated(_ text: String) -> String {
+        text.map(String.init).joined(separator: "\u{200b}")
     }
 }
 

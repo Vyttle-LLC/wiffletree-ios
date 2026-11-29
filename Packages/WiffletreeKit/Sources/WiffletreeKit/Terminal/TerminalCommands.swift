@@ -27,15 +27,18 @@ public struct TerminalSummary: Decodable, Equatable, Sendable {
 public struct TerminalStatus: Decodable, Equatable, Sendable {
     /// Whether this device's Terminal switch is on.
     public let enabled: Bool
-    /// Whether a request to use a key waits for the human at the host.
-    public let pending: Bool
+    /// The key of this device's request that waits for the human at the host, if there is one. It
+    /// may not be this device's own key: compare it whole before saying the host has that.
+    public let pendingKeyID: KeyID?
     /// The enrolled key in force, never the pending one.
     public let keyID: KeyID?
     /// Whether this connection comes from a network the host allows terminals from.
     public let networkAllowed: Bool
     public let sessions: [TerminalSummary]
 
-    private enum CodingKeys: String, CodingKey { case enabled, pending, keyID = "keyId", networkAllowed, sessions }
+    private enum CodingKeys: String, CodingKey {
+        case enabled, pendingKeyID = "pendingKeyId", keyID = "keyId", networkAllowed, sessions
+    }
 }
 
 /// Asks the human at the host to let this device use terminals with a key, proving the scan of the

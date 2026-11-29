@@ -78,7 +78,31 @@ struct TerminalSetupTests {
         #expect(try await terminals.enroll(scanned: code, publicKey: key) == .waiting)
         #expect(await pendingKey == key)
         let status = try await terminals.status()
-        #expect(status.pending && !status.enabled && status.keyID == nil)
+        #expect(status.pendingKeyID == KeyID(publicKey: key) && !status.enabled && status.keyID == nil)
+    }
+
+    /// Another code forgets this key's request; the status then names whichever key proved that one.
+    @Test func theStatusNamesWhoseRequestWaits() async throws {
+        let connection = await connect()
+        defer { connection.close() }
+        let mine = await host.openSetup(secret: secret, for: device.id)
+        #expect(try await terminals.enroll(scanned: mine, publicKey: key) == .waiting)
+        let anothers = await host.openSetup(secret: Data("another secret!!".utf8), for: device.id)
+        #expect(try await terminals.status().pendingKeyID == nil)
+        let otherKey = SoftwareSigner().publicKey
+        #expect(try await terminals.enroll(scanned: anothers, publicKey: otherKey) == .waiting)
+        #expect(try await terminals.status().pendingKeyID == KeyID(publicKey: otherKey))
+    }
+
+    @Test(arguments: ["\"3f2a91c0\"", "true", "\"\""])
+    func aPendingKeyThatIsNotAWholeIDIsNotRead(_ pending: String) {
+        let json = #"{"enabled": false, "pending_key_id": \#(pending), "key_id": null, "network_allowed": true, "sessions": []}"#
+        #expect(throws: (any Error).self) { try HostJSON.decoder.decode(TerminalStatus.self, from: Data(json.utf8)) }
+    }
+
+    @Test func theOldPendingFieldIsNotRead() throws {
+        let json = #"{"enabled": false, "pending": true, "pending_key_id": null, "key_id": null, "network_allowed": true, "sessions": []}"#
+        #expect(try HostJSON.decoder.decode(TerminalStatus.self, from: Data(json.utf8)).pendingKeyID == nil)
     }
 
     @Test func eachFieldChangedBreaksTheProof() async throws {

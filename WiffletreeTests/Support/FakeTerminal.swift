@@ -68,7 +68,7 @@ final class FakeKeyring: TerminalKeyring {
 final class FakeTerminalHost: TerminalHost {
     struct State {
         var enabled = false
-        var pending = false
+        var pendingKeyID: KeyID?
         var keyID: KeyID?
         var networkAllowed = true
         var sessions: [(id: String, openedAt: Int64)] = []
@@ -102,7 +102,7 @@ final class FakeTerminalHost: TerminalHost {
         let state = try call("status")
         if let gate = state.statusGate { for await _ in gate { break } }
         return TerminalStatus.fake(
-            enabled: state.enabled, pending: state.pending, keyID: state.keyID, networkAllowed: state.networkAllowed,
+            enabled: state.enabled, pendingKeyID: state.pendingKeyID, keyID: state.keyID, networkAllowed: state.networkAllowed,
             sessions: state.sessions.map { TerminalSummary.fake($0.id, openedAt: $0.openedAt) })
     }
 
@@ -114,14 +114,14 @@ final class FakeTerminalHost: TerminalHost {
         let state = try call("enroll")
         self.state.withLock {
             $0.enrolled = publicKey
-            if state.enrollment == .waiting { $0.pending = true }
+            if state.enrollment == .waiting { $0.pendingKeyID = KeyID(publicKey: publicKey) }
         }
         return state.enrollment
     }
 
     func forget() async throws {
         _ = try call("forget")
-        state.withLock { ($0.enabled, $0.pending, $0.keyID) = (false, false, nil) }
+        state.withLock { ($0.enabled, $0.pendingKeyID, $0.keyID) = (false, nil, nil) }
     }
 
     func devices() async throws -> [TerminalDevice] { try call("devices").devices }
@@ -204,9 +204,9 @@ actor FakeSurface: TerminalSurface {
 
 extension TerminalStatus {
     static func fake(
-        enabled: Bool = false, pending: Bool = false, keyID: KeyID? = nil, networkAllowed: Bool = true, sessions: [TerminalSummary] = []
+        enabled: Bool = false, pendingKeyID: KeyID? = nil, keyID: KeyID? = nil, networkAllowed: Bool = true, sessions: [TerminalSummary] = []
     ) -> TerminalStatus {
-        TerminalStatus(enabled: enabled, pending: pending, keyID: keyID, networkAllowed: networkAllowed, sessions: sessions)
+        TerminalStatus(enabled: enabled, pendingKeyID: pendingKeyID, keyID: keyID, networkAllowed: networkAllowed, sessions: sessions)
     }
 }
 

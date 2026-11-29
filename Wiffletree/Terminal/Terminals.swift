@@ -40,7 +40,7 @@ final class Terminals {
     func terminal(of host: LiveHost) -> HostTerminal? {
         guard let id = host.paired?.id, let terminal = hosts[id]?.terminal else { return nil }
         if host.isConnected { return host.offersTerminal ? terminal : nil }
-        return terminal.status == nil ? nil : terminal
+        return terminal.wasReached ? terminal : nil
     }
 
     /// Which hosts are connected and offer terminals now. Each that newly does is asked how

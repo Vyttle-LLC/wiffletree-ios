@@ -9,11 +9,11 @@ import WiffletreeKit
 @Observable
 final class HostTerminal {
     enum Setup: Equatable {
-        /// The host has not said yet.
+        /// The host has not said yet, or not lately enough to vouch for a request that waits.
         case unknown
         case off
-        /// A request waits for the human at the host. `hasOurKey` only when the host said so to
-        /// this process, just now.
+        /// A request waits for the human at the host, and the host just said it is this iPhone's
+        /// key or another's. Only a kept key, which the host answered `waiting`, can be ours.
         case waiting(hasOurKey: Bool)
         /// The code was used with another key: decline on the host.
         case alreadyUsed
@@ -31,18 +31,18 @@ final class HostTerminal {
     let hostName: String
     private(set) var status: TerminalStatus?
     private(set) var screen: TerminalScreenModel?
-    private var answer: Answer?
+    /// When the status was asked for; nil once the connection it came over is gone.
+    private var askedAt: ContinuousClock.Instant?
+    private var codeWasUsed = false
+    /// Moves on as time passes, so what is drawn of a status grows old with it.
+    private var tick = 0
     /// Read from the Keychain on each refresh, so drawing a row reads nothing.
     private var key: (id: KeyID, isLost: Bool)?
+    /// Whether the host ever answered, so a dropped connection does not take its screens down.
+    private(set) var wasReached = false
 
-    /// What the host answered this process's enrolment, and when.
-    private struct Answer {
-        let enrollment: TerminalEnrollment
-        let at: Date
-    }
-
-    /// The host forgets a request after this long without an answer.
-    static let requestLifetime: TimeInterval = 10 * 60
+    /// How old a status may be to vouch for the request that waits.
+    static let vouchesFor = Duration.seconds(5)
 
     @ObservationIgnored private let hostID: KeyID
     @ObservationIgnored private let host: any TerminalHost
@@ -50,6 +50,8 @@ final class HostTerminal {
     @ObservationIgnored private let memory: TerminalMemory
     @ObservationIgnored private let deviceID: () -> KeyID?
     @ObservationIgnored private let now: () -> Date
+    /// Counts time asleep, and setting the clock does not move it.
+    @ObservationIgnored private let elapsed: () -> ContinuousClock.Instant
     @ObservationIgnored private let makeSurface: (@MainActor () -> any TerminalSurface)?
     /// Counts what changes the setup, so a status asked for before it is dropped.
     @ObservationIgnored private var changes = 0
@@ -62,6 +64,7 @@ final class HostTerminal {
         memory: TerminalMemory,
         deviceID: @escaping () -> KeyID?,
         now: @escaping () -> Date = Date.init,
+        elapsed: @escaping () -> ContinuousClock.Instant = { .now },
         makeSurface: (@MainActor () -> any TerminalSurface)? = nil
     ) {
         self.hostID = hostID
@@ -71,22 +74,27 @@ final class HostTerminal {
         self.memory = memory
         self.deviceID = deviceID
         self.now = now
+        self.elapsed = elapsed
         self.makeSurface = makeSurface
     }
 
     var setup: Setup {
-        guard let status else { return .unknown }
-        if let answer, now().timeIntervalSince(answer.at) < Self.requestLifetime {
-            switch answer.enrollment {
-            case .waiting: if status.pending { return .waiting(hasOurKey: true) }
-            case .alreadyUsed: return .alreadyUsed
-            case .refused: break
-            }
+        _ = tick
+        if codeWasUsed { return .alreadyUsed }
+        guard let status else { return memory.owesForget(hostID) ? .off : .unknown }
+        if let pending = status.pendingKeyID {
+            guard let askedAt, elapsed() - askedAt <= Self.vouchesFor else { return .unknown }
+            return .waiting(hasOurKey: pending == key?.id)
         }
         if status.enabled, let enrolled = status.keyID, key?.id == enrolled {
             return key?.isLost == true ? .keyLost : .on(enrolled)
         }
-        return status.pending ? .waiting(hasOurKey: false) : .off
+        return .off
+    }
+
+    /// Time passed: what was drawn may be too old by now.
+    func timePassed() {
+        tick += 1
     }
 
     /// Shells this iPhone has open on the host.
@@ -105,19 +113,27 @@ final class HostTerminal {
         do {
             try await forgetIfOwed()
             let before = changes
+            // Its age counts from here: the host may answer any time after, and the reply be slow.
+            let asked = elapsed()
             let status = try await host.status()
+            wasReached = true
             guard before == changes else { return }
+            // Screens ask side by side, and a reply to an earlier asking must not undo a later one.
+            if let askedAt, asked < askedAt { return }
             key = keyring.key(for: hostID).map { ($0.id, $0.isLost) }
-            if !status.pending, case .waiting? = answer?.enrollment { answer = nil }
+            if status.pendingKeyID == nil { codeWasUsed = false }
             self.status = status
+            askedAt = asked
         } catch {
             // Off the host there is nothing new to say; the connection's own row says why.
         }
     }
 
-    /// The connection dropped, so what the host answered over it is no longer fresh.
+    /// The connection dropped, so what the host answered over it is no longer fresh, nor is a
+    /// reply still on its way.
     func disconnected() {
-        if case .waiting? = answer?.enrollment { answer = nil }
+        askedAt = nil
+        changes += 1
     }
 
     // MARK: - Setting up and turning off
@@ -137,11 +153,16 @@ final class HostTerminal {
             switch enrollment {
             case .waiting:
                 try keyring.save(key, for: hostID)
-                changed(answer: enrollment)
+                changed()
                 await refresh()
                 return .asked
             case .alreadyUsed:
-                changed(answer: enrollment)
+                // A key kept from before may be the one the code was used with, and after a
+                // relaunch must not be vouched for. One in force is kept: it still opens Terminal.
+                let kept = keyring.key(for: hostID)?.id
+                if kept == nil || status?.enabled != true || status?.keyID != kept { keyring.delete(for: hostID) }
+                changed()
+                codeWasUsed = true
                 await refresh()
                 return .alreadyUsed
             case .refused(let words):
@@ -170,7 +191,7 @@ final class HostTerminal {
         screen?.leave()
         screen = nil
         key = nil
-        changed(answer: nil)
+        changed()
         await refresh()
     }
 
@@ -181,9 +202,12 @@ final class HostTerminal {
         changes += 1
     }
 
-    private func changed(answer: TerminalEnrollment?) {
+    /// What the host said before no longer tells.
+    private func changed() {
         changes += 1
-        self.answer = answer.map { Answer(enrollment: $0, at: now()) }
+        status = nil
+        askedAt = nil
+        codeWasUsed = false
     }
 
     /// The host was removed from this iPhone.

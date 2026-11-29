@@ -51,9 +51,9 @@
         <h3>Require Face ID for Control?</h3>
         <p>Devices without an allowed key can only read until you allow one here. Choose any that shouldn't need it.</p>
         <div class="pick">
-          <span>Michael's iPhone<small>Key 3f2a·91c0 · Control</small></span><span class="state green"><svg class="i"><use href="#i-check"/></svg>Face ID</span>
-          <span>MacBook Air<small>Control · no key</small></span><span class="segm"><span class="on">Read only</span><span>Not required</span></span>
-          <span>Old iPhone<small>Control · no key</small></span><span class="segm"><span class="on">Read only</span><span>Not required</span></span>
+          <span>Michael's iPhone <span class="hint keyid">6d23aaa2</span><small>Key 3f2a·91c0 · Control</small></span><span class="state green"><svg class="i"><use href="#i-check"/></svg>Face ID</span>
+          <span>MacBook Air <span class="hint keyid">b81f04c9</span><small>Control · no key</small></span><span class="segm"><span class="on">Read only</span><span>Not required</span></span>
+          <span>Old iPhone <span class="hint keyid">2e90d7a5</span><small>Control · no key</small></span><span class="segm"><span class="on">Read only</span><span>Not required</span></span>
         </div>
         <p><b style="color:var(--text)">Not required leaves the door open.</b> Anyone using that device, or with a copy of its key, can run agents here without your face, so the iPhone's check protects little.</p>
         <p><b style="color:var(--text)">Recovery code: saved.</b> Keep this session open until the iPhone has sent one message.</p>
@@ -94,10 +94,10 @@
             <div class="t">Paired devices</div>
             <div class="tbl">
               <span class="hd">Device</span><span class="hd">Can</span><span class="hd">Face ID</span><span class="hd">Last connected</span><span></span>
-              <span>Michael's iPhone<small>Terminal off</small></span><span class="segm"><span class="on">Control</span><span>View only</span></span><span><span class="state green"><svg class="i"><use href="#i-check"/></svg>Key <span class="keyid">3f2a·91c0</span></span><small>Checked 2 min ago · Forget key…</small></span><span>Connected now</span><span class="mbtn danger">Remove</span>
-              <span>MacBook Air</span><span class="segm"><span class="on">Control</span><span>View only</span></span><span><span class="state yellow"><svg class="i"><use href="#i-warn"/></svg>Not required</span><small>Not protected · Change…</small></span><span>Yesterday</span><span class="mbtn danger">Remove</span>
-              <span>Old iPhone</span><span class="segm"><span class="on">Control</span><span>View only</span></span><span><span class="state subtle"><svg class="i"><use href="#i-eye"/></svg>No key</span><small>Reads only · Set up Face ID…</small></span><span>3 weeks ago</span><span class="mbtn danger">Remove</span>
-              <span>Kitchen iPad</span><span class="segm"><span>Control</span><span class="on">View only</span></span><span class="state subtle">View only</span><span>3 days ago</span><span class="mbtn danger">Remove</span>
+              <span>Michael's iPhone <span class="hint keyid">6d23aaa2</span><small>Terminal off</small></span><span class="segm"><span class="on">Control</span><span>View only</span></span><span><span class="state green"><svg class="i"><use href="#i-check"/></svg>Key <span class="keyid">3f2a·91c0</span></span><small>Checked 2 min ago · Forget key…</small></span><span>Connected now</span><span class="mbtn danger">Remove</span>
+              <span>MacBook Air <span class="hint keyid">b81f04c9</span></span><span class="segm"><span class="on">Control</span><span>View only</span></span><span><span class="state yellow"><svg class="i"><use href="#i-warn"/></svg>Not required</span><small>Not protected · Change…</small></span><span>Yesterday</span><span class="mbtn danger">Remove</span>
+              <span>Old iPhone <span class="hint keyid">2e90d7a5</span></span><span class="segm"><span class="on">Control</span><span>View only</span></span><span><span class="state subtle"><svg class="i"><use href="#i-eye"/></svg>No key</span><small>Reads only · Set up Face ID…</small></span><span>3 weeks ago</span><span class="mbtn danger">Remove</span>
+              <span>Kitchen iPad <span class="hint keyid">94c6e1f8</span></span><span class="segm"><span>Control</span><span class="on">View only</span></span><span class="state subtle">View only</span><span>3 days ago</span><span class="mbtn danger">Remove</span>
             </div>
             <div class="mrow"><span class="grow">Recovery code for Michael's iPhone · made today, unused</span><span class="mbtn">New code…</span></div>
             <div class="hint"><b>MacBook Air can control agents without a check, so anyone after your agents would use it.</b></div>
@@ -124,7 +124,7 @@
         </div>
       </div>
     </div>
-    <figcaption><b>M4 · Allow, after the phone's word</b>Follows M1 once a right proof arrives; without one, nothing appears to approve. Allow isn't highlighted, so you read the phone first. It names the full key id, and the host refuses if the request has changed. If a second key is offered with the same code, a line here warns of it. The short id and the address are for information. After a change of faces it is the same, and the old key stays until you allow.</figcaption>
+    <figcaption><b>M4 · Allow, after the phone's word</b>Follows M1 once a right proof arrives; without one, nothing appears to approve. Allow isn't highlighted, so you read the phone first. It names the full key id, and the host refuses if the request has changed. If a second key is offered with the same code, a line here warns of it and Allow is refused for good: Decline and show a new code. The short id and the address are for information. After a change of faces it is the same, and the old key stays until you allow.</figcaption>
   </figure>
 
 </main>

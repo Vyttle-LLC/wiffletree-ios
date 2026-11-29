@@ -1,0 +1,288 @@
+import Foundation
+
+/// A terminal command. Only `HostSession.terminalRequest` sends one.
+protocol TerminalCommand: HostCommand {}
+
+// MARK: - Setting up
+
+/// Whether this device may use terminals, and those it has open.
+struct TerminalStatusCommand: TerminalCommand {
+    typealias Reply = TerminalStatus
+    static let type = "terminal_status"
+}
+
+/// An open terminal.
+public struct TerminalSummary: Decodable, Equatable, Sendable {
+    public let terminalID: String
+    /// Unix milliseconds.
+    public let openedAt: Int64
+    /// Whether a connection is attached to it.
+    public let attached: Bool
+    /// When it ends unless a connection attaches, in Unix milliseconds.
+    public let endsAt: Int64?
+
+    private enum CodingKeys: String, CodingKey { case terminalID = "terminalId", openedAt, attached, endsAt }
+}
+
+public struct TerminalStatus: Decodable, Equatable, Sendable {
+    /// Whether this device's Terminal switch is on.
+    public let enabled: Bool
+    /// Whether a request to use a key waits for the human at the host.
+    public let pending: Bool
+    /// The enrolled key in force, never the pending one.
+    public let keyID: KeyID?
+    /// Whether this connection comes from a network the host allows terminals from.
+    public let networkAllowed: Bool
+    public let sessions: [TerminalSummary]
+
+    private enum CodingKeys: String, CodingKey { case enabled, pending, keyID = "keyId", networkAllowed, sessions }
+}
+
+/// Asks the human at the host to let this device use terminals with a key, proving the scan of the
+/// code the host shows. A key already enrolled stays in force until the new one is allowed.
+struct TerminalEnrollCommand: TerminalCommand {
+    enum Reply: Decodable, Sendable {
+        case waiting
+        case alreadyUsed
+
+        private enum CodingKeys: String, CodingKey { case waiting, alreadyUsed }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            // First, so the host is never said to have this key in doubt.
+            if container.contains(.alreadyUsed) {
+                self = .alreadyUsed
+            } else if container.contains(.waiting) {
+                self = .waiting
+            } else {
+                throw DecodingError.keyNotFound(CodingKeys.waiting, .init(codingPath: decoder.codingPath, debugDescription: "No known result"))
+            }
+        }
+    }
+
+    static let type = "terminal_enroll"
+    /// SEC1 uncompressed, 65 bytes.
+    let publicKey: TerminalBytes
+    let proof: TerminalBytes
+}
+
+/// Forgets this device's key and request, turns its switch off and ends its terminals.
+struct TerminalForgetCommand: TerminalCommand {
+    typealias Reply = NoReply
+    static let type = "terminal_forget"
+}
+
+// MARK: - Cutting a device off
+
+/// Every device's terminals.
+struct TerminalDevicesCommand: TerminalCommand {
+    struct Reply: Decodable, Sendable {
+        let devices: [TerminalDevice]
+    }
+    static let type = "terminal_devices"
+}
+
+/// A device paired with the host, and its open terminals.
+public struct TerminalDevice: Decodable, Equatable, Sendable {
+    public let deviceID: KeyID
+    public let name: String
+    /// Whether its Terminal switch is on.
+    public let enabled: Bool
+    public let sessions: [TerminalSummary]
+
+    private enum CodingKeys: String, CodingKey { case deviceID = "deviceId", name, enabled, sessions }
+}
+
+/// Ends a device's terminal or, with none named, turns its Terminal off.
+struct TerminalTurnOffCommand: TerminalCommand {
+    typealias Reply = NoReply
+    static let type = "terminal_turn_off"
+    let deviceID: KeyID
+    let terminalID: String?
+
+    private enum CodingKeys: String, CodingKey { case deviceID = "deviceId", terminalID = "terminalId" }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(deviceID, forKey: .deviceID)
+        // Null, not absent, when it is the whole device.
+        try container.encode(terminalID, forKey: .terminalID)
+    }
+}
+
+// MARK: - A session, which `TerminalSession` drives
+
+/// How many columns and rows the view shows, each 1 to 1000 as the host accepts.
+public struct TerminalSize: Equatable, Sendable {
+    public let cols: Int
+    public let rows: Int
+
+    public init(cols: Int, rows: Int) {
+        self.cols = min(max(cols, 1), 1000)
+        self.rows = min(max(rows, 1), 1000)
+    }
+}
+
+/// A nonce to sign, good for one attempt on this connection within 60 seconds.
+struct TerminalNonceCommand: TerminalCommand {
+    struct Reply: Decodable, Sendable {
+        let nonce: TerminalBytes
+    }
+    static let type = "terminal_nonce"
+}
+
+struct TerminalOpenCommand: TerminalCommand {
+    struct Opened: Decodable, Sendable {
+        let terminalID: String
+        let resumeToken: TerminalBytes
+        private enum CodingKeys: String, CodingKey { case terminalID = "terminalId", resumeToken }
+    }
+
+    enum Reply: Decodable, Sendable {
+        case opened(Opened)
+        case faceIDNeeded
+
+        private enum CodingKeys: String, CodingKey { case opened, faceIdNeeded }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            if container.contains(.faceIdNeeded) {
+                self = .faceIDNeeded
+            } else {
+                self = .opened(try container.decode(Opened.self, forKey: .opened))
+            }
+        }
+    }
+
+    static let type = "terminal_open"
+    let nonce: TerminalBytes
+    let signature: TerminalBytes
+    let cols: Int
+    let rows: Int
+}
+
+/// Attaches this connection, with either a resume token or a nonce and its signature.
+struct TerminalAttachCommand: TerminalCommand {
+    enum Proof: Sendable {
+        case token(TerminalBytes)
+        case signature(TerminalBytes, nonce: TerminalBytes)
+    }
+
+    struct Attached: Decodable, Sendable {
+        /// Where replay starts: later than asked when output was lost.
+        let from: UInt64
+        let nextInput: UInt64
+        let resumeToken: TerminalBytes
+    }
+
+    enum Reply: Decodable, Sendable {
+        case attached(Attached)
+        case ended(TerminalEnd)
+        case faceIDNeeded
+
+        private enum CodingKeys: String, CodingKey { case attached, ended, faceIdNeeded }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            if container.contains(.faceIdNeeded) {
+                self = .faceIDNeeded
+            } else if container.contains(.ended) {
+                self = .ended(try container.decode(TerminalEnd.self, forKey: .ended))
+            } else {
+                self = .attached(try container.decode(Attached.self, forKey: .attached))
+            }
+        }
+    }
+
+    static let type = "terminal_attach"
+    let terminalID: String
+    let from: UInt64
+    let size: TerminalSize
+    let proof: Proof
+
+    private enum CodingKeys: String, CodingKey { case terminalID = "terminalId", from, cols, rows, nonce, signature, resumeToken }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(terminalID, forKey: .terminalID)
+        try container.encode(from, forKey: .from)
+        try container.encode(size.cols, forKey: .cols)
+        try container.encode(size.rows, forKey: .rows)
+        switch proof {
+        case .token(let token):
+            try container.encode(token, forKey: .resumeToken)
+        case .signature(let signature, let nonce):
+            try container.encode(nonce, forKey: .nonce)
+            try container.encode(signature, forKey: .signature)
+        }
+    }
+}
+
+struct TerminalInputCommand: TerminalCommand {
+    struct Reply: Decodable, Sendable {
+        let nextInput: UInt64
+        /// The host had no room for it, and applied nothing.
+        let full: Bool
+    }
+    static let type = "terminal_input"
+    let terminalID: String
+    let seq: UInt64
+    let bytes: TerminalBytes
+
+    private enum CodingKeys: String, CodingKey { case terminalID = "terminalId", seq, bytes }
+}
+
+struct TerminalResizeCommand: TerminalCommand {
+    typealias Reply = NoReply
+    static let type = "terminal_resize"
+    let terminalID: String
+    let cols: Int
+    let rows: Int
+
+    private enum CodingKeys: String, CodingKey { case terminalID = "terminalId", cols, rows }
+}
+
+/// Tells the host how much was drawn, so it goes on reading the shell's output.
+struct TerminalAckCommand: TerminalCommand {
+    typealias Reply = NoReply
+    static let type = "terminal_ack"
+    let terminalID: String
+    let offset: UInt64
+
+    private enum CodingKeys: String, CodingKey { case terminalID = "terminalId", offset }
+}
+
+struct TerminalCloseCommand: TerminalCommand {
+    typealias Reply = NoReply
+    static let type = "terminal_close"
+    let terminalID: String
+
+    private enum CodingKeys: String, CodingKey { case terminalID = "terminalId" }
+}
+
+/// Why a terminal was not set up, did not open, attach or take input, when the host gave no words for it.
+public enum TerminalError: Error, Equatable, Sendable {
+    /// The host did not accept the signature.
+    case faceIDNeeded
+    /// The host allows no terminal from this network, so Face ID was not asked.
+    case networkNotAllowed
+    /// As much as may wait for the host already does; none of it was taken.
+    case inputFull
+    /// What was scanned is not a code for setting Terminal up.
+    case notASetupCode
+    case setupCodeForAnotherHost
+    case setupCodeForAnotherDevice
+}
+
+extension TerminalError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .faceIDNeeded: "Face ID is needed again."
+        case .networkNotAllowed: "Connect to your VPN to use Terminal."
+        case .inputFull: "The terminal isn't taking any more input yet."
+        case .notASetupCode: "That isn't a code for setting up Terminal."
+        case .setupCodeForAnotherHost: "That code is for another Mac."
+        case .setupCodeForAnotherDevice: "That code is for another device."
+        }
+    }
+}

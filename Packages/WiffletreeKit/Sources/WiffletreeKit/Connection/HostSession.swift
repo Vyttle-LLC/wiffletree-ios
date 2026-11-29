@@ -6,14 +6,28 @@ import Foundation
 actor HostSession {
     let welcome: Welcome
     let level: AccessLevel
+    nonisolated let hostID: KeyID
+    nonisolated let deviceID: KeyID
     private let channel: any MessageChannel
     private let onEvent: @Sendable (HostEvent) -> Void
     private var pending: [String: CheckedContinuation<Data, any Error>] = [:]
+    private var terminalInboxes: [UUID: TerminalInbox] = [:]
+    /// Inboxes told where among the messages the reply to a request came.
+    private var replyMarks: [String: AsyncStream<TerminalInbox.Item>.Continuation] = [:]
     private var endedWith: ConnectionError?
     private var reader: Task<ConnectionError, Never>?
 
-    private init(channel: any MessageChannel, welcome: Welcome, level: AccessLevel, onEvent: @escaping @Sendable (HostEvent) -> Void) {
+    private init(
+        channel: any MessageChannel,
+        hostID: KeyID,
+        deviceID: KeyID,
+        welcome: Welcome,
+        level: AccessLevel,
+        onEvent: @escaping @Sendable (HostEvent) -> Void
+    ) {
         self.channel = channel
+        self.hostID = hostID
+        self.deviceID = deviceID
         self.welcome = welcome
         self.level = level
         self.onEvent = onEvent
@@ -34,7 +48,8 @@ actor HostSession {
             guard let welcome = answer.welcome else {
                 throw .incompatible(hostVersion: answer.refused?.hostVersion ?? "unknown")
             }
-            let session = HostSession(channel: channel, welcome: welcome, level: level, onEvent: onEvent)
+            let session = HostSession(
+                channel: channel, hostID: host.id, deviceID: deviceKey.id, welcome: welcome, level: level, onEvent: onEvent)
             await session.startReading()
             return session
         } catch {
@@ -57,11 +72,37 @@ actor HostSession {
         }
     }
 
-    /// Sends `command` and waits for the response with its id.
+    /// Sends `command` and waits for the response with its id. Refuses a terminal's command,
+    /// whatever type it is written as: only `terminalRequest` sends those.
     func request<Command: HostCommand>(_ command: Command) async throws(ConnectionError) -> Command.Reply {
+        let line = requestLine(command)
+        guard !line.type.hasPrefix("terminal_") else { throw .terminalNotOffered }
+        return try await send(line)
+    }
+
+    /// Sends a terminal's command, only to a host that offers terminals. `inbox` is told where
+    /// the reply came among its messages, refused or not.
+    func terminalRequest<Command: TerminalCommand>(_ command: Command, marking inbox: TerminalInbox? = nil) async throws(ConnectionError) -> Command.Reply {
+        let line = requestLine(command)
+        replyMarks[line.id] = inbox?.sink
+        // Unless the reply's frame already did.
+        defer { markReply(to: line.id) }
+        guard welcome.capabilities.contains("terminal") else { throw .terminalNotOffered }
+        return try await send(line)
+    }
+
+    private func markReply(to id: String) {
+        replyMarks.removeValue(forKey: id)?.yield(.reply)
+    }
+
+    private func requestLine<Command: HostCommand>(_ command: Command) -> RequestLine<Command> {
+        RequestLine(version: welcome.protocol, id: UUID().uuidString, command: command)
+    }
+
+    private func send<Command: HostCommand>(_ request: RequestLine<Command>) async throws(ConnectionError) -> Command.Reply {
         if let endedWith { throw endedWith }
-        let id = UUID().uuidString
-        guard let line = try? HostJSON.encoder.encode(RequestLine(version: welcome.protocol, id: id, command: command)) else {
+        let id = request.id
+        guard let line = try? HostJSON.encoder.encode(request) else {
             throw .unexpectedMessage("could not encode \(Command.type)")
         }
         let response: Data
@@ -108,6 +149,20 @@ actor HostSession {
         await reader?.value ?? endedWith ?? .closed
     }
 
+    /// Delivers terminal messages from now on, and stops the inbox when the connection drops.
+    func deliverTerminalMessages(to inbox: TerminalInbox) {
+        guard endedWith == nil else { return inbox.stop() }
+        let id = UUID()
+        terminalInboxes[id] = inbox
+        inbox.sink.onTermination = { [weak self] _ in
+            Task { await self?.removeTerminalInbox(id) }
+        }
+    }
+
+    private func removeTerminalInbox(_ id: UUID) {
+        terminalInboxes[id] = nil
+    }
+
     func close() {
         channel.close()
     }
@@ -124,23 +179,28 @@ actor HostSession {
                 endedWith = error
                 for continuation in pending.values { continuation.resume(throwing: error) }
                 pending = [:]
+                for inbox in terminalInboxes.values { inbox.stop() }
+                terminalInboxes = [:]
                 return error
             }
         }
     }
 
-    /// Routes one frame: an event to `onEvent`, a response to its request. Frames this client
-    /// cannot read are skipped.
+    /// Routes one frame: an event to `onEvent`, a terminal's message to the terminals, a response
+    /// to its request. Frames this client cannot read are skipped.
     private func deliver(_ text: String) {
         guard let frame = try? HostJSON.decoder.decode(InboundFrame.self, from: Data(text.utf8)) else { return }
         if let event = frame.event {
             onEvent(event)
+        } else if let message = frame.terminalMessage {
+            for inbox in terminalInboxes.values { inbox.deliver(message) }
         } else if let id = frame.id {
             resolve(id, with: frame.error.map { .failure(ConnectionError.commandFailed($0)) } ?? .success(Data(text.utf8)))
         }
     }
 
     private func resolve(_ id: String, with result: Result<Data, ConnectionError>) {
+        markReply(to: id)
         pending.removeValue(forKey: id)?.resume(with: result.mapError { $0 })
     }
 }

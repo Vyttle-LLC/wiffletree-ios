@@ -92,23 +92,40 @@ public final class RemoteHostConnection: HostConnection {
         var cursor: Cursor?
         /// Requests waiting for the try in progress.
         var waiters: [UUID: CheckedContinuation<HostSession, any Error>] = [:]
+        /// Terminals waiting for the next connection, over as many tries as it takes.
+        var terminalWaiters: [CheckedContinuation<HostSession, any Error>] = []
+        /// Told once when the connection stops for good.
+        var stopObservers: [UUID: @Sendable (ConnectionError) -> Void] = [:]
         var runner: Task<Void, Never>?
         /// The pause before the next try, which `reconnectNow` cuts short.
         var pause: Task<Void, Never>?
         /// `reconnectNow` came with no session and no pause yet: skip the next pause.
         var retryNow = false
+
+        mutating func takeWaiters(withTerminals: Bool) -> [CheckedContinuation<HostSession, any Error>] {
+            var taken = Array(waiters.values)
+            waiters = [:]
+            if withTerminals {
+                taken += terminalWaiters
+                terminalWaiters = []
+            }
+            return taken
+        }
     }
 
     /// Starts connecting at once. Call `close()` when done; until then the connection keeps
-    /// trying.
+    /// trying. `terminals` is the only way to this host's terminals: the connection itself
+    /// refuses their commands, so whoever holds it for anything else cannot reach them.
     public init(
         host: PairedHost,
         deviceKey: DeviceKey,
         store: any PairedHostStore,
         appVersion: String,
         dialer: any ChannelDialer = NetworkDialer(),
-        options: Options = Options()
+        options: Options = Options(),
+        terminals: TerminalAccess? = nil
     ) {
+        defer { terminals?.run(over: self) }
         (events, eventSink) = AsyncStream.makeStream()
         (states, stateSink) = AsyncStream.makeStream()
         self.deviceKey = deviceKey
@@ -134,6 +151,57 @@ public final class RemoteHostConnection: HostConnection {
         try await currentSession().request(command)
     }
 
+    /// The live connection for a terminal to run over, or why there is none, as `request` waits
+    /// for it.
+    func terminalLink() async throws -> HostSession {
+        try await currentSession()
+    }
+
+    /// `terminalLink`, waiting for as many tries as it takes to connect, and for a connection
+    /// other than `dropped`.
+    func terminalLink(after dropped: HostSession?) async throws -> HostSession {
+        try await withCheckedThrowingContinuation { continuation in
+            let ready: Result<HostSession, ConnectionError>? = shared.withLock { shared in
+                if let session = shared.session, session !== dropped { return .success(session) }
+                switch shared.state {
+                case .failed(let error): return .failure(error)
+                case .closed: return .failure(.closed)
+                case .connecting, .connected, .waiting:
+                    shared.terminalWaiters.append(continuation)
+                    return nil
+                }
+            }
+            if let ready { continuation.resume(with: ready.mapError { $0 }) }
+        }
+    }
+
+    /// Why the connection stopped for good; nil while it has not.
+    var stopped: ConnectionError? {
+        shared.withLock { Self.stopped($0.state) }
+    }
+
+    private static func stopped(_ state: ConnectionState) -> ConnectionError? {
+        switch state {
+        case .failed(let error): error
+        case .closed: .closed
+        case .connecting, .connected, .waiting: nil
+        }
+    }
+
+    /// Tells `observer` once the connection stops for good, at once if it has.
+    func observeStop(_ id: UUID, _ observer: @escaping @Sendable (ConnectionError) -> Void) {
+        let stopped = shared.withLock { shared -> ConnectionError? in
+            let stopped = Self.stopped(shared.state)
+            if stopped == nil { shared.stopObservers[id] = observer }
+            return stopped
+        }
+        if let stopped { observer(stopped) }
+    }
+
+    func removeStopObserver(_ id: UUID) {
+        shared.withLock { _ = $0.stopObservers.removeValue(forKey: id) }
+    }
+
     public func reconnectNow() {
         let (session, pause) = shared.withLock { shared in
             if shared.session == nil && shared.pause == nil { shared.retryNow = true }
@@ -149,8 +217,9 @@ public final class RemoteHostConnection: HostConnection {
     public func close() {
         let (runner, session) = shared.withLock { ($0.runner, $0.session) }
         runner?.cancel()
-        Task { await session?.close() }
+        // First, so whoever loses the session finds the connection stopped.
         settle(.closed, waitersGet: .failure(.closed))
+        Task { await session?.close() }
         eventSink.finish()
         stateSink.finish()
     }
@@ -231,8 +300,7 @@ public final class RemoteHostConnection: HostConnection {
             shared.session = session
             shared.state = connected
             shared.retryNow = false
-            defer { shared.waiters = [:] }
-            return Array(shared.waiters.values)
+            return shared.takeWaiters(withTerminals: true)
         }
         guard let waiters else {
             await session.close()
@@ -291,11 +359,18 @@ public final class RemoteHostConnection: HostConnection {
             guard shared.state != .closed else { return nil }
             shared.state = state
             guard result != nil else { return [] }
-            defer { shared.waiters = [:] }
-            return Array(shared.waiters.values)
+            if case .waiting = state { return shared.takeWaiters(withTerminals: false) }
+            return shared.takeWaiters(withTerminals: true)
         }
         guard let waiters else { return }
         stateSink.yield(state)
+        if let error = Self.stopped(state) {
+            let observers = shared.withLock { shared in
+                defer { shared.stopObservers = [:] }
+                return Array(shared.stopObservers.values)
+            }
+            for observer in observers { observer(error) }
+        }
         if let result {
             for waiter in waiters { waiter.resume(with: result.mapError { $0 }) }
         }

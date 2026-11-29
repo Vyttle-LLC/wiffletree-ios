@@ -18,6 +18,10 @@ actor FakeHost {
     var ignoresPings = false
     /// Answers `subscribe` with an error.
     var refusesSubscribe = false
+    /// What `welcome` says it offers.
+    var capabilities = ["events", "files"]
+    /// The terminals, in `FakeHostTerminals.swift`.
+    var terminals = FakeTerminals()
 
     private(set) var devices: [KeyID: Data] = [:]
     private(set) var deviceNames: [String] = []
@@ -74,6 +78,7 @@ actor FakeHost {
         for connection in connections { connection.close() }
         connections = []
         subscribers = []
+        terminals.detachAll()
     }
 
     /// Drops every connection, then records events no device is subscribed to see.
@@ -144,21 +149,23 @@ actor FakeHost {
         precondition(hello["hello"] != nil)
         try await channel.send(Self.line(["welcome": [
             "protocol": 2, "host_id": id.hex, "host_version": "0.9.0", "epoch": epoch,
-            "capabilities": ["events", "files"], "binary": "/usr/local/bin/wiffletree-host", "added_later": true
+            "capabilities": capabilities, "binary": "/usr/local/bin/wiffletree-host", "added_later": true
         ]]))
         while true {
             let request = try JSONSerialization.jsonObject(with: Data(try await channel.receive().utf8)) as! [String: Any]
-            try await handle(request, on: channel)
+            try await handle(request, from: deviceID, on: channel)
         }
     }
 
-    private func handle(_ request: [String: Any], on channel: PipeEnd) async throws {
+    private func handle(_ request: [String: Any], from device: KeyID, on channel: PipeEnd) async throws {
         let id = request["id"] as! String
         let command = request["command"] as! [String: Any]
         let type = command["type"] as! String
         commands.append(type)
         let reply: [String: Any]
         switch type {
+        case _ where type.hasPrefix("terminal_"):
+            return try await terminalCommand(type, command, id: id, from: device, on: channel)
         case "subscribe" where refusesSubscribe:
             reply = ["version": 2, "id": id, "result": NSNull(), "error": "No events today"]
         case "subscribe":
@@ -219,7 +226,7 @@ actor FakeHost {
         return json
     }
 
-    private static func line(_ value: Any) -> String {
+    static func line(_ value: Any) -> String {
         String(decoding: try! JSONSerialization.data(withJSONObject: value), as: UTF8.self)
     }
 

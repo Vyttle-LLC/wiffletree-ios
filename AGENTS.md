@@ -16,6 +16,7 @@ SwiftUI, Swift 6 strict concurrency, iOS 26+. One XcodeGen project; the app targ
   - `QRPayload`, `QRPairing` — parsing the pairing QR code and the device's side of the `qr` method. The iPhone does not implement the `code` (SPAKE2) method.
   - `KeyStore` — `KeychainKeyStore` for the app, `InMemoryKeyStore` for tests.
   - `Connection/` — the network client. `NetworkDialer` opens TLS 1.3 pinned to the host's key and a WebSocket (Network.framework); `AddressRace` tries a host's addresses at once with the key-change rules; `HostPairer` pairs by `qr` on `/pair` and keeps the host in a `PairedHostStore`; `RemoteHostConnection` answers the `/v1` challenge, says `Hello`, sends typed `HostCommand`s, streams events and reconnects with the last cursor. `HostConnection` is the protocol a demo host can implement too. `HostModels` and `HostCommands` hold only what the first screens need; unknown fields, states and event kinds are tolerated.
+  - `Terminal/` — the device's side of the terminal protocol. `TerminalAccess` is the only way in: a `HostConnection` refuses terminal commands, so code that holds one, such as for files or web content, cannot reach a shell. Keep it, the sessions and the signer out of `LiveHost`, the environment, storage and URL handlers. `TerminalSession` drives one shell across reconnects; `TerminalSignature` builds the bytes a `TerminalSigner` signs. Anything typed, shown or secret is a `TerminalBytes`, which never prints its contents.
   - `Demo/` — `DemoHostConnection`, the built-in "Demo Mac" (App Review's demo mode): `DemoSeed`'s workspace in memory, no network, canned replies after an injectable delay, events with the real cursor rules. Commands it cannot simulate fail with "Not available in the demo." Keep the seed telling the story of `design/mockups/`.
 - **`WiffletreeDesignSystem`** — the Tidal tokens (`Tidal`, light and dark, from `design/mockups/styles.css`) and the shared components: buttons, chips, badges, the demo tag, status labels, icon tiles, the symbol. SwiftUI, iOS only.
 - **`GhosttyTerminal`** — Ghostty's terminal engine, libghostty-vt, behind a Swift API: `Terminal` (an actor, off the main thread), its `Limits`, `Snapshot` to draw, keys, mouse, paste, selection and `Notice`s. No UIKit, and no C type leaves it. The limits match `crates/ghostty-vt` in the host's repository; change both together. `README.md` there says how to bump the pinned release.
@@ -53,7 +54,7 @@ Simulators use the Mac's resources until they are shut down, so never leave your
 
 ## Conventions
 
-- `Packages/WiffletreeKit/Tests/WiffletreeKitTests/Fixtures/pairing_vectors.json` is a byte-for-byte copy of the host's fixture; never edit it. If the host's vectors change, copy them again and update the source commit noted in `PairingVectorTests.swift`.
+- `pairing_vectors.json` and `terminal_vectors.json` in `Packages/WiffletreeKit/Tests/WiffletreeKitTests/Fixtures/` are byte-for-byte copies of the host's fixtures; never edit them. If the host's vectors change, copy them again and update the source commit noted in `PairingVectorTests.swift` or `TerminalVectorTests.swift`.
 - Binary values in protocol JSON are standard base64 unless the protocol says hex.
 - No secrets in the repository; the repository is public. The device key lives only in the Keychain, this device only.
 - Commits: no `Co-Authored-By` trailers.

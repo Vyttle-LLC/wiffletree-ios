@@ -36,8 +36,7 @@ public enum Pairing {
     public static func transcript(hostKey: Data, deviceKey: Data, deviceName: String, hostName: String) -> Data {
         var transcript = Data("wiffletree-pair-v1".utf8)
         for field in [hostKey, deviceKey, Data(Self.deviceName(deviceName).utf8), Data(hostName.utf8)] {
-            withUnsafeBytes(of: UInt32(field.count).bigEndian) { transcript.append(contentsOf: $0) }
-            transcript.append(field)
+            transcript.appendWithLength(field)
         }
         return transcript
     }
@@ -57,5 +56,13 @@ public enum Pairing {
     /// device's ids as raw bytes.
     public static func challengeMessage(challenge: Data, hostID: KeyID, deviceID: KeyID) -> Data {
         Data("wiffletree-challenge-v1".utf8) + challenge + hostID.bytes + deviceID.bytes
+    }
+}
+
+extension Data {
+    /// Appends `field` behind its length as 4 bytes big-endian, as signed messages hold fields.
+    mutating func appendWithLength(_ field: Data) {
+        Swift.withUnsafeBytes(of: UInt32(field.count).bigEndian) { append(contentsOf: $0) }
+        append(field)
     }
 }

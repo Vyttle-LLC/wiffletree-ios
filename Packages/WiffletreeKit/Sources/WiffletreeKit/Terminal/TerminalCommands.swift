@@ -38,17 +38,32 @@ public struct TerminalStatus: Decodable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey { case enabled, pending, keyID = "keyId", networkAllowed, sessions }
 }
 
-/// Asks the human at the host to let this device use terminals with a key. It replaces the
-/// device's earlier request; a key already enrolled stays in force until the new one is allowed.
+/// Asks the human at the host to let this device use terminals with a key, proving the scan of the
+/// code the host shows. A key already enrolled stays in force until the new one is allowed.
 struct TerminalEnrollCommand: TerminalCommand {
-    struct Reply: Decodable, Sendable {
-        let keyID: KeyID
-        private enum CodingKeys: String, CodingKey { case keyID = "keyId" }
+    enum Reply: Decodable, Sendable {
+        case waiting
+        case alreadyUsed
+
+        private enum CodingKeys: String, CodingKey { case waiting, alreadyUsed }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            // First, so the host is never said to have this key in doubt.
+            if container.contains(.alreadyUsed) {
+                self = .alreadyUsed
+            } else if container.contains(.waiting) {
+                self = .waiting
+            } else {
+                throw DecodingError.keyNotFound(CodingKeys.waiting, .init(codingPath: decoder.codingPath, debugDescription: "No known result"))
+            }
+        }
     }
 
     static let type = "terminal_enroll"
     /// SEC1 uncompressed, 65 bytes.
     let publicKey: TerminalBytes
+    let proof: TerminalBytes
 }
 
 /// Forgets this device's key and request, turns its switch off and ends its terminals.
@@ -245,7 +260,7 @@ struct TerminalCloseCommand: TerminalCommand {
     private enum CodingKeys: String, CodingKey { case terminalID = "terminalId" }
 }
 
-/// Why a terminal did not open, attach or take input, when the host gave no words for it.
+/// Why a terminal was not set up, did not open, attach or take input, when the host gave no words for it.
 public enum TerminalError: Error, Equatable, Sendable {
     /// The host did not accept the signature.
     case faceIDNeeded
@@ -253,6 +268,10 @@ public enum TerminalError: Error, Equatable, Sendable {
     case networkNotAllowed
     /// As much as may wait for the host already does; none of it was taken.
     case inputFull
+    /// What was scanned is not a code for setting Terminal up.
+    case notASetupCode
+    case setupCodeForAnotherHost
+    case setupCodeForAnotherDevice
 }
 
 extension TerminalError: LocalizedError {
@@ -261,6 +280,9 @@ extension TerminalError: LocalizedError {
         case .faceIDNeeded: "Face ID is needed again."
         case .networkNotAllowed: "Connect to your VPN to use Terminal."
         case .inputFull: "The terminal isn't taking any more input yet."
+        case .notASetupCode: "That isn't a code for setting up Terminal."
+        case .setupCodeForAnotherHost: "That code is for another Mac."
+        case .setupCodeForAnotherDevice: "That code is for another device."
         }
     }
 }

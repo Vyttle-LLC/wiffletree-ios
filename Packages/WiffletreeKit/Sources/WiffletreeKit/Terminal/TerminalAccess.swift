@@ -37,13 +37,26 @@ public final class TerminalAccess: Sendable {
         try await connection().terminalLink().terminalRequest(TerminalStatusCommand())
     }
 
-    /// Asks the human at the host to let this device use terminals with a key, and returns its
-    /// id. It replaces the device's earlier request; a key already enrolled stays in force until
-    /// the new one is allowed.
+    /// Asks the human at the host to let this device use terminals with a key, proving the scan of
+    /// the code the host shows. A code for another host or device throws, and nothing is sent. A
+    /// key already enrolled stays in force until the new one is allowed.
     ///
-    /// - Parameter publicKey: SEC1 uncompressed, 65 bytes.
-    public func enroll(publicKey: Data) async throws -> KeyID {
-        try await connection().terminalLink().terminalRequest(TerminalEnrollCommand(publicKey: TerminalBytes(publicKey))).keyID
+    /// - Parameters:
+    ///   - scanned: The text of the QR code as the camera read it, never pasted or typed.
+    ///   - publicKey: SEC1 uncompressed, 65 bytes.
+    public func enroll(scanned: String, publicKey: Data) async throws -> TerminalEnrollment {
+        let code = try TerminalSetupCode(scanned: scanned)
+        let link = try await connection().terminalLink()
+        try code.check(hostID: link.hostID, deviceID: link.deviceID)
+        let command = TerminalEnrollCommand(publicKey: TerminalBytes(publicKey), proof: TerminalBytes(code.proof(publicKey: publicKey)))
+        do throws(ConnectionError) {
+            switch try await link.terminalRequest(command) {
+            case .waiting: return .waiting
+            case .alreadyUsed: return .alreadyUsed
+            }
+        } catch .commandFailed(let words) {
+            return .refused(words)
+        }
     }
 
     /// Forgets this device's key and request, turns its switch off and ends its terminals.

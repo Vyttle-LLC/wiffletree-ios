@@ -36,7 +36,22 @@ struct FakeTerminals {
     /// The monotonic clock tokens expire by.
     var now = Duration.zero
     var key: Data?
-    var pendingKey: Data?
+    /// The code the host shows to set a device up, until it is closed, forgotten or answered.
+    struct Setup {
+        let secret: Data
+        let device: KeyID
+        let openedAt: Duration
+        /// The key of the first right proof, which spent the secret.
+        var key: Data?
+        var requestedAt = Duration.zero
+        /// Another key came with a right proof, which the host's card warns of.
+        var otherKeyOffered = false
+    }
+    static let codeLife = Duration.seconds(120)
+    static let answerLimit = Duration.seconds(600)
+    var setup: Setup?
+    /// Every enrolment that came, as its fields.
+    var enrolments: [[String: String]] = []
     var nonces: [ObjectIdentifier: Data] = [:]
     var sessions: [String: Session] = [:]
     /// Sessions that ended while detached.
@@ -89,9 +104,36 @@ extension FakeHost {
     }
 
     func allowPendingKey() {
-        terminals.key = terminals.pendingKey
-        terminals.pendingKey = nil
+        terminals.key = terminals.setup!.key!
+        terminals.setup = nil
         terminals.enabled = true
+    }
+
+    /// The host shows a setup code for `device`, voiding any before it with its request.
+    func openSetup(secret: Data, for device: KeyID) -> String {
+        terminals.setup = .init(secret: secret, device: device, openedAt: terminals.now)
+        return Self.line(["terminal_secret": secret.base64EncodedString(), "host_id": id.hex, "device_id": device.hex])
+    }
+
+    /// The proof is put together here, not by the code under test.
+    private func enroll(key: Data?, proof: Data?, from device: KeyID) throws -> String {
+        let refusal = Refusal(words: "That code no longer works. Show a new one on \(name)")
+        guard let setup = terminals.setup, setup.device == device, let key, let proof else { throw refusal }
+        let life = setup.key == nil ? setup.openedAt + FakeTerminals.codeLife : setup.requestedAt + FakeTerminals.answerLimit
+        guard terminals.now < life else { throw refusal }
+        var message = Data("wiffletree-terminal-enroll-v1".utf8)
+        for field in [key, id.bytes, device.bytes] { message += [0, 0, 0, UInt8(field.count)] + field }
+        guard key.count == 65, HMAC<SHA256>.isValidAuthenticationCode(proof, authenticating: message, using: SymmetricKey(data: setup.secret))
+        else { throw refusal }
+        guard let first = setup.key else {
+            let now = terminals.now
+            terminals.setup!.key = key
+            terminals.setup!.requestedAt = now
+            return "waiting"
+        }
+        guard first != key else { return "waiting" }
+        terminals.setup!.otherKeyOffered = true
+        return "already_used"
     }
 
     func setTerminals(_ change: @Sendable (inout FakeTerminals) -> Void) {
@@ -174,11 +216,11 @@ extension FakeHost {
             case "terminal_status":
                 return try await answer(status())
             case "terminal_enroll":
-                terminals.pendingKey = data("public_key")
-                return try await answer(["key_id": KeyID(publicKey: terminals.pendingKey!).hex])
+                terminals.enrolments.append(command.compactMapValues { $0 as? String })
+                return try await answer([try enroll(key: data("public_key"), proof: data("proof"), from: device): [String: Any]()])
             case "terminal_forget":
                 terminals.key = nil
-                terminals.pendingKey = nil
+                terminals.setup = nil
                 terminals.enabled = false
                 for session in terminals.sessions.keys { await endTerminal(session, reason: "revoked") }
                 return try await answer()
@@ -344,7 +386,7 @@ extension FakeHost {
 
     private func status() -> [String: Any] {
         [
-            "enabled": terminals.enabled, "pending": terminals.pendingKey != nil,
+            "enabled": terminals.enabled, "pending": terminals.setup?.key != nil,
             "key_id": terminals.key.map { KeyID(publicKey: $0).hex as Any } ?? NSNull(), "network_allowed": terminals.networkAllowed,
             "sessions": summaries(),
             "a_field_from_the_future": true

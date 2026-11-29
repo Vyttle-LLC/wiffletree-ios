@@ -23,10 +23,3 @@ enum TerminalSignature {
         return message
     }
 }
-
-extension KeyID {
-    /// A terminal key's id as the iPhone and the host both show it, such as `3f2a·91c0`.
-    public var terminalKeyName: String {
-        "\(hex.prefix(4))·\(hex.dropFirst(4).prefix(4))"
-    }
-}

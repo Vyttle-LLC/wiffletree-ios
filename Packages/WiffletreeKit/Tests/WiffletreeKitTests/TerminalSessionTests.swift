@@ -80,7 +80,9 @@ struct TerminalSessionTests {
         defer { connection.close() }
         let error = ConnectionError.terminalNotOffered
         await #expect(throws: error) { try await terminals.status() }
-        await #expect(throws: error) { try await terminals.enroll(publicKey: signer.publicKey) }
+        await #expect(throws: error) { 
+            try await terminals.enroll(scanned: await host.openSetup(secret: Data(count: 16), for: device.id), publicKey: signer.publicKey)
+        }
         await #expect(throws: error) { try await terminals.forget() }
         await #expect(throws: error) { try await terminals.open(signer: signer, size: size) }
         let session = try terminals.attach(to: "t",signer: signer, size: size)
@@ -149,7 +151,8 @@ struct TerminalSessionTests {
         var status = try await terminals.status()
         #expect(!status.enabled && !status.pending && status.keyID == nil && status.networkAllowed && status.sessions.isEmpty)
 
-        #expect(try await terminals.enroll(publicKey: signer.publicKey) == key)
+        let code = await host.openSetup(secret: Data((0..<16).map { UInt8($0) }), for: device.id)
+        #expect(try await terminals.enroll(scanned: code, publicKey: signer.publicKey) == .waiting)
         status = try await terminals.status()
         #expect(!status.enabled && status.pending)
 

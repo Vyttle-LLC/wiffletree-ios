@@ -39,15 +39,11 @@ struct TerminalProtocolTests {
         #expect(message.count == 22 + (4 + 4) + 3 * (4 + 32) + 4)
     }
 
-    @Test func aKeyIsNamedByItsFirstEightCharacters() throws {
-        let id = try #require(KeyID(hex: "3f2a91c0" + String(repeating: "0", count: 56)))
-        #expect(id.terminalKeyName == "3f2a·91c0")
-    }
-
     @Test func commandsEncodeAsTheContractNamesThem() throws {
         let bytes = TerminalBytes(Data([1, 2, 3]))
         #expect(try json(TerminalStatusCommand()) == ["type": "terminal_status"])
-        #expect(try json(TerminalEnrollCommand(publicKey: bytes)) == ["type": "terminal_enroll", "public_key": "AQID"])
+        #expect(try json(TerminalEnrollCommand(publicKey: bytes, proof: bytes))
+            == ["type": "terminal_enroll", "public_key": "AQID", "proof": "AQID"])
         #expect(try json(TerminalForgetCommand()) == ["type": "terminal_forget"])
         #expect(try json(TerminalNonceCommand()) == ["type": "terminal_nonce"])
         #expect(try json(TerminalOpenCommand(nonce: bytes, signature: bytes, cols: 80, rows: 24))

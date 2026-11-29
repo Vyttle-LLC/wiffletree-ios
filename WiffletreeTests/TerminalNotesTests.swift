@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import Testing
 import UIKit
+import Vision
 @testable import Wiffletree
 import WiffletreeKit
 
@@ -98,21 +99,75 @@ struct TerminalNotesTests {
 
         var layouts: [Text.Layout] = []
         let view = InboxTab(terminals: terminals)
+            .modifier(WithHumanMerges(host: host, isInboxOpen: true))
             .environment(host)
             .overlayPreferenceValue(Text.LayoutKey.self) { anchored in
                 Color.clear.onChange(of: anchored.map(\.layout), initial: true) { _, latest in layouts = latest }
             }
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: width, height: 12_000)
+        window.frame = CGRect(x: 0, y: 0, width: width, height: 16_000)
         window.rootViewController = UIHostingController(rootView: view.environment(\.dynamicTypeSize, size))
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
         try await Task.sleep(for: .seconds(1.5))
         // The question's header, text and four answers; the section's title and foot; each note's
         // header, all but the unknown one's title, four details, and four ways to Terminal access.
-        #expect(layouts.count == 31)
+        // Then what "Only you can merge" says, which is main's to count.
+        let merges = HumanMerges(host: host).list.blocks.map { if case .box = $0 { 2 } else { 1 } }.reduce(0, +)
+        #expect(merges > 0)
+        #expect(layouts.count == 31 + merges)
         #expect(layouts.filter(\.isTruncated).isEmpty)
+    }
+
+    /// The cards, then the notes, then "Only you can merge", and all of it while not connected.
+    @Test func theNotesStandBetweenTheCardsAndThePullRequests() async throws {
+        let note = #"{"note": "terminal", "id": "n", "device_name": "Office iPad", "short_id": "7c1d02ab", "at": 1, "kind": "key_allowed"}"#
+        let connection = FakeConnection(snapshot: try snapshot(note))
+        let paired = PairedHost.fake("Studio Mac")
+        let terminals = Terminals(keyring: FakeKeyring(), memory: TerminalMemory(UserDefaults(suiteName: "tests.\(UUID())")!), deviceID: { nil })
+        _ = terminals.access(to: paired)
+        let host = LiveHost(id: .paired(paired.id), paired: paired, lastSeen: nil, connect: { connection })
+        let rig = try TerminalVouchingTests.Rig()
+        rig.show(InboxTab(terminals: terminals).modifier(WithHumanMerges(host: host, isInboxOpen: true)).environment(host))
+        await rig.settle()
+        // Before a first snapshot nobody knows how many, nor is there any note.
+        #expect(try !read(rig).contains("Needs you ·") && !read(rig).contains("Terminal was allowed"))
+
+        connection.yield(.connected(address: HostAddress(host: "192.168.1.20"), level: .control, capabilities: ["terminal"]))
+        for _ in 0..<200 where host.snapshot == nil { try await Task.sleep(for: .milliseconds(10)) }
+        await rig.settle()
+        let connected = try read(rig)
+        try expectOrder(["Needs you · 2", "Which?", "Terminal was allowed on Office iPad", "Terminal access", "Only you can merge"], in: connected)
+        #expect(!connected.contains("Not connected"))
+
+        connection.yield(.waiting(attempt: 1, error: .closed))
+        for _ in 0..<200 where host.isConnected { try await Task.sleep(for: .milliseconds(10)) }
+        await rig.settle()
+        let away = try read(rig)
+        try expectOrder(["Needs you · 2", "Not connected to Studio Mac", "Which?", "Terminal was allowed on Office iPad", "Only you can merge"], in: away)
+        #expect(!away.contains("Nothing needs you"))
+        #expect(host.inboxCount == 2)
+    }
+
+    private func expectOrder(_ words: [String], in text: String, sourceLocation: SourceLocation = #_sourceLocation) throws {
+        var rest = text[...]
+        for word in words {
+            let found = try #require(rest.range(of: word), "\(word) in \(text)", sourceLocation: sourceLocation)
+            rest = rest[found.upperBound...]
+        }
+    }
+
+    /// What the window's pixels read, from top to bottom.
+    private func read(_ rig: TerminalVouchingTests.Rig) throws -> String {
+        let image = UIGraphicsImageRenderer(bounds: rig.window.bounds).image { _ in
+            rig.window.drawHierarchy(in: rig.window.bounds, afterScreenUpdates: true)
+        }
+        let request = VNRecognizeTextRequest()
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(cgImage: try #require(image.cgImage)).perform([request])
+        return (request.results ?? []).sorted { $0.boundingBox.midY > $1.boundingBox.midY }
+            .compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n").replacing("•", with: "·")
     }
 
     /// The cards scroll under it, and nothing of them shows through.
@@ -126,7 +181,7 @@ struct TerminalNotesTests {
         let terminals = Terminals(keyring: FakeKeyring(), memory: TerminalMemory(UserDefaults(suiteName: "tests.\(UUID())")!), deviceID: { nil })
         let rig = try TerminalVouchingTests.Rig()
         rig.window.overrideUserInterfaceStyle = style
-        rig.show(InboxTab(terminals: terminals).environment(host))
+        rig.show(InboxTab(terminals: terminals).modifier(WithHumanMerges(host: host, isInboxOpen: true)).environment(host))
         await rig.settle()
         func list(_ view: UIView) -> UICollectionView? { view as? UICollectionView ?? view.subviews.lazy.compactMap(list).first }
         let scroll = try #require(list(rig.window))

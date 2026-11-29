@@ -72,6 +72,7 @@ final class TerminalScreenModel: Identifiable {
 
     /// Whether a shell is kept for the next time the screen shows.
     var holdsShell: Bool { shell != nil }
+    var isOpening: Bool { opener != nil }
 
     // MARK: - The screen comes and goes
 

@@ -20,6 +20,8 @@ final class HostTerminal {
         case on(KeyID)
         /// Allowed, but the faces changed, so this iPhone can't sign.
         case keyLost
+        /// Allowed, but iOS deleted this iPhone's key, as it does when the passcode is removed.
+        case keyGone
     }
 
     enum SetUpResult: Equatable {
@@ -90,6 +92,7 @@ final class HostTerminal {
         if status.enabled, let enrolled = status.keyID, key?.id == enrolled {
             return key?.isLost == true ? .keyLost : .on(enrolled)
         }
+        if status.enabled, key == nil, let enrolled = status.keyID, memory.keptKey(hostID) == enrolled { return .keyGone }
         return .off
     }
 
@@ -154,6 +157,7 @@ final class HostTerminal {
             switch enrollment {
             case .waiting:
                 try keyring.save(key, for: hostID)
+                memory.setKeptKey(key.id, hostID)
                 changed()
                 await refresh()
                 return .asked
@@ -188,6 +192,7 @@ final class HostTerminal {
     /// Deletes the key here at once, and tells the host now or when it is next connected.
     func turnOff() async {
         keyring.delete(for: hostID)
+        memory.setKeptKey(nil, hostID)
         memory.setOwesForget(true, hostID)
         screen?.leave()
         screen = nil
@@ -214,6 +219,7 @@ final class HostTerminal {
     /// The host was removed from this iPhone.
     func removed() {
         keyring.delete(for: hostID)
+        memory.setKeptKey(nil, hostID)
         memory.setOwesForget(false, hostID)
         screen?.leave()
         screen = nil
@@ -260,7 +266,8 @@ final class HostTerminal {
     func closedScreen() {
         guard let screen else { return }
         screen.hide()
-        if !screen.holdsShell { self.screen = nil }
+        // One still opening may yet get a shell, whose signer asks through this screen's gate.
+        if !screen.holdsShell, !screen.isOpening { self.screen = nil }
     }
 }
 
@@ -290,6 +297,18 @@ struct TerminalMemory: @unchecked Sendable {
         defaults.set(Array(owed), forKey: Self.key)
     }
 
+    /// The key this iPhone last kept for a host: its id, to tell when iOS deleted it.
+    func keptKey(_ host: KeyID) -> KeyID? {
+        (defaults.dictionary(forKey: Self.keptKeys)?[host.hex] as? String).flatMap { KeyID(hex: $0) }
+    }
+
+    func setKeptKey(_ key: KeyID?, _ host: KeyID) {
+        var kept = defaults.dictionary(forKey: Self.keptKeys) ?? [:]
+        kept[host.hex] = key?.hex
+        defaults.set(kept, forKey: Self.keptKeys)
+    }
+
+    private static let keptKeys = "terminalKeptKeys"
     private var owed: Set<String> { Set(defaults.stringArray(forKey: Self.key) ?? []) }
     private static let key = "terminalForgetOwed"
 }

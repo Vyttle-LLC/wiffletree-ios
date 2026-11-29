@@ -4,8 +4,8 @@ import Testing
 @testable import WiffletreeKit
 
 /// The host's terminal test vectors. `Fixtures/terminal_vectors.json` is a byte-for-byte copy of
-/// `crates/workspace-core/tests/fixtures/terminal_vectors.json` in Vyttle-LLC/wiffletree, copied at
-/// d92d54b7a498fee8994550d9fa9aa45ea76271be on its branch for the host's side of the terminal.
+/// `crates/workspace-core/tests/fixtures/terminal_vectors.json` in Vyttle-LLC/wiffletree, as at main
+/// 27b9211773316fce46a8fd505452d4f903fef3bc.
 /// Its keys are made for the vectors. If the host's change, copy them again; never edit them here.
 struct TerminalVectorTests {
     private let vectors = Vectors.load("terminal_vectors")

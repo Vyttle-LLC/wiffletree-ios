@@ -10,8 +10,8 @@ The word must be a positive "ready", not only a "held" flag. With a flag alone, 
 
 Ship in this order:
 
-1. **The phone, no host change (part A):** the "Only you can merge" list without the word ready, when GitHub was checked, and the sheet's header.
-2. **The host:** the coordinator's mark, the rule worked out once, and use of it in the desktop too.
+1. **The phone, no host change (part A):** the "Only you can merge" list without the word ready, what is known to be stale, and the sheet's header. It shows no pull request's read time, because none is recorded.
+2. **The host:** the coordinator's mark, each pull request's own read time, the rule worked out once, and use of it in the desktop too.
 3. **The phone (part B):** Ready to merge, Held, the badge and the marks.
 4. **Small host changes:** check GitHub on request, and tell the coordinator about accepted tickets' problems.
 
@@ -30,8 +30,8 @@ Two gaps make it more than a display change:
 
 | Fact | Can say "not yet" when | Where it is wrong as "ready" |
 | --- | --- | --- |
-| Ticket state | verifying, assigned or failed | Passed is about the ticket's review, not about when to merge. Accepted can come before the merge. A waived blocked review stays Blocked although it may be mergeable. |
-| Review (`verification`) | none, running, or blocked without a waiver | It passed one commit; the branch may have moved. It doesn't know about other tickets. |
+| Ticket state | verifying, assigned or failed | Passed is about the ticket's review, not about when to merge. Accepted can come before the merge. A blocked review published with a waiver or with your approval is stored as blocked, and the desktop reads it "In review" while its pull request is open without failed checks or conflicts. |
+| Review (`verification`) | none, running, or blocked with neither a waiver nor your approval to publish | It passed one commit; the branch may have moved. It doesn't know about other tickets. |
 | Waiver | | Says why a finding or commit was let through. It never says when to merge. |
 | Draft | it is a draft | `publish_ticket` opens no drafts and agents may not change it, so a held pull request isn't one. |
 | Base branch | not protected: the coordinator merges it | A stacked pull request moves to main when its parent merges, and then looks ready at once. A repository or ruleset the Mac couldn't read makes the answer unknown. |
@@ -51,11 +51,45 @@ Ready needs all of these. The host works it out and sends `ready`, `held`, `look
 
 1. The pull request is open, is not a draft and is not in a merge queue.
 2. Its base is protected, and the Mac has read the repository's branches.
-3. The coordinator's mark is ready, for **this head and this base**. Held always wins.
-4. The latest review passed, or ended blocked with a waiver, which the row then shows. No review runs, no commit is unreviewed, and the review stands on this head.
+3. The coordinator's mark is ready, for **this pull request's number, head and base**. Held always wins.
+4. The latest review passed, or ended blocked with a waiver or with your approval to publish (below), which the row then shows. No review runs, no commit is unreviewed, and the review stands on this head.
 5. Checks are success, and the merge state is clean. Threads are 0. None, pending, unstable and unknown are not yet.
 6. Its stacked parent, if any, has merged. No publish, retarget, merge or keeper try is under way.
-7. GitHub was checked less than 10 minutes ago without an error, and the phone is connected.
+7. **This pull request itself** was read from GitHub and saved less than 10 minutes ago, its repository's last check didn't fail, and the phone is connected. A read that isn't known to be fresh can't be ready: the answer is `unknown`.
+
+Opening it on GitHub changes nothing. It stays ready, and in the badge, until a saved read says merged or closed, or another rule fails. The phone may note "Opened 9:38" on the row.
+
+### A blocked review you approved publishing
+
+**What the record shows:** the latest review's outcome is blocked, `waiver` is empty, and `published_cycle` is that review's cycle. Your approval itself isn't kept: `blocked_review_approved` is on the publish request, which is gone once it ends. The desktop infers it from the same fields, "Review blocked · published with your approval".
+
+**The coordinator's mark may make it ready**, when every other rule holds and the head is that review's own commit. You merge it yourself, so the merge is your second decision; the coordinator still can't merge one unasked elsewhere. The row keeps the desktop's line, in yellow, with the count of open findings, never "Passed". Approving the publish isn't a mark: with no word it reads "Not said". When the head is any other commit it is not yet, because the commit you approved isn't kept. The host should keep it (`approved_publish: {cycle, commit}`), and the rule would then allow that commit too.
+
+### When a pull request was read
+
+The host records one time per repository, `PullRequestCheck.checked_at`, in memory. It is set **before** any pull request is saved, so it can say that a repository's rows are old, never that one row is current.
+
+| Case | What the host records today | Enough to tell? |
+| --- | --- | --- |
+| The coordinator's queue holds 1,024 messages, so a change that needs a message isn't saved | `checked_at` now, no error; the old record | No |
+| The branch name's two newest pull requests are from forks, so the ticket's own isn't in the answer | `checked_at` now, no error; the old record | No |
+| Saving one ticket fails, which also skips the rest of that pass | `checked_at` now, no error; old records. Only the log says | No |
+| GitHub answers "unknown" for the merge state | The new read, with the last merge state for that head | No: the read is fresh, that one fact isn't |
+| The whole check fails, or is put off by a rate limit | An old `checked_at`, with the error if it failed | Yes, that the rows are old |
+| The host restarted | No check record; the saved pull requests stay | Yes, that nothing is known to be fresh |
+
+**The field it needs:** for each ticket branch watched now, in the snapshot,
+
+```
+pull_request_reads[ticket] = { found: number | none, read_at, merge_state_known }
+```
+
+- `read_at` is when the query was sent, not when its answer was handled. The entry is removed when a pass starts saving and set again only once that ticket's read is saved, or is equal to what is saved. The first three cases leave no entry, so the pull request is `unknown` at once, not after 10 minutes. A failed check leaves the entry to age, and its error already stops ready.
+- `found: none` only when the answer proves it. Two pull requests from forks prove nothing, because more may follow, so that branch has no entry. Better, the query reads past forks.
+- `merge_state_known` is false when GitHub answered unknown; rule 5 then fails.
+- It lives in memory, so a restart makes everything unknown until the first pass.
+
+**Until it exists** no pull request can be ready, and part A shows each one's time as unknown, never the repository's.
 
 ### The mark goes stale loudly
 
@@ -90,17 +124,17 @@ With the mark in place, "Ready to merge" can still mislead in these cases:
 1. **The coordinator is mistaken,** or learns something later and doesn't withdraw the mark.
 2. **Another project's work matters.** A coordinator doesn't see another project's pull requests, such as a security fix that should land first. Only a person or a shared note can tell it.
 3. **Two ready pull requests that each pass alone and break together.** Merging one doesn't clear the other's mark unless it conflicts.
-4. **Up to 10 minutes late.** A push, merge, failure or comment since the last check isn't known. Normally it is 1 minute, 5 when only accepted tickets are left.
+4. **Up to 10 minutes late.** A push, merge, failure or comment since this pull request's last saved read isn't known. Normally it is 1 minute, 5 when only accepted tickets are left. The bound holds only with the per-pull-request read time; a repository's check time doesn't give it.
 5. **A lift can be the wrong one.** The host sees that a re-check passed, not that it covered the reason for the hold; and a hand check is only as good as the hand.
-6. **Skipped or optional checks** look green, and a new conflict can read clean while GitHub is still working it out (see the table).
+6. **Skipped or optional checks** look green, and an optional job that never started isn't missed.
 7. **A plain comment asking you to wait,** or a thread beyond the newest 50, isn't seen.
-8. **A waived review** is a coordinator's judgement. The row shows the waiver so that it can be yours.
+8. **A waived review** is a coordinator's judgement. The row shows the waiver so that it can be yours. A blocked review you approved publishing is the same: you approved publishing it, perhaps to look at it on GitHub, not merging it.
 
 It can also fail to say ready when it could:
 
 9. **The coordinator forgets the mark.** "Not said", with Ask coordinator.
 10. **A repository with no checks** never reads ready.
-11. **A rule that requires your approval first** makes GitHub say blocked, so it reads "Not yet: blocked on GitHub". A repository whose merge state is unstable from an optional check reads not yet, too.
+11. **A rule that requires your approval first** makes GitHub say blocked, so it reads "Not yet: blocked on GitHub". A repository whose merge state is unstable from an optional check reads not yet, too. So does a blocked review you approved publishing at a commit other than the reviewed one, and a branch name that forks use twice reads unknown.
 
 And it can't list some at all:
 
@@ -109,45 +143,50 @@ And it can't list some at all:
 14. **Other Macs.** The Inbox is per host (call 2); the host menu's count has to include them.
 15. **Repositories not on github.com** are never checked, and say so.
 
-Cases 12 and 13 are why the list's foot says what it leaves out. In part A, cases 4 and 12 to 15 apply, and the "known problem" lines can be out of date in the same way.
+Cases 12 and 13 are why the list's foot says what it leaves out. In part A, cases 12 to 15 apply. Its rows can be out of date by any amount, a saved open pull request may have merged, and one that opened may be missing, so it says its times are unknown and never says "none".
 
 ## The host field
 
 On the ticket, set by the coordinator alone through one workspace tool:
 
 ```
-merge_word: { kind: "ready" | "held", head, base, reason, at,
+merge_word: { kind: "ready" | "held", number, head, base, reason, at,
               lifts: [ {merged: repository#number}
                      | {recheck: ticket, contains?: commit}
                      | {hand_check: what to try} ],
               look_again?: {cause, at} }
 ```
 
-- The host refuses ready while rule 1, 2, 4, 5 or 6 fails, and names which. Held needs a reason of one line and at least one lift. Any open pull request of the coordinator's can be held, a stacked one too; a hold is kept when its base becomes protected, as Look again.
+- The host refuses ready while rule 1, 2, 4, 5 or 6 fails, or its own read isn't fresh, and names which. Held needs a reason of one line and at least one lift. Any open pull request of the coordinator's can be held, a stacked one too; a hold is kept when its base becomes protected, as Look again.
 - A hold's reason is the coordinator's own text, so it never goes into a notification (call 9).
 - When a pull request into a protected base first meets every other rule and has no word, the host wakes the coordinator once per head: "say ready or held". Without this the mark would be forgotten. Marking on every new head costs a coordinator turn; a keeper that rebases often makes that frequent, and it is the price of no mark outliving its commit.
 - Held is advice. Wiffletree can't stop a merge on GitHub, and the screen doesn't claim to.
-- Its own list in the snapshot holds accepted tickets too, with title, repository, number, address, answer, reason and checked time. Widen `me_facts.merges` or add beside it, so older clients keep working; the desktop's group must use the new answer.
+- Its own list in the snapshot holds accepted tickets too, with title, repository, number, address, answer, reason and its own read time. Widen `me_facts.merges` or add beside it, so older clients keep working; the desktop's group must use the new answer.
 
 ## Stale or unknown
 
-| What happened | Shown |
-| --- | --- |
-| The check failed | "Can't check tidepool on GitHub", the time it last worked, the error, and the next try; rows "as of 9:12" |
-| Over 10 minutes old without an error, such as a GitHub rate limit | "Not checked since 9:12"; rows as of then |
-| No check since the host started (checks are kept in memory) | "Not checked yet", with any recorded rows as "last known", no time |
-| Not watched | "Not on GitHub, so never checked" |
-| The phone is disconnected | The list as of the last snapshot, with that time and GitHub's; no Approve and no Ask |
-| No snapshot yet | "Not known until Studio Mac answers" |
-| Every watched repository fresh, none open | "None", with the time. The only state that says nothing waits |
+| What happened | Part A shows | Part B shows |
+| --- | --- | --- |
+| The check failed | "Can't check tidepool on GitHub", when a check last worked, the error and the next try; rows "Last saved …, when is unknown" | The same; rows "#221 not read since 9:24" |
+| Over 10 minutes old without an error, such as a GitHub rate limit | "tidepool not checked since 9:24"; rows as above | Rows "#221 not read since 9:24" |
+| The check worked | Rows "as last saved on the Mac; when is unknown" | Each row's own read time. A row the check didn't read and save: "Not known: #221 wasn't read" |
+| No check since the host started | "Not checked yet"; saved rows as above | The same |
+| Not on github.com | "Not on GitHub, so never checked" | The same |
+| The phone is disconnected | The list as of the last snapshot, with that time; no Approve and no Ask | The same, with each row's read time |
+| No snapshot yet | "Not known until Studio Mac answers" | The same |
+| Nothing saved | "None saved", and that one may have been missed | "None", only when every branch watched now has a fresh read. The only state that says nothing waits |
 
-Ready is taken away, with Merge and its place in the badge, in every row but the last. The host must not forget a repository's failed check: a repository with no check record counts as unknown while it has a listed pull request or an open ticket. Times compare the host's clock with the phone's; a check that seems to be in the future counts as unknown.
+Ready is taken away, with Merge and its place in the badge, whenever a pull request's own read isn't fresh.
+
+**Only what is watched now decides "none".** The host never removes a repository's `PullRequestCheck`, so one it stopped watching keeps an ever older record, and `watched` means only "is on github.com". Such a record is ignored, in both parts. A ticket is watched while its coordinator isn't archived and it is open, or it is finished with its saved pull request open. Part A works that out from the snapshot's open tickets and sessions and the archive's finished ones. In part B the host sends it: `pull_request_reads` needs a companion list of the branches watched now, so that a missing read means unknown and an unwatched branch means nothing. A repository watched now with no check record counts as unknown.
+
+ Times compare the host's clock with the phone's; a check that seems to be in the future counts as unknown.
 
 ## Failed checks and conflicts
 
 **Recommendation: the coordinator's to act on.** The fix is code, it needs a new review before it is pushed, and the host already wakes the coordinator (once per head, three times per pull request) or lets the PR keeper try first. They show under "Don't merge yet", outside the badge. If the coordinator needs a decision it asks, and that question is in the Inbox.
 
-Two holes to close in the host: an **accepted** ticket's pull request is only recorded, so a conflict there wakes no one; and after the third wake the rest are silent. Both should wake the coordinator or ask you. Until then the phone says "no agent was told" for an accepted ticket, and offers Ask coordinator. For an open ticket it says who is told and doesn't claim that work has begun.
+Two holes to close in the host: an **accepted** ticket's pull request is only recorded, so a conflict there wakes no one; and after the third wake the rest are silent. Both should wake the coordinator or ask you. The snapshot doesn't show who was told: a wake may be used up, held for the keeper, or sent before the ticket was accepted. So no row says who was or wasn't told, or that anyone is working on it. It states the problem, and that the ticket is accepted if it is, and offers Ask coordinator.
 
 ## Buildable without the host, and not
 
@@ -156,7 +195,8 @@ Two holes to close in the host: an **accepted** ticket's pull request is only re
 | "Only you can merge": open, into a protected base, from `tickets`, `me_facts` and `archive` | "Ready to merge" and Merge on GitHub as a claim |
 | | Look again, when a head moves or a lift happens; hand checks as Inbox questions |
 | Known problems: draft, checks, conflict, behind, blocked, queue, threads, review state, unreviewed commits | Held with its reason and what lifts it; "said ready at" |
-| When GitHub was checked; stale, unknown and disconnected | Check GitHub now, on return from GitHub |
+| Failed and old checks, disconnected; each row's time as unknown | When each pull request was read and saved; "none" |
+| | Check GitHub now, on return from GitHub |
 | Ask coordinator, as an unsent draft in the chat | Waking the coordinator for a word, and for accepted tickets |
 | Home's quiet row | Counting in the Inbox badge, the Home card and project badges |
 | The tickets sheet's header | "Needs you" on the tickets line and rows for these |

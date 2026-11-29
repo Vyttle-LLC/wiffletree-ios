@@ -5,7 +5,6 @@
 .part p { margin: 0 0 6px; font-size: 14px; line-height: 1.5; color: var(--subtle); }
 .part .wrong { border-left: 3px solid var(--yellow); padding-left: 12px; color: var(--text); }
 
-.page-scroll { overflow: hidden; }
 .group-head { padding: 14px 20px 6px; display: flex; align-items: baseline; gap: 8px; font-size: 17px; font-weight: 600; }
 .group-head:first-child { padding-top: 4px; }
 .group-head .n { color: var(--subtle); font-weight: 400; font-size: 15px; }
@@ -16,6 +15,7 @@
 .pr-item .title { font-size: 16px; font-weight: 600; line-height: 1.3; }
 .pr-item .where { margin-top: 2px; font-size: 14px; line-height: 1.35; color: var(--subtle); }
 .pr-item .facts { margin-top: 6px; display: flex; gap: 6px; font-size: 14px; line-height: 1.35; color: var(--subtle); }
+.pr-item .facts + .facts { margin-top: 2px; }
 .pr-item .facts .i { font-size: 15px; margin-top: 2px; stroke-width: 2.2; }
 .pr-item .facts.green { color: var(--green); }
 .pr-item .facts.yellow { color: var(--yellow); }

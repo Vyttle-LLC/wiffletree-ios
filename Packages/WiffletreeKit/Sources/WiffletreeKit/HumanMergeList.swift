@@ -41,6 +41,9 @@ public struct HumanMergeList: Equatable, Sendable {
         public let id: String
         public let projectID: String
         public let number: Int
+        /// The pull request in a few words, such as "tidepool #221", or "#221" while its
+        /// repository isn't known.
+        let name: String
         public let title: String
         /// Such as "Tide alerts · tidepool #221 into main".
         public let place: String
@@ -49,7 +52,7 @@ public struct HumanMergeList: Equatable, Sendable {
         /// What it shows is known to be old.
         public let isStale: Bool
         /// A known fact speaks against merging it now, so it goes under "Don't merge yet".
-        public let hasProblem: Bool
+        let hasProblem: Bool
         /// Its page on github.com; nil when the saved address is anything else.
         public let url: URL?
         public let canAsk: Bool
@@ -57,7 +60,7 @@ public struct HumanMergeList: Equatable, Sendable {
         public var githubTitle: String { isStale ? "See on GitHub" : "GitHub" }
 
         /// What Ask coordinator puts in the project's chat, unsent.
-        public var question: String { "Is #\(number) ready for me to merge?" }
+        public var question: String { "Is \(name) ready for me to merge?" }
     }
 
     /// The list from top to bottom.
@@ -77,7 +80,7 @@ public struct HumanMergeList: Equatable, Sendable {
     }
 
     public let blocks: [Block]
-    /// Nil only when none is saved and nothing is known to be missing.
+    /// Nil before the first snapshot, and when none is saved and nothing is known to be missing.
     public let home: HomeRow?
 
     public var rows: [Row] {
@@ -177,7 +180,6 @@ private struct Builder {
 
     /// A repository watched now, or with rows.
     private struct Watched {
-        let id: String
         let name: String
         let freshness: RepositoryFreshness
         let entries: [Entry]
@@ -251,9 +253,10 @@ private struct Builder {
             facts = phrases.map { "\($0.uppercasingFirst)." }.joined(separator: " ")
         }
         let url = pullRequest.githubURL
+        let name = repository(ticket.repositoryID).map { "\($0.name) #\(pullRequest.number)" } ?? "#\(pullRequest.number)"
         return Row(
-            id: ticket.id, projectID: project.id, number: pullRequest.number, title: ticket.title,
-            place: place(project, ticket.repositoryID, pullRequest.number, pullRequest.base),
+            id: ticket.id, projectID: project.id, number: pullRequest.number, name: name, title: ticket.title,
+            place: "\(project.name) · \(name) into \(pullRequest.base)",
             facts: url == nil ? "\(facts) Its saved address isn't a GitHub pull request, so it can't be opened here." : facts,
             glyph: isStale ? .clock : problems.isEmpty ? .question : .warning,
             isStale: isStale, hasProblem: !problems.isEmpty, url: url,
@@ -265,17 +268,12 @@ private struct Builder {
     /// no repository, so no address to open it at, and no fact that could say "not yet".
     private func row(_ merge: HumanMerge, in project: Project) -> Row {
         Row(
-            id: merge.ticketID, projectID: project.id, number: merge.number, title: "Pull request #\(merge.number)",
-            place: place(project, nil, merge.number, merge.base),
+            id: merge.ticketID, projectID: project.id, number: merge.number, name: "#\(merge.number)",
+            title: "Pull request #\(merge.number)", place: "\(project.name) · #\(merge.number) into \(merge.base)",
             facts: "Its ticket is finished; only its number is known here. "
                 + (input.isConnected ? "Not said whether it's ready." : "When it was read is unknown."),
             glyph: input.isConnected ? .question : .clock, isStale: !input.isConnected, hasProblem: false, url: nil, canAsk: canAsk
         )
-    }
-
-    private func place(_ project: Project, _ repositoryID: String?, _ number: Int, _ base: String) -> String {
-        let name = repository(repositoryID).map { "\($0.name) " } ?? ""
-        return "\(project.name) · \(name)#\(number) into \(base)"
     }
 
     private var canAsk: Bool { input.isConnected && input.hasControl }
@@ -296,7 +294,7 @@ private struct Builder {
         var seen: Set<String> = []
         watched = ids.filter { seen.insert($0).inserted }.map { id in
             Watched(
-                id: id, name: repository(id)?.name ?? "A repository", freshness: freshness(id),
+                name: repository(id)?.name ?? "A repository", freshness: freshness(id),
                 entries: entries.filter { $0.repositoryID == id }
             )
         }

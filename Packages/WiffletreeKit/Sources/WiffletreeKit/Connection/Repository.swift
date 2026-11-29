@@ -31,7 +31,7 @@ public struct Repository: Decodable, Identifiable, Sendable {
 
     /// Whether GitHub has said which branches it protects. Until then, a branch that `protects`
     /// doesn't know may be protected all the same.
-    public var hasReadProtection: Bool {
+    var hasReadProtection: Bool {
         let branches = github?.facts?.branches
         return branches?.rulesets != nil && branches?.protectionRules != nil
     }

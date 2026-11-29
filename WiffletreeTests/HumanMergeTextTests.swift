@@ -60,15 +60,26 @@ struct HumanMergeTextTests {
 
     @Test(arguments: sizes)
     func buttonTitlesBreakOnlyBetweenWords(size: DynamicTypeSize) async throws {
-        for title in ["Ask coordinator", "GitHub", "See on GitHub"] {
-            let font = UIFont.preferredFont(
-                forTextStyle: .subheadline, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))
-            )
-            let longest = title.split(separator: " ").map { NSAttributedString(string: String($0), attributes: [.font: font]).size().width }.max()!
-            // A card's row of buttons: one per line at the accessibility sizes, else two.
-            let row = Self.width - 32 - 32
-            let button = size.isAccessibilitySize ? row : (row - 8) / 2
-            #expect(longest * 1.1 <= button - 24)
+        // Above the first card come the heading, the note and the line; a card's buttons follow
+        // its three texts.
+        let fresh = try await rowLayouts(of: try snapshot(checkedMinutesAgo: 1), size: size)
+        try #require(fresh.count == 21)
+        // At the larger sizes "Ask coordinator" and "See on GitHub" wrap between words.
+        let mostLines = size == .large ? 1 : 2
+        #expect(fresh[6].count <= mostLines)
+        #expect(fresh[7].count == 1)
+
+        // The box's two texts and the heading, then the same; an old row has one button.
+        let stale = try await rowLayouts(of: try snapshot(checkedMinutesAgo: 17), size: size)
+        try #require(stale.count == 19)
+        #expect(stale[6].count <= mostLines)
+    }
+
+    /// As `layouts`, but in a stack, which keeps the rows' order.
+    private func rowLayouts(of snapshot: Snapshot, size: DynamicTypeSize) async throws -> [Text.Layout] {
+        let list = list(of: snapshot)
+        return try await textLayouts(size: size) {
+            VStack { HumanMergeRows(list: list) { _ in } }.padding(.horizontal, 16)
         }
     }
 

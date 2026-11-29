@@ -442,7 +442,7 @@ struct AskCoordinatorTests {
         let row = try #require(setup.merges.list.rows.first)
         // Its repository was not checked, so the row itself is old; asking still must not send.
         #expect(setup.merges.ask(about: row))
-        #expect(setup.host.chat(of: "p").draft == "Is #221 ready for me to merge?")
+        #expect(setup.host.chat(of: "p").draft == "Is tidepool #221 ready for me to merge?")
         try await settle()
         #expect(setup.connection.sent.isEmpty)
     }
@@ -455,9 +455,32 @@ struct AskCoordinatorTests {
         chat.draft = typed
         let row = try #require(setup.merges.list.rows.first)
         #expect(setup.merges.ask(about: row))
-        #expect(chat.draft == "\(typed)\n\nIs #221 ready for me to merge?")
+        #expect(chat.draft == "\(typed)\n\nIs tidepool #221 ready for me to merge?")
         #expect(setup.merges.ask(about: row))
-        #expect(chat.draft == "\(typed)\n\nIs #221 ready for me to merge?")
+        #expect(chat.draft == "\(typed)\n\nIs tidepool #221 ready for me to merge?")
+    }
+
+    @Test func eachPullRequestCanBeAskedAboutAndToldApart() async throws {
+        let setup = try Setup()
+        try await setup.connect()
+        let chat = setup.host.chat(of: "p")
+        // Two repositories' pull requests with one number, and one whose repository isn't known.
+        let questions = ["tidepool #12", "shoreline #12", "#12"].map { "Is \($0) ready for me to merge?" }
+        questions.forEach(chat.addToDraft)
+        #expect(chat.draft == questions.joined(separator: "\n\n"))
+        // Only the very question the last block holds is not added again.
+        chat.addToDraft(questions[2])
+        #expect(chat.draft == questions.joined(separator: "\n\n"))
+        chat.addToDraft(questions[0])
+        #expect(chat.draft == (questions + [questions[0]]).joined(separator: "\n\n"))
+        // Words typed after it are still in its block.
+        chat.draft += " Today, please."
+        let typed = chat.draft
+        chat.addToDraft(questions[0])
+        #expect(chat.draft == typed)
+        chat.draft += "\n\nAnother thought"
+        chat.addToDraft(questions[0])
+        #expect(chat.draft == "\(typed)\n\nAnother thought\n\n\(questions[0])")
     }
 
     @Test func aViewOnlyOrDisconnectedPhoneAsksNothing() async throws {
@@ -485,7 +508,7 @@ struct AskCoordinatorTests {
         #expect(setup.merges.ask(about: row))
         await sending
         #expect(setup.connection.sent == ["On its way"])
-        #expect(chat.draft == "Is #221 ready for me to merge?")
+        #expect(chat.draft == "Is tidepool #221 ready for me to merge?")
         setup.connection.set { $0.send = nil }
         await chat.send()
         #expect(chat.draft.isEmpty)

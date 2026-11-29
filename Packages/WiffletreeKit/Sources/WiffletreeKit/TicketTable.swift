@@ -16,7 +16,7 @@ extension Ticket {
     /// Whether the ticket waits only on the human's review of its pull request, as the host's
     /// `Ticket::in_review` has it: its review passed, or ended blocked and was then published, and
     /// its pull request is open with no failed checks or conflicts.
-    public var inReview: Bool {
+    var inReview: Bool {
         guard let cycle = verification, let pullRequest, pullRequest.state == .open else { return false }
         let reviewEnded = switch cycle.outcome {
         case .blocked: state == .blocked && publishedCycle == cycle.cycle

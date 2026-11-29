@@ -152,8 +152,16 @@ struct HumanMergeListRowTests {
         #expect(!row.hasProblem && !row.isStale && row.canAsk)
         #expect(row.githubTitle == "GitHub")
         #expect(row.url?.absoluteString == "https://github.com/o/tidepool/pull/221")
-        #expect(row.question == "Is #221 ready for me to merge?")
+        #expect(row.question == "Is tidepool #221 ready for me to merge?")
         #expect(row.projectID == "p1")
+    }
+
+    @Test func pullRequestsWithOneNumberAreAskedAboutApart() throws {
+        var world = World(tickets: [World.ticket(12), World.ticket(12, repository: "shoreline", ticket: ["id": "other"])], left: ["c1": 1])
+        world.merges = ["p1": [["ticket_id": "finished", "number": 12, "base": "main"]]]
+        #expect(try world.list().rows.map(\.question) == [
+            "Is tidepool #12 ready for me to merge?", "Is shoreline #12 ready for me to merge?", "Is #12 ready for me to merge?",
+        ])
     }
 
     /// The facts table of `pull-requests.md`, with what each row says.
@@ -626,7 +634,6 @@ struct HumanMergeListFreshnessTests {
         for row in list.rows {
             #expect(!row.facts.contains("ago") && !row.facts.contains(":0") && !row.facts.contains("9:"))
         }
-        #expect(!text.isEmpty)
     }
 }
 

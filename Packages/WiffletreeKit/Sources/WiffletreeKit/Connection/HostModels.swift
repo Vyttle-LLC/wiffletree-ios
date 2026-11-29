@@ -479,10 +479,6 @@ public struct Keeper: Decodable, Sendable {
 
         private enum CodingKeys: String, CodingKey { case ended }
 
-        init(isRunning: Bool) {
-            self.isRunning = isRunning
-        }
-
         public init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             isRunning = try !container.contains(.ended) || container.decodeNil(forKey: .ended)

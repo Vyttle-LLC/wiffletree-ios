@@ -188,11 +188,12 @@ final class ProjectChat {
         }
     }
 
-    /// Puts a question in the composer, unsent, after what is already typed there.
+    /// Puts a question in the composer, unsent, after what is already typed there, unless the
+    /// draft's last block already asks it.
     func addToDraft(_ question: String) {
         if body.isEmpty {
             draft = question
-        } else if !body.hasSuffix(question) {
+        } else if body.components(separatedBy: "\n\n").last?.contains(question) != true {
             draft += "\n\n\(question)"
         }
     }

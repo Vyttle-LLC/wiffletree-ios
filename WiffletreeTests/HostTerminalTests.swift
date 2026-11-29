@@ -73,7 +73,10 @@ struct HostTerminalTests {
 
     @Test func aKeyWhoseSignatureIsWrongIsNotSent() async {
         harness.keyring.next.signWrongly()
-        guard case .failed = await harness.terminal.setUp(scanned: "code") else { return #expect(Bool(false)) }
+        guard case .failed = await harness.terminal.setUp(scanned: "code") else {
+            Issue.record("Expected .failed")
+            return
+        }
         #expect(!harness.host.calls.contains("enroll"))
     }
 

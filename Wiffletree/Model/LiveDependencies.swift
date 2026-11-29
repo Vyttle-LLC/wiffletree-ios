@@ -28,8 +28,8 @@ extension AppModel.Dependencies {
 }
 
 extension Terminals {
-    /// Keys in the Secure Enclave, and nothing yet to draw a terminal with, so none opens.
+    /// Keys in the Secure Enclave, and terminals drawn on Ghostty's engine.
     static func live() -> Terminals {
-        Terminals(deviceID: { try? KeychainKeyStore().load()?.id })
+        Terminals(deviceID: { try? KeychainKeyStore().load()?.id }, makeSurface: { EngineSurface() })
     }
 }

@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import UIKit
+import UniformTypeIdentifiers
 import WiffletreeKit
 
 /// The terminal's screen and the shell behind it, which outlives the screen: leaving it keeps the
@@ -25,12 +27,25 @@ final class TerminalScreenModel: Identifiable {
     enum Banner: Equatable {
         case back(minutes: Int)
         case outputLost
+        /// The engine was replaced, and what it showed went with it.
+        case restarted
     }
 
     let hostName: String
-    private(set) var state = State.opening
+    private(set) var state = State.opening {
+        didSet { if oldValue == .attached, state != .attached { leftAttached() } }
+    }
     private(set) var banner: Banner?
     private(set) var surface: any TerminalSurface
+    /// A paste of more than one line, to be asked about before it is typed.
+    private(set) var pasteToConfirm: String?
+    /// A link that was tapped, to show before it is opened.
+    var link: TerminalLink?
+    @ObservationIgnored let keys = TerminalTyping()
+    /// Counts the times typing was cut off, so nothing typed before one is sent after it.
+    @ObservationIgnored private var era = 0
+    /// What was printed live last, for an answer that is to no output of its own.
+    @ObservationIgnored private var lastLive: TerminalOutput?
     /// Why what was typed last was not taken, to show until typing is taken again.
     private(set) var typingRefused: String?
     private var droppedTyping = false
@@ -45,7 +60,8 @@ final class TerminalScreenModel: Identifiable {
     @ObservationIgnored private var reader: Task<Void, Never>?
     /// The latest reader, cancelled or not.
     @ObservationIgnored private var lastReader: Task<Void, Never>?
-    @ObservationIgnored private var opener:Task<Void, Never>?
+    @ObservationIgnored private var resizer: Task<Void, Never>?
+    @ObservationIgnored private var opener: Task<Void, Never>?
     @ObservationIgnored private var size = TerminalSize(cols: 80, rows: 24)
     @ObservationIgnored private var isShown = false
     @ObservationIgnored private var isActive = false
@@ -74,6 +90,8 @@ final class TerminalScreenModel: Identifiable {
         self.makeSurface = makeSurface
         self.now = now
         surface = makeSurface()
+        keys.ask = { [weak self] in self?.ask($0) }
+        connectSurface()
     }
 
     /// Whether a shell is kept for the next time the screen shows.
@@ -150,9 +168,98 @@ final class TerminalScreenModel: Identifiable {
     /// A new terminal after one that ended, with a screen of its own.
     func openAnother() {
         guard shell == nil else { return }
-        surface = makeSurface()
+        replaceSurface()
         banner = nil
         open()
+    }
+
+    /// Drops an engine that does not answer, for a new one. What it held is not given to the new
+    /// one, which it could stop too.
+    func restart() {
+        replaceSurface()
+        leftAttached()
+        banner = .restarted
+        guard let shell else { return }
+        reader?.cancel()
+        reader = nil
+        let previous = lastReader
+        Task {
+            await previous?.value
+            await shell.startOver()
+            if isShown { readEvents() }
+        }
+    }
+
+    private func replaceSurface() {
+        surface.abandon()
+        surface = makeSurface()
+        connectSurface()
+    }
+
+    private func connectSurface() {
+        surface.onOutcome = { [weak self] in await self?.led(to: $0, era: $1) }
+        surface.onAnswer = { [weak self] bytes in
+            guard let self, let lastLive else { return }
+            await shell?.answer(bytes, to: lastLive)
+        }
+    }
+
+    // MARK: - Typing
+
+    /// Asks the engine, or says why not: never while anything but the attached terminal shows.
+    func ask(_ request: TerminalRequest) {
+        guard state == .attached, shell != nil else {
+            typingRefused = TerminalError.notAttached.localizedDescription
+            return
+        }
+        if surface.ask(request, era: era) { return }
+        typingRefused = "The terminal isn’t answering. What you typed was not sent."
+    }
+
+    /// The person tapped Paste, or pressed its key: the only time the pasteboard is read.
+    func pasteFromPasteboard() {
+        guard state == .attached, let text = UIPasteboard.general.string else { return }
+        paste(text)
+    }
+
+    func paste(_ text: String) {
+        guard text.utf8.count <= Self.longestPaste else {
+            typingRefused = TerminalError.inputFull.localizedDescription
+            return
+        }
+        ask(.paste(text, confirmed: false))
+    }
+
+    /// The most that may wait to be sent.
+    private static let longestPaste = 1024 * 1024
+
+    func confirmPaste(_ isConfirmed: Bool) {
+        guard let text = pasteToConfirm else { return }
+        pasteToConfirm = nil
+        if isConfirmed { ask(.paste(text, confirmed: true)) }
+    }
+
+    private func led(to outcome: TerminalOutcome, era: Int) async {
+        // Asked before typing was cut off: whoever is here now may be another.
+        guard era == self.era else { return }
+        switch outcome {
+        case .nothing: break
+        case .input(let bytes): await send(bytes)
+        case .confirmPaste(let text): pasteToConfirm = text
+        case .link(let text): link = TerminalLink(text)
+        case .copied(let text):
+            // Stays on this iPhone: a copy is for pasting here, not on every device nearby.
+            UIPasteboard.general.setItems([[UTType.plainText.identifier: text]], options: [.localOnly: true])
+        }
+    }
+
+    private func leftAttached() {
+        era += 1
+        surface.forgetRequests()
+        pasteToConfirm = nil
+        link = nil
+        lastLive = nil
+        keys.letGo()
     }
 
     /// What was let go at Face ID, in words, until the person dismisses it.
@@ -176,10 +283,17 @@ final class TerminalScreenModel: Identifiable {
         }
     }
 
+    /// The view's size. A rotation, a keyboard or a pinch changes it many times at once, and the
+    /// shell is told of the last.
     func resize(to size: TerminalSize) {
+        guard size != self.size else { return }
         self.size = size
-        guard let shell else { return }
-        Task { await shell.resize(to: size) }
+        resizer?.cancel()
+        resizer = Task {
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled else { return }
+            await shell?.resize(to: self.size)
+        }
     }
 
     /// Ends the shell. Returns why it could not be ended, in words.
@@ -282,7 +396,11 @@ final class TerminalScreenModel: Identifiable {
             droppedTyping = droppedTyping || dropped.typed
             droppedRestOfPaste = droppedRestOfPaste || dropped.restOfPaste
         case .output(let output):
-            await surface.feed(output)
+            let answers = await surface.feed(output)
+            if !output.isReplay {
+                if state == .attached { lastLive = output }
+                if !answers.isEmpty { await shell.answer(answers, to: output) }
+            }
             await shell.drew(upTo: output.end)
         case .lost:
             banner = .outputLost

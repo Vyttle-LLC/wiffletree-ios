@@ -3,8 +3,8 @@ import WiffletreeDesignSystem
 
 extension View {
     /// Shows a host's terminal over the whole screen.
-    func terminalScreen(_ model: Binding<TerminalScreenModel?>, of terminal: HostTerminal) -> some View {
-        fullScreenCover(item: model, onDismiss: { terminal.closedScreen() }) { TerminalScreen(model: $0) }
+    func terminalScreen(_ model: Binding<TerminalScreenModel?>, of terminal: HostTerminal?, on host: LiveHost?) -> some View {
+        fullScreenCover(item: model, onDismiss: { terminal?.closedScreen() }) { TerminalScreen(model: $0, host: host) }
     }
 }
 
@@ -13,6 +13,8 @@ struct TerminalScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     let model: TerminalScreenModel
+    /// For how it is reached, in words: nothing here reaches a terminal through it.
+    var host: LiveHost?
     @State private var isEnding = false
     @State private var endError: String?
 
@@ -29,19 +31,32 @@ struct TerminalScreen: View {
                     .buttonStyle(.plain)
                     .accessibilityHint("Hides this message")
                 }
-                content
+                ZStack {
+                    terminal
+                    content
+                }
             }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Tidal.deepTeal)
                 .navigationTitle("Terminal")
+                .navigationSubtitle(subtitle)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button(model.hostName, systemImage: "chevron.left") { dismiss() }
+                        Button { dismiss() } label: {
+                            // Not a Label, of which a toolbar shows the icon alone.
+                            HStack(spacing: 4) {
+                                Image(systemName: "chevron.left")
+                                Text(verbatim: model.hostName)
+                            }
+                        }
+                        .tint(Tidal.accent)
+                        .accessibilityLabel(model.hostName)
                     }
                     if model.holdsShell {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("End", role: .destructive) { isEnding = true }
+                                .tint(Tidal.red)
                         }
                     }
                 }
@@ -67,17 +82,41 @@ struct TerminalScreen: View {
         }
     }
 
+    private var isAttached: Bool { model.state == .attached }
+
+    private var subtitle: String {
+        switch model.state {
+        case .opening, .askingFaceID: "Opening…"
+        case .reattaching: "Reconnecting…"
+        case .attached:
+            (model.surface as? EngineSurface).map { $0.columns > 0 ? "\($0.columns)×\($0.rows)" : "" } ?? ""
+        case .ended: "Ended"
+        case .faceIDFailed, .keyLost, .networkNotAllowed, .refused: ""
+        }
+    }
+
+    /// The terminal, laid out but hidden unless attached: what it showed stays out of sight until
+    /// Face ID or the token said who came back.
+    @ViewBuilder private var terminal: some View {
+        if let surface = model.surface as? EngineSurface {
+            VStack(spacing: 6) {
+                if let banner = model.banner {
+                    TerminalBanner(banner: banner) { model.dismissBanner() }
+                } else {
+                    TerminalStrip(hostName: model.hostName, host: host)
+                }
+                TerminalPanel(model: model, surface: surface).id(ObjectIdentifier(surface))
+            }
+            .opacity(isAttached ? 1 : 0)
+            .allowsHitTesting(isAttached)
+            .accessibilityHidden(!isAttached)
+        }
+    }
+
     @ViewBuilder private var content: some View {
         switch model.state {
-        case .opening: ProgressView("Opening…")
-        case .askingFaceID: ProgressView("Face ID")
-        case .reattaching: ProgressView("Reconnecting…")
-        case .attached:
-            VStack(spacing: 0) {
-                if let banner = model.banner { TerminalBanner(banner: banner) { model.dismissBanner() } }
-                // The terminal view goes here.
-                Spacer()
-            }
+        case .opening, .askingFaceID, .reattaching: PrivacyCoverView(title: "Terminal on \(model.hostName)")
+        case .attached: EmptyView()
         case .faceIDFailed(let words):
             TerminalMessage(systemImage: "faceid", title: "Face ID is needed", detail: words, action: "Try again") { model.tryAgain() }
         case .keyLost:
@@ -88,17 +127,12 @@ struct TerminalScreen: View {
         case .networkNotAllowed:
             TerminalMessage(
                 systemImage: "network.badge.shield.half.filled", title: "Connect to your VPN",
-                detail: "\(model.hostName) allows Terminal only from the networks chosen in its Remote access settings, and this iPhone isn’t on one. A session you left open keeps running for up to 10 minutes.",
+                detail: "\(model.hostName) allows Terminal only from the networks chosen in its Remote access settings, and this iPhone isn’t on one. \(TerminalWords.keepsRunning)",
                 action: "Try again") { model.tryAgain() }
         case .refused(let words):
             TerminalMessage(systemImage: "exclamationmark.triangle", title: "Terminal didn’t open", detail: words, action: "Try again") { model.tryAgain() }
         case .ended(let words):
-            switch words.next {
-            case .open(let title):
-                TerminalMessage(systemImage: words.systemImage, title: words.title, detail: words.detail, action: title) { model.openAnother() }
-            case .none:
-                TerminalMessage(systemImage: words.systemImage, title: words.title, detail: words.detail)
-            }
+            TerminalMessage(systemImage: words.systemImage, title: words.title, detail: words.detail, action: words.next) { model.openAnother() }
         }
     }
 }
@@ -175,6 +209,40 @@ private struct TerminalTypingRefused: View {
     }
 }
 
+/// Which Mac this is, and how it is reached.
+private struct TerminalStrip: View {
+    let hostName: String
+    let host: LiveHost?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "desktopcomputer")
+                .foregroundStyle(Tidal.cyan)
+                .accessibilityHidden(true)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { words }
+                VStack(alignment: .leading, spacing: 2) { words }
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(Tidal.subtle)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Tidal.surface, in: .rect(cornerRadius: 9))
+        .padding(.horizontal, 12)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var words: some View {
+        Text("On \(Text(verbatim: hostName).fontWeight(.semibold).foregroundStyle(Tidal.paper))")
+            .lineLimit(1)
+        Spacer(minLength: 0)
+            .frame(maxHeight: 0)
+        if let host { Text(host.status.title).lineLimit(1) }
+    }
+}
+
 private struct TerminalBanner: View {
     let banner: TerminalScreenModel.Banner
     let dismiss: () -> Void
@@ -197,9 +265,11 @@ private struct TerminalBanner: View {
         switch banner {
         case .back(let minutes): "Back after \(minutes) min · nothing was missed"
         case .outputLost: "Some earlier output was dropped while you were away"
+        case .restarted: "The terminal was restarted here. Press return for a new prompt"
         }
     }
 
-    private var systemImage: String { banner == .outputLost ? "exclamationmark.triangle" : "checkmark" }
-    private var tint: Color { banner == .outputLost ? Tidal.tintYellow : Tidal.tintGreen }
+    private var isGood: Bool { if case .back = banner { true } else { false } }
+    private var systemImage: String { isGood ? "checkmark" : "exclamationmark.triangle" }
+    private var tint: Color { isGood ? Tidal.tintGreen : Tidal.tintYellow }
 }

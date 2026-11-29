@@ -27,7 +27,7 @@ struct ProjectsTab: View {
                         HostHeader(terminals: terminals)
                             .padding(.horizontal, 16)
                         if let terminal = terminals.terminal(of: host) {
-                            TerminalHomeRow(terminal: terminal)
+                            TerminalHomeRow(terminal: terminal, host: host)
                         }
                     }
                     if host.isDemo && !app.hasPairedHost {

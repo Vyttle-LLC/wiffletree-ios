@@ -5,6 +5,7 @@ import WiffletreeKit
 /// Home's one row for the terminals this iPhone has open, with how long they have left.
 struct TerminalHomeRow: View {
     let terminal: HostTerminal
+    let host: LiveHost
     @State private var opened: TerminalScreenModel?
 
     var body: some View {
@@ -35,6 +36,6 @@ struct TerminalHomeRow: View {
                 try? await Task.sleep(for: .seconds(30))
             }
         }
-        .terminalScreen($opened, of: terminal)
+        .terminalScreen($opened, of: terminal, on: host)
     }
 }

@@ -70,7 +70,7 @@ final class PrivacyCover {
     }
 }
 
-private struct PrivacyCoverView: View {
+struct PrivacyCoverView: View {
     let title: String
 
     var body: some View {

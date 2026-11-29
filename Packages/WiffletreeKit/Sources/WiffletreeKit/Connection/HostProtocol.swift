@@ -38,7 +38,8 @@ struct HelloLine: Encodable {
             protocols: [hostProtocolVersion, hostProtocolVersion],
             appVersion: appVersion,
             client: .init(name: "Wiffletree for iPhone", kind: "iphone"),
-            capabilities: []
+            // Asks for the notes about terminals, which an older client could not read.
+            capabilities: ["terminal"]
         )
     }
 }
@@ -83,6 +84,8 @@ public struct HostEvent: Decodable, Equatable, Sendable {
         case usage
         /// How many things need the human: Inbox items and workspace notes.
         case attention(count: Int)
+        /// Terminals changed. Only a client with the app's credential is sent it.
+        case terminal
         /// Events were lost: take a fresh snapshot, then continue.
         case resync
         /// A kind this client does not know yet.
@@ -108,6 +111,7 @@ public struct HostEvent: Decodable, Equatable, Sendable {
         case "progress": .progress
         case "usage": .usage
         case "attention": .attention(count: try container.decode(Int.self, forKey: .count))
+        case "terminal": .terminal
         case "resync": .resync
         case let other: .unknown(other)
         }

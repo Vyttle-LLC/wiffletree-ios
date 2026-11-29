@@ -182,7 +182,7 @@ final class LiveHost: Identifiable {
     private func apply(_ event: HostEvent) {
         switch event.kind {
         case .state, .resync, .attention: refreshSnapshot()
-        case .steps, .progress, .usage, .unknown: break
+        case .steps, .progress, .usage, .terminal, .unknown: break
         }
         subscribers.values.forEach { $0.yield(event) }
     }

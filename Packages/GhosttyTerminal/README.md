@@ -20,6 +20,9 @@ Calls run on the terminal's own queue, off the main thread. The time budget is c
 pieces of output, so a piece that is slow to parse can pass it. If a call throws, or does not come
 back, drop the terminal and make another.
 
+It needs Swift 6.2, as its tools version says. Use nothing newer: CI's Xcode can be older than the
+one on your Mac.
+
 ## The library
 
 `Package.swift` names one URL and one SHA-256 of Ghostty's own signed release. Swift Package

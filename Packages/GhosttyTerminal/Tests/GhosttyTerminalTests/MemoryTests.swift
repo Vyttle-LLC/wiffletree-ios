@@ -17,6 +17,41 @@ extension Tests.MemoryTests {
         }
         #expect(footprint() - before < 16 << 20)
     }
+
+    /// The kinds of OSC sequence the engine keeps in allocated memory.
+    private static let allocatedKinds = [52, 66, 72, 99, 5522, 7501]
+
+    @Test(arguments: allocatedKinds)
+    func anOSCInAllocatedMemoryIsBoundedAndReplaced(kind: Int) async throws {
+        let terminal = try await make("\u{1b}]\(kind);", size: phone)
+        let piece = Data(repeating: UInt8(ascii: "A"), count: 1 << 20)
+        let before = heap()
+        var most = 0
+        // Twice, because the second must replace the first.
+        for _ in 0..<2 {
+            for _ in 0..<64 {
+                try await terminal.run(piece)
+                most = max(most, heap() - before)
+            }
+            try await terminal.run("\u{1b}\\\u{1b}]\(kind);")
+        }
+        #expect(most > 1 << 20, "this kind is kept, so there is a bound to check")
+        #expect(most <= 10 << 20)
+        // The engine frees the last when the next starts.
+        #expect(heap() - before < 1 << 20)
+    }
+
+    @Test func noOtherOSCIsInAllocatedMemory() async throws {
+        let piece = Data(repeating: UInt8(ascii: "A"), count: 32 << 10)
+        var kinds: [Int] = []
+        for kind in 0..<10_000 {
+            let terminal = try await make("\u{1b}]\(kind);", size: phone)
+            let before = heap()
+            try await terminal.run(piece)
+            if heap() - before > piece.count / 2 { kinds.append(kind) }
+        }
+        #expect(kinds == Self.allocatedKinds)
+    }
 }
 
 /// The memory the system charges this process with.
@@ -31,4 +66,11 @@ private func footprint() -> Int {
     }
     precondition(result == KERN_SUCCESS)
     return Int(info.phys_footprint)
+}
+
+/// What is allocated now. Unlike the footprint, it counts memory that is used again.
+private func heap() -> Int {
+    var statistics = malloc_statistics_t()
+    malloc_zone_statistics(nil, &statistics)
+    return statistics.size_in_use
 }

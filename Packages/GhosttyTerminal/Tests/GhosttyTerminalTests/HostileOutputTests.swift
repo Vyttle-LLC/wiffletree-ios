@@ -66,14 +66,14 @@ extension Tests.HostileOutputTests {
         var terminal = try await make("old\u{1b}[?2004h\u{1b}]2;old", size: phone)
         let busy = Data(String(repeating: "line\r\n", count: 400_000))
         let running = Task { [terminal] in _ = try await terminal.feed(busy, budget: .seconds(60)) }
-        weak let old = terminal
+        let old = WeakReference(terminal)
         let start = ContinuousClock.now
         terminal = try await make("new")
         #expect(try await terminal.lines()[0] == "new")
         #expect(try await terminal.title() == "")
         #expect(ContinuousClock.now - start < .seconds(5))
         try await running.value
-        #expect(old == nil)
+        #expect(old.terminal == nil)
     }
 
     @Test @MainActor func feedingDoesNotRunOnTheMainThread() async throws {
@@ -85,5 +85,13 @@ extension Tests.HostileOutputTests {
 extension Terminal {
     fileprivate func isOnMainThread() -> Bool {
         pthread_main_np() != 0
+    }
+}
+
+private struct WeakReference {
+    weak var terminal: Terminal?
+
+    init(_ terminal: Terminal) {
+        self.terminal = terminal
     }
 }

@@ -1,0 +1,74 @@
+/* Face ID for Control: additions to styles.css for face-id.html and face-id-mac.html. */
+
+/* Face ID, drawn by iOS in the Dynamic Island while it looks for the face. */
+.island.faceid { width: 148px; height: 148px; border-radius: 40px; display: grid; place-items: center; align-content: center; gap: 8px; color: var(--paper); font-size: 13px; font-weight: 600; }
+.island.faceid .i { font-size: 62px; stroke-width: 1.3; color: var(--stone); }
+
+.keyid { font-family: var(--mono); letter-spacing: 0.04em; white-space: nowrap; }
+.keyid.big { font-size: 34px; font-weight: 600; text-align: center; padding: 18px 16px 6px; }
+.key-foot { text-align: center; font-size: 14px; color: var(--subtle); padding: 0 24px 18px; line-height: 1.4; }
+.explainer h2 + p { margin-bottom: 20px; }
+.explainer .art { margin: 20px auto; }
+
+/* A line above the composer or under an Inbox card: what happened, and what to do. */
+.notice { flex: none; display: flex; align-items: center; gap: 10px; margin: 0 12px 8px; padding: 10px 12px; border-radius: 12px; background: var(--tint-yellow); font-size: 14px; line-height: 1.35; }
+.notice > .i { font-size: 20px; color: var(--yellow); }
+.notice .main { flex: 1; }
+.notice .main b { display: block; }
+.notice .go { color: var(--accent); background: var(--surface); padding: 6px 10px; border-radius: 14px; font-weight: 600; white-space: nowrap; }
+.ask .notice { margin: 12px 0 0; }
+.ask .own { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--edge); border-radius: 10px; font-size: 15px; line-height: 1.35; }
+.ask .sending { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 14px; color: var(--subtle); }
+
+.composer .field.draft { color: var(--text); line-height: 1.35; }
+.chat-fill { flex: 1; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
+.alert.stacked .buttons { grid-template-columns: 1fr; }
+.alert.stacked .buttons span + span { border-left: 0; border-top: 0.5px solid var(--edge); }
+
+/* ---------- The Mac ---------- */
+
+.gallery.mac-gallery { flex-direction: column; }
+.desk { display: flex; flex-direction: column; gap: 14px; margin: 0; }
+.desk figcaption { max-width: 760px; font-size: 13px; line-height: 1.45; color: var(--subtle); }
+.desk figcaption b { display: block; color: var(--text); font-size: 14px; margin-bottom: 2px; }
+.mac { position: relative; width: 940px; border-radius: 12px; overflow: hidden; background: var(--base); color: var(--text); border: 1px solid var(--edge); box-shadow: 0 24px 48px color-mix(in srgb, var(--deep-teal) 26%, transparent); font-size: 13px; }
+.mac .tb { height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 14px; background: var(--surface); border-bottom: 1px solid var(--edge); }
+.lights { display: flex; gap: 8px; margin-right: 8px; }
+.lights span { width: 12px; height: 12px; border-radius: 50%; background: var(--edge); }
+.mac .body { display: flex; min-height: 420px; }
+.mac .side { width: 180px; padding: 12px 8px; background: var(--overlay); border-right: 1px solid var(--edge); display: flex; flex-direction: column; gap: 2px; color: var(--text); }
+.mac .side .h { padding: 8px 10px 4px; font-size: 11px; font-weight: 600; }
+.mac .side .e { padding: 5px 10px; border-radius: 6px; }
+.mac .side .e.on { background: var(--surface); font-weight: 600; }
+.mac .main { flex: 1; padding: 18px 22px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.mcard { background: var(--surface); border: 1px solid var(--edge); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.mcard.new { border-left: 3px solid var(--accent); }
+.mcard.warn { border-left: 3px solid var(--yellow); }
+.mcard .t { font-weight: 600; font-size: 14px; }
+.mcard .hint { color: var(--subtle); line-height: 1.45; }
+.mcard .hint b { color: var(--text); }
+.mrow { display: flex; align-items: center; gap: 10px; }
+.mrow .grow { flex: 1; }
+.mrow > .i { font-size: 18px; color: var(--accent); }
+.mbtn { display: inline-flex; align-items: center; justify-content: center; height: 26px; padding: 0 11px; border-radius: 6px; font-weight: 600; font-size: 12px; background: var(--overlay); color: var(--text); border: 1px solid var(--edge); white-space: nowrap; }
+.mbtn.danger { background: var(--surface); color: var(--red); }
+.mbtn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.mswitch { width: 34px; height: 20px; border-radius: 10px; background: var(--overlay); border: 1px solid var(--edge); position: relative; flex: none; }
+.mswitch::after { content: ""; position: absolute; top: 1px; left: 1px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 2px color-mix(in srgb, var(--deep-teal) 30%, transparent); }
+.mswitch.on { background: var(--green); border-color: var(--green); }
+.mswitch.on::after { left: 15px; }
+.tbl { display: grid; grid-template-columns: 1fr 132px 190px 104px 66px; gap: 12px; align-items: center; }
+.tbl .hd { font-size: 12px; color: var(--subtle); }
+.tbl small { display: block; color: var(--subtle); font-size: 12px; margin-top: 2px; }
+.segm { display: inline-flex; justify-self: start; white-space: nowrap; padding: 2px; border-radius: 7px; border: 1px solid var(--edge); font-size: 12px; }
+.segm span { padding: 3px 8px; border-radius: 5px; color: var(--subtle); }
+.segm span.on { background: var(--overlay); color: var(--text); font-weight: 600; }
+.keypair { display: flex; gap: 24px; align-items: center; padding: 12px 14px; border-radius: 8px; background: var(--base); }
+.keypair .keyid { font-size: 24px; font-weight: 600; }
+.msheet { position: absolute; z-index: 6; left: 50%; top: 40px; transform: translateX(-50%); width: 480px; padding: 20px; border-radius: 0 0 12px 12px; background: var(--surface); border: 1px solid var(--edge); display: flex; flex-direction: column; gap: 12px; }
+.msheet h3 { margin: 0; font-size: 15px; }
+.msheet p { margin: 0; color: var(--subtle); line-height: 1.45; }
+.msheet .pick { display: grid; grid-template-columns: 1fr auto; gap: 10px 14px; align-items: center; padding: 12px 14px; border-radius: 8px; background: var(--base); }
+.msheet .pick small { display: block; color: var(--subtle); }
+.msheet .acts { display: flex; justify-content: flex-end; gap: 8px; }
+.mac .scrim { z-index: 5; }

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>11 · Face ID on the Mac · Wiffletree iPhone mockups</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="face-id.css">
+</head>
+<body>
+<header class="page-header">
+  <h1>11 · Face ID on the Mac</h1>
+  <nav class="crumbs"><a href="face-id.html">← Face ID for Control</a><a href="index.html">All screens</a></nav>
+  <span class="spacer"></span>
+  <div class="appearance"></div>
+</header>
+<div class="intro">
+  <p>Settings › Remote access on the Mac, seen over Screen Sharing from a computer. Only the Mac's own app can do these things; no paired device can. Drawn simplified. Both shows the page in the system's appearance.</p>
+</div>
+<main class="gallery mac-gallery">
+
+  <figure class="desk">
+    <div class="mac">
+      <div class="tb"><div class="lights"><span></span><span></span><span></span></div><b>Settings</b></div>
+      <div class="body">
+        <div class="side"><div class="h">This Mac</div><div class="e">General</div><div class="e">Appearance</div><div class="e on">Remote access</div><div class="e">Disk</div></div>
+        <div class="main">
+          <div class="mcard new">
+            <div class="mrow"><svg class="i"><use href="#i-faceid"/></svg><span class="t grow">Set up Face ID for Michael's iPhone</span><span class="hint">1:42 left</span></div>
+            <div class="keypair"><div class="fake-qr" style="position:static;transform:none;opacity:1;width:140px;height:140px;flex:none"></div><span class="hint" style="flex:1"><b>Scan this with that iPhone</b><br>In Wiffletree on the iPhone: Settings › Studio Mac › Set up Face ID. The code works once, only for that iPhone, and only while this shows. Don't share your screen with anyone else.</span></div>
+            <div class="hint">Wiffletree can't tell from here whether the key is really protected by a face; it trusts the app you set it up with.</div>
+            <div class="mrow"><span class="grow"></span><span class="mbtn">New code</span><span class="mbtn">Cancel</span></div>
+          </div>
+          <div class="mcard">
+            <div class="mrow"><span class="t grow">Require Face ID for Control</span><span class="mswitch"></span></div>
+            <div class="hint">Off. Every Control device, and anyone with a copy of its pairing key, can message agents, which is the same as running commands on this Mac.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>M1 · The code</b>From Set up Face ID on that iPhone's row. The secret is made at the click and lasts 2 minutes, so keys made earlier can't fit it. New code voids it and forgets anything that used it. There is no text to copy. If that iPhone is showing this Mac, show it on another screen to scan. Terminal has a separate key and its own card.</figcaption>
+  </figure>
+
+  <figure class="desk">
+    <div class="mac">
+      <div class="tb"><div class="lights"><span></span><span></span><span></span></div><b>Settings</b></div>
+      <div class="body"><div class="side"><div class="h">This Mac</div><div class="e on">Remote access</div></div><div class="main"></div></div>
+      <div class="scrim"></div>
+      <div class="msheet">
+        <h3>Require Face ID for Control?</h3>
+        <p>Devices without an allowed key can only read until you allow one here. Choose any that shouldn't need it.</p>
+        <div class="pick">
+          <span>Michael's iPhone <span class="hint keyid">6d23aaa2</span><small>Key 3f2a·91c0 · Control</small></span><span class="state green"><svg class="i"><use href="#i-check"/></svg>Face ID</span>
+          <span>MacBook Air <span class="hint keyid">b81f04c9</span><small>Control · no key</small></span><span class="segm"><span class="on">Read only</span><span>Not required</span></span>
+          <span>Old iPhone <span class="hint keyid">2e90d7a5</span><small>Control · no key</small></span><span class="segm"><span class="on">Read only</span><span>Not required</span></span>
+        </div>
+        <p><b style="color:var(--text)">Not required leaves the door open.</b> Anyone using that device, or with a copy of its key, can run agents here without your face, so the iPhone's check protects little.</p>
+        <p><b style="color:var(--text)">Recovery code: saved.</b> Keep this session open until the iPhone has sent one message.</p>
+        <div class="acts"><span class="mbtn">Cancel</span><span class="mbtn primary">Require Face ID</span></div>
+      </div>
+    </div>
+    <figcaption><b>M2 · Switching it on</b>Read only is the default for every device without a key, since the Mac can't tell what kind of device each one is. Not required is chosen per device and says what it means. Switching on is refused while no key is allowed, so it can't lock out every device by mistake. A Mac could get the same check with Touch ID later.</figcaption>
+  </figure>
+
+  <figure class="desk">
+    <div class="mac">
+      <div class="tb"><div class="lights"><span></span><span></span><span></span></div><b>Settings</b></div>
+      <div class="body" style="min-height:390px"><div class="side"><div class="h">This Mac</div><div class="e on">Remote access</div></div><div class="main"></div></div>
+      <div class="scrim"></div>
+      <div class="msheet">
+        <h3>Save your recovery code</h3>
+        <p>If Face ID on your iPhone changes, this brings Control back from anywhere, once. It's shown only now.</p>
+        <div class="keypair"><span class="keyid" style="font-size:20px;line-height:1.5;white-space:normal">7QK4-M2XD-9TVB-R0HC<br>W3NE-6YPA-ZJ</span></div>
+        <p><b style="color:var(--text)">Keep it where your iPhone's passcode alone doesn't open it,</b> such as on paper. Someone with this code and your iPhone, or a copy of its pairing key, can control your agents.</p>
+        <p>It's for Michael's iPhone on this Mac, and stops working if you forget its key or remove it. It doesn't help with a replaced iPhone or broken Face ID, and it doesn't restore Terminal.</p>
+        <div class="acts"><span class="mbtn">Skip</span><span class="mbtn primary">I saved it</span></div>
+      </div>
+    </div>
+    <figcaption><b>M2b · The recovery code</b>One per phone, made after its key is allowed, or with New code later. Skip is allowed, and means Screen Sharing is the only way back. The Mac keeps only a hash.</figcaption>
+  </figure>
+
+  <figure class="desk">
+    <div class="mac">
+      <div class="tb"><div class="lights"><span></span><span></span><span></span></div><b>Settings</b></div>
+      <div class="body">
+        <div class="side"><div class="h">This Mac</div><div class="e">General</div><div class="e">Appearance</div><div class="e on">Remote access</div><div class="e">Disk</div></div>
+        <div class="main">
+          <div class="mcard">
+            <div class="mrow"><span class="t grow">Require Face ID for Control</span><span class="mswitch on"></span></div>
+            <div class="hint">On. Messages, answers, approvals and changes need a check in the last 5 minutes. Reading doesn't.</div>
+          </div>
+          <div class="mcard">
+            <div class="t">Paired devices</div>
+            <div class="tbl">
+              <span class="hd">Device</span><span class="hd">Can</span><span class="hd">Face ID</span><span class="hd">Last connected</span><span></span>
+              <span>Michael's iPhone <span class="hint keyid">6d23aaa2</span><small>Terminal off</small></span><span class="segm"><span class="on">Control</span><span>View only</span></span><span><span class="state green"><svg class="i"><use href="#i-check"/></svg>Key <span class="keyid">3f2a·91c0</span></span><small>Checked 2 min ago · Forget key…</small></span><span>Connected now</span><span class="mbtn danger">Remove</span>
+              <span>MacBook Air <span class="hint keyid">b81f04c9</span></span><span class="segm"><span class="on">Control</span><span>View only</span></span><span><span class="state yellow"><svg class="i"><use href="#i-warn"/></svg>Not required</span><small>Not protected · Change…</small></span><span>Yesterday</span><span class="mbtn danger">Remove</span>
+              <span>Old iPhone <span class="hint keyid">2e90d7a5</span></span><span class="segm"><span class="on">Control</span><span>View only</span></span><span><span class="state subtle"><svg class="i"><use href="#i-eye"/></svg>No key</span><small>Reads only · Set up Face ID…</small></span><span>3 weeks ago</span><span class="mbtn danger">Remove</span>
+              <span>Kitchen iPad <span class="hint keyid">94c6e1f8</span></span><span class="segm"><span>Control</span><span class="on">View only</span></span><span class="state subtle">View only</span><span>3 days ago</span><span class="mbtn danger">Remove</span>
+            </div>
+            <div class="mrow"><span class="grow">Recovery code for Michael's iPhone · made today, unused</span><span class="mbtn">New code…</span></div>
+            <div class="hint"><b>MacBook Air can control agents without a check, so anyone after your agents would use it.</b></div>
+            <div class="hint"><b>Programs running as you on this Mac, agents included, aren't limited by this.</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>M3 · Enrolled devices</b>Drawn with one Mac exempted, to show the warning that then stays. Each row says whether it is protected, in words. Forget key drops that phone to reading at once, without unpairing it, and kills its recovery code.</figcaption>
+  </figure>
+
+  <figure class="desk">
+    <div class="mac">
+      <div class="tb"><div class="lights"><span></span><span></span><span></span></div><b>Settings</b></div>
+      <div class="body" style="min-height:300px">
+        <div class="side"><div class="h">This Mac</div><div class="e on">Remote access</div></div>
+        <div class="main">
+          <div class="mcard warn">
+            <div class="mrow"><svg class="i"><use href="#i-faceid"/></svg><span class="t grow">Michael's iPhone scanned the code. What does the iPhone in your hand say?</span></div>
+            <div class="keypair"><span class="hint"><b>"Studio Mac has this iPhone's key"</b><br>Allow.<br><br><b>"This code was already used", or anything else</b><br>Decline. If it says already used, something else has this iPhone's pairing key: remove the iPhone, pair it again, and treat this Mac as possibly compromised.</span></div>
+            <div class="hint">Scanned 10 seconds ago from 192.168.2.14. Its key is <span class="keyid">3f2a·91c0…</span></div>
+            <div class="mrow"><span class="mbtn danger">Remove this iPhone…</span><span class="grow"></span><span class="mbtn">Decline</span><span class="mbtn">It says Studio Mac has its key, Allow</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>M4 · Allow, after the phone's word</b>Follows M1 once a right proof arrives; without one, nothing appears to approve. Allow isn't highlighted, so you read the phone first. It names the full key id, and the host refuses if the request has changed. If a second key is offered with the same code, a line here warns of it and Allow is refused for good: Decline and show a new code. The short id and the address are for information. After a change of faces it is the same, and the old key stays until you allow.</figcaption>
+  </figure>
+
+</main>
+<script src="mockup.js"></script>
+</body>
+</html>

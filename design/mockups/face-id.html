@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>10 · Face ID for Control · Wiffletree iPhone mockups</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="face-id.css">
+</head>
+<body>
+<header class="page-header">
+  <h1>10 · Face ID for Control</h1>
+  <nav class="crumbs"><a href="demo.html">← Demo mode</a><a href="index.html">All screens</a><a href="face-id-mac.html">Next: Face ID on the Mac →</a></nav>
+  <span class="spacer"></span>
+  <div class="appearance"></div>
+</header>
+<div class="intro">
+  <p>When a Mac requires it, messaging agents, answering and approving need Face ID, which the Mac checks with a key only this iPhone's Secure Enclave should hold. One check covers 5 minutes, or less if the app or the Mac's host restarts. Reading never asks. The Face ID drawings stand in for what iOS shows.</p>
+</div>
+<main class="gallery">
+
+  <!-- The cheaper first step -->
+  <figure class="shot">
+    <div class="phones">
+      <div class="phone">
+        <div class="nav"><div class="lead">Not now</div><div></div><div class="trail"></div></div>
+        <div class="explainer" style="padding-top:0">
+          <div class="art"><svg class="i"><use href="#i-lock"/></svg></div>
+          <h2>Make this iPhone's key harder to copy</h2>
+          <p>A new pairing key can stay in the Secure Enclave. You pair with each Mac again.</p>
+          <div class="points">
+            <div><svg class="i"><use href="#i-mac"/></svg><p><b>Open Studio Mac over Screen Sharing</b><span>On a computer, in Settings › Remote access, choose Connect a phone.</span></p></div>
+            <div><svg class="i"><use href="#i-qr"/></svg><p><b>Scan its QR code</b><span>Within 2 minutes. The old pairing keeps working until this succeeds.</span></p></div>
+            <div><svg class="i"><use href="#i-trash"/></svg><p><b>Remove the old entry there</b><span>Until you do, a copy of the old key still works.</span></p></div>
+          </div>
+          <button class="btn filled"><svg class="i"><use href="#i-qr"/></svg>Scan QR code</button>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>0 · The cheaper first step: pair again</b>No Face ID, and no change on the Mac. It stops the key being copied later. It does nothing about someone holding this unlocked iPhone.</figcaption>
+  </figure>
+
+  <!-- Enrolment -->
+  <figure class="shot">
+    <div class="phones">
+      <div class="phone">
+        <div class="nav"><div class="lead"><span class="back"><svg class="i"><use href="#i-back"/></svg>Settings</span></div><div class="title">Studio Mac</div><div class="trail"></div></div>
+        <div class="content">
+          <div class="section-head">Connection</div>
+          <div class="list"><div class="row"><div class="main">Now</div><span class="state cyan"><svg class="i"><use href="#i-vpn"/></svg>Via VPN</span></div></div>
+          <div class="section-head">Access</div>
+          <div class="list"><div class="row"><div class="main">Control<span class="sub">This iPhone can answer, send and start agents.</span></div></div></div>
+          <div class="section-head">Face ID</div>
+          <div class="list">
+            <div class="row has-icon"><span class="icon-tile"><svg class="i"><use href="#i-faceid"/></svg></span><div class="main">Not set up<span class="sub">Studio Mac doesn't require it yet</span></div></div>
+            <div class="row action"><div class="main">Set up Face ID…</div></div>
+          </div>
+          <div class="section-foot">With Face ID, this unlocked iPhone in someone else's hands can't message your agents or approve anything. You allow it once on Studio Mac.</div>
+          <div class="section-head">This host</div>
+          <div class="list"><div class="row"><div class="main">Mac key</div><span class="value mono">a41e·77d2</span></div></div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>1 · Enrolment: before</b>On a Control Mac that offers it. On an older Mac the row reads "Update Wiffletree on Studio Mac to use Face ID". View only and the demo don't have it.</figcaption>
+  </figure>
+
+  <figure class="shot">
+    <div class="phones">
+      <div class="phone">
+        <div class="nav"><div class="lead">Cancel</div><div></div><div class="trail"></div></div>
+        <div class="explainer" style="padding-top:0">
+          <div class="art"><svg class="i"><use href="#i-faceid"/></svg></div>
+          <h2>Face ID for Studio Mac</h2>
+          <p>Prove it's you before this iPhone can message agents, answer or approve.</p>
+          <div class="points">
+            <div><svg class="i"><use href="#i-clock"/></svg><p><b>One look covers 5 minutes</b><span>Even when the connection drops and returns. It asks again sooner if the app or Studio Mac's Wiffletree restarts. Reading never asks.</span></p></div>
+            <div><svg class="i"><use href="#i-mac"/></svg><p><b>Allowed once on the Mac</b><span>Over Screen Sharing on a computer, in Remote access, choose Set up Face ID for this iPhone. Scan its code here.</span></p></div>
+            <div><svg class="i"><use href="#i-warn"/></svg><p><b>No passcode instead</b><span>If you reset Face ID or add a face, you only read until you use your recovery code or allow a new key.</span></p></div>
+          </div>
+          <button class="btn filled"><svg class="i"><use href="#i-qr"/></svg>Scan Studio Mac's code</button>        </div>
+      </div>
+    </div>
+    <figcaption><b>2 · Enrolment: what it means</b>It says the cost before asking. After the scan, the app makes the key and tries it here with one Face ID, so a phone whose Face ID doesn't work finds out before the Mac is told. It needs a screen other than this phone, which can't scan its own. Terminal takes its own scan and Face ID.</figcaption>
+  </figure>
+
+  <figure class="shot">
+    <div class="phones">
+      <div class="phone">
+        <div class="nav"><div class="lead"><span class="back"><svg class="i"><use href="#i-back"/></svg>Studio Mac</span></div><div class="title">Face ID</div><div class="trail"></div></div>
+        <div class="content">
+          <div class="section-head">Scanned just now</div>
+          <div class="list">
+            <div class="row"><div class="main"><b>Studio Mac has this iPhone's key</b><span class="sub">Wait until Studio Mac asks, then click Allow there</span></div><svg class="i" style="color:var(--green);font-size:24px"><use href="#i-check"/></svg></div>
+          </div>
+          <div class="section-head">If it says this instead</div>
+          <div class="list">
+            <div class="row"><div class="main"><b>This code was already used</b><span class="sub">Something else used it first. Click Decline on Studio Mac, remove this iPhone there and pair again.</span></div><svg class="i" style="color:var(--red);font-size:24px"><use href="#i-warn"/></svg></div>
+          </div>
+          <div class="section-head">Until then</div>
+          <div class="list"><div class="row"><div class="main">Control works as before<span class="sub">Studio Mac doesn't require Face ID yet</span></div></div></div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>3 · Enrolment: after the scan</b>The iPhone shows one of these answers, or neither if the Mac hasn't confirmed this iPhone's key in the last 5 seconds. The phone's word comes before Allow on the Mac. A wrong or expired code says "That code no longer works. Show a new one on Studio Mac." There is no id to compare: the code is made when you ask for it, so keys made earlier don't help anyone.</figcaption>
+  </figure>
+
+  <!-- The prompt -->
+  <figure class="shot">
+    <div class="phones">
+      <div class="phone">
+        <div class="island faceid"><svg class="i"><use href="#i-faceid"/></svg>Face ID</div>
+        <div class="nav bordered"><div class="lead"><span class="back"><svg class="i"><use href="#i-back"/></svg>Projects</span></div><div class="title"></div><div class="trail"><svg class="i"><use href="#i-dots"/></svg></div></div>
+        <div style="height:68px"></div>
+        <div class="chat-fill">
+          <div class="chat">
+            <div>
+              <div class="msg-head"><span class="avatar"><svg class="i"><use href="#i-grid"/></svg></span>Tide alerts<span class="meta">9:31</span></div>
+              <div class="md"><p>The thresholds are stored. Should the alert also go to the station page, or only to notifications?</p></div>
+            </div>
+          </div>
+        </div>
+        <div class="working-bar"><svg class="i"><use href="#i-faceid"/></svg>Face ID to send to Tide alerts</div>
+        <div class="composer">
+          <div class="field draft">Both. Put it under the tide table, and keep the notification short.</div>
+          <span class="round idle"><svg class="i"><use href="#i-mic"/></svg></span>
+          <span class="round idle"><svg class="i"><use href="#i-spin"/></svg></span>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>4 · The prompt when sending</b>Only after a tap on Send. The words stay in the field until the Mac has stored them. If dictation was on, it stopped before the prompt; what is in the field is what is sent.</figcaption>
+  </figure>
+
+  <figure class="shot">
+    <div class="phones">
+      <div class="phone">
+        <div class="island faceid"><svg class="i"><use href="#i-faceid"/></svg>Face ID</div>
+        <div class="nav"><div class="lead"></div><div></div><div class="trail"></div></div>
+        <div style="height:56px"></div>
+        <div class="seg"><span class="on">Needs you · 2</span><span>Answered</span></div>
+        <div class="content" style="padding-top:12px">
+          <div class="ask">
+            <div class="from"><svg class="i"><use href="#i-pr"/></svg>Tide alerts · Publish<span class="meta">25 min</span></div>
+            <div class="q">Publish "Store alert thresholds per station"?</div>
+            <div class="detail">Review passed. Wiffletree pushes <span class="mono">wiffletree/store-alert-thresholds</span> and opens a pull request on Vyttle-LLC/tidepool.</div>
+            <div class="sending"><svg class="i"><use href="#i-faceid"/></svg>Face ID to approve on Studio Mac</div>
+          </div>
+          <div class="ask">
+            <div class="from"><svg class="i"><use href="#i-question"/></svg>Station map · Coordinator<span class="meta">12 min</span></div>
+            <div class="q">Which map tiles should the station page use?</div>
+            <div class="options"><div class="opt">OpenStreetMap<small>Same tiles on web and app</small></div><div class="opt">Apple Maps<small>Native look, token for the web</small></div></div>
+          </div>
+        </div>
+        <div class="tabbar">
+          <div class="tab"><svg class="i"><use href="#i-grid"/></svg>Projects</div>
+          <div class="tab on"><svg class="i"><use href="#i-tray"/></svg><span class="badge">2</span>Inbox</div>
+          <div class="tab"><svg class="i"><use href="#i-gauge"/></svg>Usage</div>
+          <div class="tab"><svg class="i"><use href="#i-gear"/></svg>Settings</div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>5 · The prompt when approving</b>The card stays in view, so you see what you approve. Deny, an answer and Dismiss ask too. Within 5 minutes of the last check there is no prompt, unless the app or the Mac's host restarted.</figcaption>
+  </figure>
+
+  <!-- Failed -->
+  <figure class="shot">
+    <div class="phones">
+      <div class="phone">
+        <div class="nav bordered"><div class="lead"><span class="back"><svg class="i"><use href="#i-back"/></svg>Projects</span></div><div class="title">Tide alerts<small>Coordinator · waiting for you</small></div><div class="trail"><svg class="i"><use href="#i-dots"/></svg></div></div>
+        <div class="chat-fill">
+          <div class="chat">
+            <div>
+              <div class="msg-head"><span class="avatar"><svg class="i"><use href="#i-grid"/></svg></span>Tide alerts<span class="meta">9:31</span></div>
+              <div class="md"><p>The thresholds are stored. Should the alert also go to the station page, or only to notifications?</p></div>
+            </div>
+          </div>
+        </div>
+        <div class="composer">
+          <div class="field draft">Both. Put it under the tide table, and keep the notification short.</div>
+          <span class="round idle"><svg class="i"><use href="#i-mic"/></svg></span>
+          <span class="round idle"><svg class="i"><use href="#i-up"/></svg></span>
+        </div>
+        <div class="scrim"></div>
+        <div class="alert stacked">
+          <div class="body"><svg class="i" style="font-size:40px;color:var(--red);margin-bottom:8px"><use href="#i-faceid"/></svg><b>Face Not Recognized</b><p>Try Again</p></div>
+          <div class="buttons"><span>Try Face ID Again</span><span>Cancel</span></div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>6 · Not recognised</b>iOS's own alert, after the first miss. After the second miss it can offer a passcode button; the key takes no passcode, so the app hides that button.</figcaption>
+  </figure>
+
+  <figure class="shot">
+    <div class="phones">
+      <div class="phone">
+        <div class="nav bordered"><div class="lead"><span class="back"><svg class="i"><use href="#i-back"/></svg>Projects</span></div><div class="title">Tide alerts<small>Coordinator · waiting for you</small></div><div class="trail"><svg class="i"><use href="#i-dots"/></svg></div></div>
+        <div class="chat-fill">
+          <div class="chat">
+            <div>
+              <div class="msg-head"><span class="avatar"><svg class="i"><use href="#i-grid"/></svg></span>Tide alerts<span class="meta">9:31</span></div>
+              <div class="md"><p>The thresholds are stored. Should the alert also go to the station page, or only to notifications?</p></div>
+            </div>
+          </div>
+        </div>
+        <div class="notice"><svg class="i"><use href="#i-faceid"/></svg><div class="main"><b>Not sent</b>Your message is kept.</div><span class="go">Try Face ID</span></div>
+        <div class="composer">
+          <div class="field draft">Both. Put it under the tide table, and keep the notification short.</div>
+          <span class="round mic"><svg class="i"><use href="#i-mic"/></svg></span>
+          <span class="round send"><svg class="i"><use href="#i-up"/></svg></span>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>7 · Failed, draft kept</b>After Cancel or a failure. The draft and any photos are still there, also if iOS ended the app meanwhile, because they and the message's id are saved to disk before sending (ticket A1). A retry can't send it twice. The app doesn't prompt again until you tap.</figcaption>
+  </figure>
+
+  <figure class="shot">
+    <div class="phones">
+      <div class="phone">
+        <div class="nav"><div class="lead"></div><div></div><div class="trail"></div></div>
+        <div class="large-title">Inbox</div>
+        <div class="seg"><span class="on">Needs you · 1</span><span>Answered</span></div>
+        <div class="content" style="padding-top:12px">
+          <div class="ask">
+            <div class="from"><svg class="i"><use href="#i-question"/></svg>Station map · Coordinator<span class="meta">12 min</span></div>
+            <div class="q">Which map tiles should the station page use?</div>
+            <div class="detail">Both are free for this volume. Apple Maps needs no key on iOS; the web page would need a token.</div>
+            <div class="options"><div class="opt">OpenStreetMap<small>Same tiles on web and app</small></div><div class="opt">Apple Maps<small>Native look, token for the web</small></div></div>
+            <div class="own">Apple Maps in the app, OpenStreetMap on the web. Same zoom on both.</div>
+            <div class="notice"><svg class="i"><use href="#i-faceid"/></svg><div class="main"><b>Not answered</b>Your words are kept.</div><span class="go">Try Face ID</span></div>
+          </div>
+        </div>
+        <div class="tabbar">
+          <div class="tab"><svg class="i"><use href="#i-grid"/></svg>Projects</div>
+          <div class="tab on"><svg class="i"><use href="#i-tray"/></svg><span class="badge">1</span>Inbox</div>
+          <div class="tab"><svg class="i"><use href="#i-gauge"/></svg>Usage</div>
+          <div class="tab"><svg class="i"><use href="#i-gear"/></svg>Settings</div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>8 · Failed in the Inbox</b>The item stays open and your own words stay in it. Retrying sends the same answer once.</figcaption>
+  </figure>
+
+  <!-- Locked and recovery -->
+  <figure class="shot">
+    <div class="phones">
+      <div class="phone">
+        <div class="nav bordered"><div class="lead"><span class="back"><svg class="i"><use href="#i-back"/></svg>Projects</span></div><div class="title">Tide alerts<small>Coordinator · waiting for you</small></div><div class="trail"></div></div>
+        <div class="chat-fill"><div class="chat"><div class="md"><p>Should the alert also go to the station page, or only to notifications?</p></div></div></div>
+        <div class="sheet">
+          <div class="grabber"></div>
+          <div class="sheet-title">Face ID is locked</div>
+          <div class="section-foot" style="padding:0 24px 16px;font-size:15px">iOS locked it after too many tries. Lock this iPhone, unlock it with your passcode, then come back. Your message is kept.</div>
+          <div style="padding:0 16px 4px"><button class="btn filled"><svg class="i"><use href="#i-faceid"/></svg>Try Face ID</button></div>
+          <div style="padding:0 16px"><button class="btn plain">Keep reading</button></div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>9 · Locked out by iOS</b>After five misses. The passcode unlocks Face ID, and then a face is still needed. Nothing is needed on the Mac.</figcaption>
+  </figure>
+
+  <figure class="shot">
+    <div class="phones">
+      <div class="phone">
+        <div class="nav bordered"><div class="lead"><span class="back"><svg class="i"><use href="#i-back"/></svg>Projects</span></div><div class="title">Tide alerts<small>Coordinator · waiting for you</small></div><div class="trail"></div></div>
+        <div class="chat-fill"><div class="chat"><div class="md"><p>Should the alert also go to the station page, or only to notifications?</p></div></div></div>
+        <div class="sheet">
+          <div class="grabber"></div>
+          <div class="sheet-title">This Face ID key no longer works</div>
+          <div class="section-foot" style="padding:0 24px 14px;font-size:15px">Face ID was reset or a face was added, so Studio Mac can't accept this iPhone's old key. You can still read. Your message is kept.</div>
+          <div class="list" style="margin-bottom:14px">
+            <div class="row"><div class="main">Use your recovery code<span class="sub">From anywhere. It works once.</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+            <div class="row"><div class="main">Scan a new code from Studio Mac<span class="sub">Shown on a computer, over Screen Sharing.</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+          </div>
+          <div style="padding:0 16px"><button class="btn plain">Keep reading</button></div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>10 · Recovery: a new face</b>Two ways back, with what each needs. Terminal has its own key, and the code doesn't restore it: that waits for Screen Sharing.</figcaption>
+  </figure>
+
+  <figure class="shot">
+    <div class="phones">
+      <div class="phone">
+        <div class="nav"><div class="lead">Cancel</div><div class="title">Recovery code</div><div class="trail"></div></div>
+        <div class="content">
+          <div class="section-head">Code from Studio Mac</div>
+          <div class="list"><div class="row"><div class="main keyid" style="line-height:1.6;white-space:normal">7QK4-M2XD-9TVB-R0HC<br>W3NE-6YPA-ZJ</div></div></div>
+          <div class="section-foot">It works once. Make the next one on Studio Mac when you can reach it over Screen Sharing.</div>
+          <div class="section-head">What it does</div>
+          <div class="list">
+            <div class="row"><div class="main">Replaces this iPhone's Control key</div></div>
+            <div class="row"><div class="main">Leaves a note in the Inbox<span class="sub">Only Studio Mac itself can dismiss it. Someone with Control could still have an agent erase it.</span></div></div>
+            <div class="row"><div class="main">Doesn't restore Terminal</div></div>
+          </div>
+          <div style="padding:22px 16px 0"><button class="btn filled"><svg class="i"><use href="#i-faceid"/></svg>Continue with Face ID</button></div>
+          <div class="section-foot" style="color:var(--red);padding-top:12px"><svg class="i"><use href="#i-warn"/></svg> If it's refused: "Studio Mac didn't accept that code. Nothing changed."</div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>10b · Recovery: the code</b>The iPhone makes a new key and tries it with your new face before sending the code. The code is for this iPhone on this Mac, and dies if its key is forgotten there. Your waiting message is still kept.</figcaption>
+  </figure>
+
+  <figure class="shot">
+    <div class="phones">
+      <div class="phone">
+        <div class="nav bordered"><div class="lead"><span class="back"><svg class="i"><use href="#i-back"/></svg>Projects</span></div><div class="title">Tide alerts<small>Coordinator · working</small></div><div class="trail"></div></div>
+        <div class="chat-fill">
+          <div class="chat">
+            <div class="md"><p>Review cycle 2 passed. I've accepted the ticket; publishing it waits for you.</p></div>
+            <div class="mine">Good. Can the alert also go to the station page?</div>
+            <div class="md"><p>Yes, I'll fold it into the station page ticket.</p></div>
+          </div>
+        </div>
+        <div class="notice"><svg class="i"><use href="#i-eye"/></svg><div class="main"><b>Reading only</b>Studio Mac requires Face ID, and this iPhone has no key there.</div><span class="go">Set up</span></div>
+        <div class="composer">
+          <div class="field">Set up Face ID to reply</div>
+          <span class="round idle"><svg class="i"><use href="#i-mic"/></svg></span>
+          <span class="round idle"><svg class="i"><use href="#i-up"/></svg></span>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>11 · No key yet</b>A newly paired or replaced phone starts here: Control that can read and ask. Without Face ID in the phone, it says "This iPhone has no Face ID. Reply from another device." instead of Set up.</figcaption>
+  </figure>
+
+  <figure class="shot">
+    <div class="phones">
+      <div class="phone">
+        <div class="nav bordered"><div class="lead"><span class="back"><svg class="i"><use href="#i-back"/></svg>Projects</span></div><div class="title">Tide alerts<small>Coordinator · working</small></div><div class="trail"></div></div>
+        <div class="chat-fill"><div class="chat"><div class="md"><p>Should the alert also go to the station page, or only to notifications?</p></div></div></div>
+        <div class="composer" style="flex-wrap:wrap">
+          <div style="flex:1 0 100%;color:var(--red);font-size:14px;line-height:1.4"><svg class="i"><use href="#i-warn"/></svg> Face ID is needed on this device. Update Wiffletree. <b>Try again</b></div>
+          <div class="field draft">Both, under the tide table.</div>
+          <span class="round mic"><svg class="i"><use href="#i-mic"/></svg></span>
+          <span class="round send"><svg class="i"><use href="#i-up"/></svg></span>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>12 · An older app</b>Today's app against a Mac that requires Face ID. It shows the Mac's words in its usual error line and already keeps the draft.</figcaption>
+  </figure>
+
+  <!-- Settings -->
+  <figure class="shot">
+    <div class="phones">
+      <div class="phone">
+        <div class="nav"><div class="lead"><span class="back"><svg class="i"><use href="#i-back"/></svg>Studio Mac</span></div><div class="title">Face ID</div><div class="trail"></div></div>
+        <div class="content">
+          <div class="section-head">Control</div>
+          <div class="list">
+            <div class="row"><div class="main">Face ID is required<span class="sub">Set on Studio Mac</span></div><span class="state green"><svg class="i"><use href="#i-check"/></svg>On</span></div>
+            <div class="row"><div class="main">Last check</div><span class="value">2 min ago</span></div>
+            <div class="row"><div class="main">Asks again</div><span class="value">in 3 min</span></div>
+            <div class="row"><div class="main">Key</div><span class="value keyid">3f2a·91c0</span></div>
+          </div>
+          <div class="section-foot">Reading doesn't ask. Someone holding this unlocked iPhone can act until the 5 minutes end, and can read at any time.</div>
+          <div class="section-head">Terminal</div>
+          <div class="list"><div class="row"><div class="main">Terminal<span class="sub">Has its own key, and asks when it opens</span></div><span class="value">Off</span></div></div>
+          <div class="section-head">If Face ID changes</div>
+          <div class="list"><div class="row"><div class="main">Recovery code<span class="sub">Made on Studio Mac 28 Nov. Without it you need Screen Sharing.</span></div><span class="value">Unused</span></div></div>
+          <div class="section-head">&nbsp;</div>
+          <div class="list"><div class="row destructive">Forget this key</div></div>
+          <div class="section-foot">Needs Face ID. This iPhone then reads only on Studio Mac, and its recovery code stops working. Other Macs aren't affected.</div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>13 · Settings</b>Set up and required. Forgetting the key needs a check, so a copy of the pairing key can't do it. Turning Terminal off, here or from another device, leaves this key alone.</figcaption>
+  </figure>
+
+  <figure class="shot">
+    <div class="phones">
+      <div class="phone lock" data-status="icons" data-locked-theme="dark">
+        <div class="clock"><div class="date">Saturday 28 November</div><div class="time">9:41</div></div>
+        <div class="notif-stack">
+          <div class="notif"><span class="app-icon"><svg><use href="#i-symbol"/></svg></span><div class="body"><b>Tide alerts<span class="meta">now</span></b>An approval needs you on Studio Mac.</div></div>
+          <div class="action-sheet" style="position:static"><div class="group"><div>Open</div></div></div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>14 · From a notification</b>For when notifications exist. One action, Open, which shows the item; approving there asks for Face ID. No Approve on the lock screen: iOS can check only that the phone is unlocked, and the alert is too generic to approve from.</figcaption>
+  </figure>
+
+</main>
+<script src="mockup.js"></script>
+</body>
+</html>

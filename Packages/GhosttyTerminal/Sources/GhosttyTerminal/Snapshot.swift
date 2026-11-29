@@ -96,8 +96,9 @@ extension Snapshot {
         let column = isTail ? column - 1 : column
         let own = scalars(column, row)
         if own.isEmpty || own.contains(where: Self.ends) { return nil }
-        let before = wordEnd(from: column, row, step: -1)
-        let after = wordEnd(from: column, row, step: 1)
+        guard let before = wordEnd(from: column, row, step: -1),
+            let after = wordEnd(from: column, row, step: 1)
+        else { return nil }
         let word = before.reversed() + own + after
         // A link may follow text with no space between, as in `(https://example.com)`.
         let tapped = before.count
@@ -118,14 +119,16 @@ extension Snapshot {
     private static let trailing = Set(".,;:!?".unicodeScalars)
 
     /// The characters from a cell to the end of its word, not the cell's own, nearest first. At
-    /// most as many as a link may have.
-    private func wordEnd(from column: Int, _ row: Int, step: Int) -> [Unicode.Scalar] {
+    /// most as many as a link may have. Nil when the word goes on below the view, because a link cut
+    /// there could name another host.
+    private func wordEnd(from column: Int, _ row: Int, step: Int) -> [Unicode.Scalar]? {
         var (column, row) = (column, row)
         var found: [Unicode.Scalar] = []
         while found.count < Untrusted.longestLink {
             column += step
             if !rows[row].cells.indices.contains(column) {
                 let next = row + step
+                if next == rows.endIndex, rows[row].wraps { return nil }
                 guard rows.indices.contains(next), rows[min(row, next)].wraps else { break }
                 row = next
                 column = step > 0 ? 0 : rows[row].cells.count - 1

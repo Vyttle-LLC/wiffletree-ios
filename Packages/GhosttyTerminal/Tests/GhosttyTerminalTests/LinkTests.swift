@@ -112,6 +112,19 @@ extension Tests.LinkTests {
         #expect(wrapped.printedLink(column: 18, row: 0) == "http://a.example/xx界")
     }
 
+    @Test func aPrintedLinkThatGoesOnBelowTheViewIsNotCut() async throws {
+        let terminal = try await make("\r\n\r\n\r\nhttp://aaa.example.evil.test/ x")
+        try await terminal.run(String(repeating: "\r\n", count: 5))
+        try await terminal.scroll(.toTop)
+        let cut = try await terminal.snapshot()
+        #expect(cut.rows[3].text == "http://aaa.example.e")
+        #expect(cut.printedLink(column: 0, row: 3) == "http://aaa.example.evil.test/")
+        _ = try await terminal.resize(
+            Terminal.Size(columns: 20, rows: 4, cellWidth: 10, cellHeight: 20))
+        try await terminal.scroll(.toTop)
+        #expect(try await terminal.snapshot().printedLink(column: 0, row: 3) == nil)
+    }
+
     @Test func aPrintedLinkDoesNotReachIntoANewLine() async throws {
         let screen = try await make("http://a.example/abc\r\ndef").snapshot()
         #expect(screen.printedLink(column: 0, row: 0) == "http://a.example/abc")

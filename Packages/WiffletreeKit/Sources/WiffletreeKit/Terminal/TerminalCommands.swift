@@ -271,6 +271,8 @@ public enum TerminalError: Error, Equatable, Sendable {
     case networkNotAllowed
     /// As much as may wait for the host already does; none of it was taken.
     case inputFull
+    /// Nothing is typed while the terminal is not attached; none of it was taken.
+    case notAttached
     /// What was scanned is not a code for setting Terminal up.
     case notASetupCode
     case setupCodeForAnotherHost
@@ -283,6 +285,7 @@ extension TerminalError: LocalizedError {
         case .faceIDNeeded: "Face ID is needed again."
         case .networkNotAllowed: "Connect to your VPN to use Terminal."
         case .inputFull: "The terminal isn't taking any more input yet."
+        case .notAttached: "The terminal isn't connected, so that wasn't typed."
         case .notASetupCode: "That isn't a code for setting up Terminal."
         case .setupCodeForAnotherHost: "That code is for another Mac."
         case .setupCodeForAnotherDevice: "That code is for another device."

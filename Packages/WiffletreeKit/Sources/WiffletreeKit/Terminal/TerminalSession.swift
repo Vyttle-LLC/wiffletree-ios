@@ -146,12 +146,18 @@ public actor TerminalSession {
 
     // MARK: - What the screen does
 
-    /// Types `bytes`. They are kept until the host has applied them, across drops. Throws, taking
-    /// none of them, while too much waits already.
+    /// Types `bytes`. They are kept until the host has applied them, across drops, but for those
+    /// not yet with the host when Face ID is asked: whoever comes back did not type them. Throws,
+    /// taking none of them, while it is not attached or too much waits already.
     public func send(_ bytes: Data) throws(TerminalError) {
-        guard !hasEnded else { return }
+        guard takesInput else { throw .notAttached }
         try input.append(bytes)
         sendInput()
+    }
+
+    private var takesInput: Bool {
+        guard !hasEnded, let attachment else { return false }
+        return !attachment.isReplaced && !attachment.refusesInput
     }
 
     public func resize(to size: TerminalSize) {
@@ -357,6 +363,7 @@ public actor TerminalSession {
         let nonce = try await Self.nonceToSign(on: link)
         guard !hasEnded, let signer else { return nil }
         if let stopped = connection.stopped { throw stopped }
+        input.dropUnnumbered()
         events.yield(.askingFaceID)
         askedFaceID = true
         let message = TerminalSignature.message(action: .attach, nonce: nonce.data, hostID: link.hostID, deviceID: link.deviceID, terminalID: id)

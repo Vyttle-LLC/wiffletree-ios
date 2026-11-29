@@ -61,7 +61,7 @@ struct TerminalSection: View {
             switch state {
             case .unknown:
                 EmptyView()
-            case .off:
+            case .off, .offUntold:
                 setUp("Set up Terminal…")
             case .keyLost, .keyGone:
                 setUp("Set up Terminal…")
@@ -106,6 +106,8 @@ struct TerminalSection: View {
         switch state {
         case .unknown, .off:
             Text("Run a shell on \(terminal.hostName) from this iPhone, for jobs like logging in to a tool. It needs Face ID, and works only from networks you chose on \(terminal.hostName).")
+        case .offUntold:
+            Text("Terminal was turned off or its setup cancelled on this iPhone, and the key is not kept. \(terminal.hostName) is told when it is next connected. If it still shows a request, choose Decline there.")
         case .waiting(hasOurKey: true):
             Text("If this says “This code was already used” instead, choose Decline on \(terminal.hostName). Nothing is on until you click Allow there.")
         case .waiting(hasOurKey: false):
@@ -141,7 +143,7 @@ struct TerminalSetupRow: View {
 
     private var title: String {
         switch state {
-        case .unknown, .off, .on, .keyLost, .keyGone: "Terminal"
+        case .unknown, .off, .offUntold, .on, .keyLost, .keyGone: "Terminal"
         case .waiting(hasOurKey: true): "\(hostName) has this iPhone’s key"
         case .waiting(hasOurKey: false): "A request waits on \(hostName)"
         case .alreadyUsed: "This code was already used"
@@ -152,6 +154,7 @@ struct TerminalSetupRow: View {
         switch state {
         case .unknown: "Checking…"
         case .off: "Off"
+        case .offUntold: "Off here · \(hostName) hasn’t been told yet"
         case .waiting(hasOurKey: true): "Click Allow on \(hostName)’s card"
         case .waiting(hasOurKey: false), .alreadyUsed: "Choose Decline on \(hostName)"
         case .on(let id): "On · key \(id.hex.prefix(4))·\(id.hex.dropFirst(4).prefix(4))…"
@@ -163,6 +166,7 @@ struct TerminalSetupRow: View {
     @ViewBuilder private var mark: some View {
         switch state {
         case .unknown, .off: EmptyView()
+        case .offUntold: StatusLabel("", systemImage: "clock", tone: .yellow).accessibilityLabel("Not told yet")
         case .waiting(hasOurKey: true): StatusLabel("", systemImage: "clock", tone: .yellow).accessibilityLabel("Waiting")
         case .waiting(hasOurKey: false), .alreadyUsed, .keyLost, .keyGone:
             StatusLabel("", systemImage: "exclamationmark.triangle", tone: .red).accessibilityLabel("Warning")

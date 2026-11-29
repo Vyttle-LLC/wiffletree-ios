@@ -21,6 +21,7 @@ final class TerminalSetupFlow {
     private(set) var scanError: String?
     /// A code is being checked, while the camera stays: started again, it would read the same one.
     @ObservationIgnored private var isChecking = false
+    @ObservationIgnored let attempt = TerminalSetupAttempt()
     @ObservationIgnored private let terminal: HostTerminal
 
     init(terminal: HostTerminal) {
@@ -28,8 +29,22 @@ final class TerminalSetupFlow {
     }
 
     var hostName: String { terminal.hostName }
+    var hasEnded: Bool { attempt.hasEnded }
+
+    /// The sheet shows, in an app that is active or not.
+    func setActive(_ isActive: Bool) {
+        guard !hasEnded else { return }
+        if isActive { attempt.gate.open() } else { attempt.gate.pause() }
+    }
+
+    /// The sheet goes, whichever way: setting up stops where it is, for good.
+    func end() {
+        attempt.end()
+    }
 
     func scan() {
+        guard !hasEnded else { return }
+        terminal.shows(attempt)
         scanError = nil
         step = .scanning
     }
@@ -37,7 +52,7 @@ final class TerminalSetupFlow {
     /// A code the camera read. One for something else says so and keeps scanning, before any key
     /// is made. The code is kept nowhere.
     func scanned(_ text: String) async {
-        guard step == .scanning, !isChecking else { return }
+        guard step == .scanning, !isChecking, !hasEnded else { return }
         isChecking = true
         defer { isChecking = false }
         do {
@@ -49,20 +64,27 @@ final class TerminalSetupFlow {
             step = .failed(error.localizedDescription)
             return
         }
+        guard !hasEnded else { return }
         step = .working
-        switch await terminal.setUp(scanned: text) {
+        switch await terminal.setUp(scanned: text, attempt: attempt) {
         case .asked, .alreadyUsed: step = .done
         case .failed(let words): step = .failed(words)
+        case .ended: break
         }
     }
 }
 
 struct TerminalSetupView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State private var flow: TerminalSetupFlow
 
     init(terminal: HostTerminal) {
-        _flow = State(initialValue: TerminalSetupFlow(terminal: terminal))
+        self.init(flow: TerminalSetupFlow(terminal: terminal))
+    }
+
+    init(flow: TerminalSetupFlow) {
+        _flow = State(initialValue: flow)
     }
 
     var body: some View {
@@ -70,16 +92,30 @@ struct TerminalSetupView: View {
             content
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
-                            .disabled(flow.step == .working)
+                        Button("Cancel") {
+                            // Now, not once the sheet has slid away.
+                            flow.end()
+                            dismiss()
+                        }
+                        .disabled(flow.step == .working)
                     }
                 }
         }
         .interactiveDismissDisabled(flow.step == .working)
         // The host's code may be in the picture.
         .privacyCover("Terminal on \(flow.hostName)")
+        .onAppear { flow.setActive(scenePhase == .active) }
+        .onDisappear { flow.end() }
+        .onChange(of: scenePhase) { _, phase in
+            flow.setActive(phase == .active)
+            // Face ID's own sheet makes the app inactive; only leaving it ends the setup.
+            if phase == .background { flow.end() }
+        }
         .onChange(of: flow.step) { _, step in
             if step == .done { dismiss() }
+        }
+        .onChange(of: flow.hasEnded) { _, hasEnded in
+            if hasEnded { dismiss() }
         }
     }
 

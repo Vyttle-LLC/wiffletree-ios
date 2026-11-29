@@ -19,6 +19,9 @@ jobs:
       - name: WiffletreeKit tests
         working-directory: Packages/WiffletreeKit
         run: swift test
+      - name: GhosttyTerminal tests
+        working-directory: Packages/GhosttyTerminal
+        run: swift test
 
   app:
     runs-on: macos-26

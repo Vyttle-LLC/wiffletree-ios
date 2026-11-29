@@ -89,6 +89,58 @@ struct TerminalTypingTests {
         #expect(await host.terminals.inputSeqs == [1, 1, 2])
     }
 
+    /// With `first` on its way and the rest waiting, the link drops and Face ID is asked.
+    private func dropped(first: Data, then rest: [Data], answering: Bool = false) async throws -> [TerminalSession.Event] {
+        var (session, events, connection) = try await rig.open()
+        defer { connection.close() }
+        await host.setTerminals { $0.inputFaults = [.hold] }
+        try await session.send(first)
+        try await rig.eventually { await host.terminals.inputSeqs == [1] }
+        for bytes in rest { try await session.send(bytes) }
+        if answering { await session.answer(Data("answer".utf8), to: TerminalOutput(offset: 0, bytes: TerminalBytes(Data("?".utf8)))) }
+        await host.setTerminals { $0.now += .seconds(301) }
+        await host.dropConnections()
+        return await rig.through(.attached, &events)
+    }
+
+    private func said(_ events: [TerminalSession.Event]) -> [TerminalSession.Event] {
+        events.filter { if case .inputDropped = $0 { true } else { false } }
+    }
+
+    private let paste = Data(repeating: 120, count: 100_000)
+
+    @Test func typingDroppedAtFaceIDIsSaidOnceBeforeItIsAsked() async throws {
+        let events = try await dropped(first: Data("a".utf8), then: [Data("b".utf8), Data("c".utf8)])
+        #expect(events == [.reattaching, .inputDropped(.init(typed: true, restOfPaste: false)), .askingFaceID, .attached])
+    }
+
+    @Test func aPasteWhoseBeginningHasANumberIsSaidToBeCutShort() async throws {
+        #expect(try await said(dropped(first: paste, then: [])) == [.inputDropped(.init(typed: false, restOfPaste: true))])
+    }
+
+    @Test func whatWasTypedAfterACutPasteIsSaidToo() async throws {
+        #expect(try await said(dropped(first: paste, then: [Data("b".utf8)])) == [.inputDropped(.init(typed: true, restOfPaste: true))])
+    }
+
+    /// None of it went, so it was not cut.
+    @Test func aPasteOfWhichNothingWentIsOnlyNotSent() async throws {
+        #expect(try await said(dropped(first: Data("a".utf8), then: [paste])) == [.inputDropped(.init(typed: true, restOfPaste: false))])
+    }
+
+    @Test func nothingIsSaidWhenNothingOfThePersonsWasDropped() async throws {
+        #expect(try await said(dropped(first: Data("a".utf8), then: [], answering: true)).isEmpty)
+    }
+
+    @Test func theQueueNamesOnlyWhatThePersonTyped() throws {
+        var queue = TerminalInputQueue()
+        queue.appendAnswer(Data("answer".utf8))
+        #expect(queue.dropUnnumbered() == nil)
+        queue.appendAnswer(Data("answer".utf8))
+        try queue.append(Data("a".utf8))
+        #expect(queue.dropUnnumbered() == .init(typed: true, restOfPaste: false))
+        #expect(queue.isEmpty)
+    }
+
     /// A short drop within the token's life asks nothing, and loses nothing typed before it.
     @Test func aDropWithinTheTokensLifeKeepsWhatWaits() async throws {
         var (session, events, connection) = try await rig.open()

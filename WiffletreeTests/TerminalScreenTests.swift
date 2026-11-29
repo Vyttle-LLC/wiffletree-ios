@@ -149,6 +149,33 @@ struct TerminalScreenTests {
         #expect(harness.model.typingRefused != nil)
     }
 
+    @Test(arguments: [
+        (true, false, ["What you typed while away was not sent"]), (false, true, ["Your paste was cut short"]),
+        (true, true, ["What you typed while away was not sent", "Your paste was cut short"])
+    ])
+    func droppedInputIsSaidUntilThePersonHasSeenIt(typed: Bool, restOfPaste: Bool, words: [String]) async throws {
+        let harness = Harness()
+        try await harness.open()
+        harness.shell.yield(.inputDropped(.init(typed: typed, restOfPaste: restOfPaste)))
+        harness.shell.yield(.askingFaceID)
+        harness.shell.yield(.attached)
+        try await eventually { !harness.model.inputDropped.isEmpty && harness.model.state == .attached }
+        #expect(harness.model.inputDropped == words)
+        // Typing on does not take it away before it was read.
+        await harness.model.send(Data("a".utf8))
+        #expect(harness.model.inputDropped == words)
+        harness.model.dismissInputDropped()
+        #expect(harness.model.inputDropped.isEmpty)
+    }
+
+    @Test func aSecondDropDoesNotHideTheFirst() async throws {
+        let harness = Harness()
+        try await harness.open()
+        harness.shell.yield(.inputDropped(.init(typed: false, restOfPaste: true)))
+        harness.shell.yield(.inputDropped(.init(typed: true, restOfPaste: false)))
+        try await eventually { harness.model.inputDropped.count == 2 }
+    }
+
     @Test func theSurfaceIsToldWhichOutputIsAReplay() async throws {
         let harness = Harness()
         try await harness.open()

@@ -20,6 +20,15 @@ struct TerminalScreen: View {
         NavigationStack {
             VStack(spacing: 8) {
                 if let refused = model.typingRefused { TerminalTypingRefused(words: refused) }
+                if !model.inputDropped.isEmpty {
+                    Button { model.dismissInputDropped() } label: {
+                        VStack(spacing: 8) {
+                            ForEach(model.inputDropped, id: \.self) { TerminalTypingRefused(words: $0) }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Hides this message")
+                }
                 content
             }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

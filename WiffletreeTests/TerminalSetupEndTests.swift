@@ -148,7 +148,10 @@ struct TerminalSetupEndTests {
         harness.flow.scan()
         await harness.flow.scanned("code")
         #expect(harness.keyring.next.signatures == 0 && harness.enrolments == 0)
-        guard case .failed = harness.flow.step else { return Issue.record("\(harness.flow.step)").ignore }
+        guard case .failed = harness.flow.step else {
+            Issue.record("Expected .failed, not \(harness.flow.step)")
+            return
+        }
     }
 
     @Test func faceIDsOwnSheetMakingTheAppInactiveDoesNotStopSetup() async {
@@ -248,7 +251,10 @@ struct TerminalSetupEndTests {
         let harness = Harness()
         let scanning = await harness.scan(heldAt: .enrolment)
         harness.flow.end()
-        guard case .failed = await harness.terminal.setUp(scanned: "code") else { return Issue.record("It began").ignore }
+        guard case .failed = await harness.terminal.setUp(scanned: "code") else {
+            Issue.record("It began")
+            return
+        }
         #expect(harness.keyring.made == 1)
         harness.release()
         await scanning.value
@@ -316,8 +322,4 @@ struct TerminalSetupEndTests {
         #expect(harness.enrolments == (point == .enrolment ? 1 : 0))
         #expect(harness.keyring.made == (point == .check || point == .forget ? 0 : 1))
     }
-}
-
-private extension Issue {
-    var ignore: Void { () }
 }

@@ -82,10 +82,18 @@ struct TerminalWorkerTests {
     @Test func manySlowCallsAreNoStall() async throws {
         let engine = try await FakeEngine.make()
         let surface = surface(engine)
-        for index in 0..<30 {
-            _ = await surface.feed(output("x", at: UInt64(index)))
-            surface.tick()
-            #expect(!surface.isStalled)
+        for index in 0..<3 {
+            let held = AsyncStream<Void>.makeStream()
+            engine.set { $0.feedGate = held.stream }
+            let feeds = engine.calls.count { $0 == "feed" }
+            let feeding = Task { await surface.feed(output("x", at: UInt64(index))) }
+            try await eventually { engine.calls.count { $0 == "feed" } == feeds + 1 }
+            for _ in 0..<7 {
+                surface.tick()
+                #expect(!surface.isStalled)
+            }
+            held.continuation.finish()
+            _ = await feeding.value
         }
     }
 
@@ -300,7 +308,7 @@ struct GhosttyEngineTests {
         let engine = try await engine("hello world")
         _ = try await engine.apply(.selectWord(x: 60, y: 8))
         #expect(try await engine.apply(.copy) == .copied("world"))
-        _ = try await engine.apply(.clearSelection)
+        _ = try await engine.apply(.tap(column: 20, row: 2, x: 164, y: 40))
         #expect(try await engine.apply(.copy) == .nothing)
         _ = try await engine.apply(.selectWord(x: 12, y: 8))
         _ = try await engine.apply(.extendSelection(x: 84, y: 8))

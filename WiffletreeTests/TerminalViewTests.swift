@@ -539,10 +539,14 @@ struct TerminalViewTests {
         #expect(TerminalVouchingTests.Rig.difference(secret, rig.pixels()) < 0.2)
     }
 
+    private final class Spoken: UIDictationPhrase {
+        override var text: String { "said" }
+    }
+
     @Test func dictationIsNotTaken() async throws {
         let harness = Harness(real: true)
         try await harness.open()
-        harness.view().insertDictationResult([])
+        harness.view().insertDictationResult([Spoken()])
         try await Task.sleep(for: .milliseconds(50))
         #expect(harness.shell.typed.isEmpty)
     }

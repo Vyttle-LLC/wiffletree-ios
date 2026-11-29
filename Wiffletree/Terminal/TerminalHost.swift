@@ -25,8 +25,7 @@ extension TerminalAccess: TerminalHost {
 }
 
 /// One shell, as the screen's model drives it.
-protocol TerminalShell: Sendable {
-    var id: String { get }
+protocol TerminalShell: AnyObject, Sendable {
     /// Outlasts its reader: read it from one cancellable task at a time.
     var shellEvents: any AsyncSequence<TerminalSession.Event, Never> & Sendable { get }
     func send(_ bytes: Data) async throws

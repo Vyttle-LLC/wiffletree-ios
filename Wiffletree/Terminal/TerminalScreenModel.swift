@@ -115,10 +115,14 @@ final class TerminalScreenModel: Identifiable {
         self.isActive = isActive
         // Closed when the screen last went, whether or not the app did.
         updateGate()
-        if isActive, refusedForNoScreen { tryAgain() }
+        retryIfRefusedForNoScreen()
         cameIn()
         readEvents()
         if shell == nil { open() }
+    }
+
+    private func retryIfRefusedForNoScreen() {
+        if isShown, isActive, refusedForNoScreen { tryAgain() }
     }
 
     /// Someone came back: what it showed stays out of sight until the token or Face ID said who.
@@ -145,7 +149,7 @@ final class TerminalScreenModel: Identifiable {
     /// Shows the terminal, if whoever is here now was let in.
     private func letIn(to shell: any TerminalShell) async {
         let visit = visit
-        guard !isShut, await shell.isLetIn, visit == self.visit, self.shell?.id == shell.id else { return }
+        guard !isShut, await shell.isLetIn, visit == self.visit, self.shell === shell else { return }
         refusedForNoScreen = false
         state = .attached
         typingRefused = nil
@@ -163,7 +167,7 @@ final class TerminalScreenModel: Identifiable {
             cameBack = (now(), now().timeIntervalSince(wentAway))
             self.wentAway = nil
         }
-        if active, isShown, refusedForNoScreen { tryAgain() }
+        retryIfRefusedForNoScreen()
         cameIn()
     }
 
@@ -370,7 +374,7 @@ final class TerminalScreenModel: Identifiable {
             defer {
                 opener = nil
                 // Its prompt went with the screen, which is back.
-                if isShown, isActive, refusedForNoScreen { tryAgain() }
+                retryIfRefusedForNoScreen()
             }
             do {
                 let status = try await host.status()
@@ -477,7 +481,7 @@ final class TerminalScreenModel: Identifiable {
         } else {
             state = .faceIDFailed("Face ID is needed again. Terminal stays closed.")
         }
-        if isShown, isActive, refusedForNoScreen { tryAgain() }
+        retryIfRefusedForNoScreen()
     }
 }
 

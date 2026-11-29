@@ -22,7 +22,8 @@ if lsof -nP -iTCP:47821 -sTCP:LISTEN >/dev/null; then
     exit 1
 fi
 
-cargo build -p workspace-host --manifest-path "$host_repo/Cargo.toml"
+# With either set it would be built as a release, which has no terminals.
+env -u WIFFLETREE_VERSION -u WIFFLETREE_CHANNEL cargo build -p workspace-host --manifest-path "$host_repo/Cargo.toml"
 binary="$host_repo/target/debug/wiffletree-host"
 
 # Short, because the socket path must fit in 103 bytes.

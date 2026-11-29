@@ -117,13 +117,14 @@ public actor TerminalSession {
         on connection: RemoteHostConnection, signer: any TerminalSigner, size: TerminalSize, in sessions: TerminalSessions
     ) async throws -> TerminalSession {
         let link = try await connection.terminalLink()
-        let inbox = await TerminalInbox(on: link)
+        let nonce = try await nonceToSign(on: link)
+        let message = TerminalSignature.message(action: .open, nonce: nonce.data, hostID: link.hostID, deviceID: link.deviceID)
+        let signature = TerminalBytes(try await signer.sign(message))
+        let inbox = await TerminalInbox(on: link, of: nil)
         do {
-            let nonce = try await nonceToSign(on: link)
-            let message = TerminalSignature.message(action: .open, nonce: nonce.data, hostID: link.hostID, deviceID: link.deviceID)
-            let signature = TerminalBytes(try await signer.sign(message))
             let command = TerminalOpenCommand(nonce: nonce, signature: signature, cols: size.cols, rows: size.rows)
             guard case .opened(let opened) = try await link.terminalRequest(command) else { throw TerminalError.faceIDNeeded }
+            inbox.limit(to: opened.terminalID)
             let session = TerminalSession(id: opened.terminalID, received: 0, connection: connection, signer: signer, size: size, sessions: sessions)
             sessions.add(session)
             let attachment = Attachment(link: link, inbox: inbox, size: size, from: 0)
@@ -295,7 +296,7 @@ public actor TerminalSession {
         if let kept {
             inbox = kept.inbox
         } else {
-            inbox = await TerminalInbox(on: link)
+            inbox = await TerminalInbox(on: link, of: id)
         }
         kept = nil
         var askedFaceID = false
@@ -487,6 +488,8 @@ public actor TerminalSession {
         events.yield(.lost(offset - received))
         received = offset
     }
+
+    var keptInbox: TerminalInbox? { kept?.inbox }
 
     /// Whether no token, signer or typing is left in it.
     var holdsNothing: Bool { resumeToken == nil && signer == nil && input.isEmpty }

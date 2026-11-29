@@ -11,7 +11,7 @@ actor HostSession {
     private let channel: any MessageChannel
     private let onEvent: @Sendable (HostEvent) -> Void
     private var pending: [String: CheckedContinuation<Data, any Error>] = [:]
-    private var terminalSinks: [UUID: AsyncStream<TerminalInbox.Item>.Continuation] = [:]
+    private var terminalInboxes: [UUID: TerminalInbox] = [:]
     /// Inboxes told where among the messages the reply to a request came.
     private var replyMarks: [String: AsyncStream<TerminalInbox.Item>.Continuation] = [:]
     private var endedWith: ConnectionError?
@@ -149,18 +149,18 @@ actor HostSession {
         await reader?.value ?? endedWith ?? .closed
     }
 
-    /// Yields every terminal message from now on, and finishes when the connection drops.
-    func deliverTerminalMessages(to sink: AsyncStream<TerminalInbox.Item>.Continuation) {
-        guard endedWith == nil else { return sink.finish() }
+    /// Delivers terminal messages from now on, and stops the inbox when the connection drops.
+    func deliverTerminalMessages(to inbox: TerminalInbox) {
+        guard endedWith == nil else { return inbox.stop() }
         let id = UUID()
-        terminalSinks[id] = sink
-        sink.onTermination = { [weak self] _ in
-            Task { await self?.removeTerminalSink(id) }
+        terminalInboxes[id] = inbox
+        inbox.sink.onTermination = { [weak self] _ in
+            Task { await self?.removeTerminalInbox(id) }
         }
     }
 
-    private func removeTerminalSink(_ id: UUID) {
-        terminalSinks[id] = nil
+    private func removeTerminalInbox(_ id: UUID) {
+        terminalInboxes[id] = nil
     }
 
     func close() {
@@ -179,8 +179,8 @@ actor HostSession {
                 endedWith = error
                 for continuation in pending.values { continuation.resume(throwing: error) }
                 pending = [:]
-                for sink in terminalSinks.values { sink.finish() }
-                terminalSinks = [:]
+                for inbox in terminalInboxes.values { inbox.stop() }
+                terminalInboxes = [:]
                 return error
             }
         }
@@ -193,7 +193,7 @@ actor HostSession {
         if let event = frame.event {
             onEvent(event)
         } else if let message = frame.terminalMessage {
-            for sink in terminalSinks.values { sink.yield(.message(message)) }
+            for inbox in terminalInboxes.values { inbox.deliver(message) }
         } else if let id = frame.id {
             resolve(id, with: frame.error.map { .failure(ConnectionError.commandFailed($0)) } ?? .success(Data(text.utf8)))
         }

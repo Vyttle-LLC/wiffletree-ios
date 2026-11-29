@@ -1,4 +1,6 @@
-/// A link's terminal messages, kept from before the command that starts them is sent.
+import Synchronization
+
+/// One terminal's messages on a link, kept from before the command that starts them is sent.
 struct TerminalInbox {
     enum Item: Sendable {
         case message(TerminalMessage)
@@ -10,10 +12,32 @@ struct TerminalInbox {
 
     let items: AsyncStream<Item>
     let sink: AsyncStream<Item>.Continuation
+    private let filter: Filter
 
-    init(on link: HostSession) async {
+    private final class Filter: Sendable {
+        let terminalID: Mutex<String?>
+
+        init(_ terminalID: String?) {
+            self.terminalID = Mutex(terminalID)
+        }
+    }
+
+    /// Without an id, for a terminal not yet open, it takes every terminal's until `limit(to:)`.
+    init(on link: HostSession, of terminalID: String?) async {
         (items, sink) = AsyncStream.makeStream()
-        await link.deliverTerminalMessages(to: sink)
+        filter = Filter(terminalID)
+        await link.deliverTerminalMessages(to: self)
+    }
+
+    /// Takes only this terminal's messages from now on: another's, drawn and acknowledged by its
+    /// own session, would pile up here without limit while nothing reads.
+    func limit(to terminalID: String) {
+        filter.terminalID.withLock { $0 = terminalID }
+    }
+
+    func deliver(_ message: TerminalMessage) {
+        let terminalID = filter.terminalID.withLock { $0 }
+        if terminalID == nil || terminalID == message.terminalID { sink.yield(.message(message)) }
     }
 
     /// What was passed over: how the terminal ended, if that came, and where its output ends.

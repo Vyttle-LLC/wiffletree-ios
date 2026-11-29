@@ -857,6 +857,40 @@ struct TerminalSessionTests {
         return (session, events, connection)
     }
 
+    /// The inbox kept for a paused session's next attach is the one `open` made, or an attach's.
+    @Test(arguments: [true, false])
+    func aPausedSessionHoldsNothingOfAnotherTerminal(openedHere: Bool) async throws {
+        var (session, events, connection) = try await open()
+        defer { connection.close() }
+        let other = try await terminals.open(signer: signer, size: size)
+        let reading = read(other)
+        defer { reading.cancel() }
+        if !openedHere {
+            await host.dropConnections()
+            _ = await through(.attached, &events)
+            try await eventually { await host.terminals.sessions[other.id]?.channel != nil }
+        }
+        await host.setTerminals {
+            $0.inputFaults = [.refuse("Not now")]
+            $0.now += .seconds(301)
+        }
+        try await session.send(bytes("x"))
+        _ = await through(.paused(.refused("Not now")), &events)
+        signer.cancel(true)
+        await session.reattach()
+        _ = await through(.paused(.faceIDNeeded), &events)
+
+        // Drawn and acknowledged by the other session, so the host never holds it back.
+        let total = FakeTerminals.window * 4
+        for _ in 0..<8 { await host.printed(Data(count: total / 8), in: other.id) }
+        try await eventually { await host.terminals.acks.last == UInt64(total) }
+        let inbox = try #require(await session.keptInbox)
+        inbox.stop()
+        var held = 0
+        for await case .message in inbox.items { held += 1 }
+        #expect(held == 0)
+    }
+
     /// What happens between an ending that came while paused and the next attach.
     enum Between: CaseIterable { case nothing, drop }
 

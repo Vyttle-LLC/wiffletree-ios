@@ -112,6 +112,8 @@ final class Screen {
         var rawRow: GhosttyRow = 0
         try rowGet(GHOSTTY_RENDER_STATE_ROW_DATA_RAW, &rawRow)
         try check(ghostty_row_get(rawRow, GHOSTTY_ROW_DATA_WRAP, &row.wraps))
+        try check(
+            ghostty_row_get(rawRow, GHOSTTY_ROW_DATA_WRAP_CONTINUATION, &row.continues))
         try rowGet(GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &cellsIterator)
         while ghostty_render_state_row_cells_next(cellsIterator) {
             row.cells.append(try readCell())

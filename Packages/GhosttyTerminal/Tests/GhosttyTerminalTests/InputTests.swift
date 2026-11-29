@@ -46,6 +46,41 @@ extension Tests.InputTests {
         #expect(try await terminal.key(interrupt).text == "\u{1b}[99;5u")
     }
 
+    @Test(arguments: ["", "[", "{", "\u{1b}", "x", "å"])
+    func controlBracketIsEscapeWhateverItsText(text: String) async throws {
+        let terminal = try await make()
+        let cases: [(Modifiers, String)] = [
+            ([], "\u{1b}"), (.shift, "\u{1b}"), (.option, "\u{1b}\u{1b}"),
+            ([.option, .shift], "\u{1b}\u{1b}"),
+        ]
+        for (others, expected) in cases {
+            for unshifted in ["[", nil] as [Unicode.Scalar?] {
+                var input = KeyInput(
+                    .character("["), modifiers: others.union(.control), text: text,
+                    unshifted: unshifted)
+                #expect(try await terminal.key(input).text == expected)
+                input.action = .repeat
+                #expect(try await terminal.key(input).text == expected)
+                input.action = .release
+                #expect(try await terminal.key(input).isEmpty)
+                (input.action, input.composing) = (.press, true)
+                #expect(try await terminal.key(input).isEmpty)
+            }
+        }
+        // From an on-screen keyboard, with no key.
+        #expect(
+            try await terminal.key(KeyInput(modifiers: .control, text: "[")).text == "\u{1b}")
+        #expect(try await terminal.key(KeyInput(.character("["), text: "[")).text == "[")
+    }
+
+    @Test func controlBracketIsToldApartFromEscapeForAProgramThatAsks() async throws {
+        let input = KeyInput(
+            .character("["), modifiers: .control, text: "[", unshifted: "[")
+        for (mode, expected) in [("\u{1b}[>1u", "\u{1b}[91;5u"), ("\u{1b}[>4;2m", "\u{1b}[27;5;91~")] {
+            #expect(try await make(mode).key(input).text == expected)
+        }
+    }
+
     @Test(arguments: [
         Key.function(0), .function(21), .function(.max), .function(.min), .character("é"),
     ])

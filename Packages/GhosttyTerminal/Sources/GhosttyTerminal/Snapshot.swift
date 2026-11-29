@@ -22,6 +22,8 @@ public struct Snapshot: Sendable, Equatable {
         public internal(set) var selected: Range<Int>?
         /// Whether the line goes on in the next row.
         public internal(set) var wraps = false
+        /// Whether the line began in an earlier row.
+        public internal(set) var continues = false
         /// Whether it changed since the last snapshot.
         public internal(set) var changed = false
 
@@ -85,7 +87,9 @@ public struct Snapshot: Sendable, Equatable {
 
 extension Snapshot {
     /// The `http` or `https` link printed as plain text under a cell, if any. It is followed across
-    /// the visible rows it wraps over.
+    /// the rows it wraps over, and is nil when some of them are out of view. A link is returned
+    /// whole: one inside another, as in `https://a.example/?to=https://b.example`, is part of it. The
+    /// view shows the link before it opens it.
     public func printedLink(column: Int, row: Int) -> String? {
         guard rows.indices.contains(row), rows[row].cells.indices.contains(column) else {
             return nil
@@ -100,27 +104,53 @@ extension Snapshot {
             let after = wordEnd(from: column, row, step: 1)
         else { return nil }
         let word = before.reversed() + own + after
-        // A link may follow text with no space between, as in `(https://example.com)`.
         let tapped = before.count
-        var start: Int?
-        for index in word.indices.reversed() where index <= tapped {
-            if Untrusted.afterScheme(word[index...]) != nil {
-                start = index
-                break
+        var start = 0
+        while start <= tapped {
+            guard Untrusted.afterScheme(word[start...]) != nil else {
+                start += 1
+                continue
             }
+            let end = Self.linkEnd(in: word, from: start)
+            if tapped < end {
+                return Untrusted.webLink(String(String.UnicodeScalarView(word[start..<end])))
+            }
+            start = end
         }
-        guard let start else { return nil }
-        let end = word[start...].lastIndex { !Self.trailing.contains($0) } ?? start
-        guard tapped <= end else { return nil }
-        return Untrusted.webLink(String(String.UnicodeScalarView(word[start...end])))
+        return nil
     }
 
-    private static let delimiters = Set("\"'<>`|{}[]()".unicodeScalars)
-    private static let trailing = Set(".,;:!?".unicodeScalars)
+    /// Where a link that starts in a word ends: before a bracket that closes one opened before the
+    /// link, before the quote it is in, and before any punctuation after it.
+    private static func linkEnd(in word: [Unicode.Scalar], from start: Int) -> Int {
+        let closers: [Unicode.Scalar: Unicode.Scalar] = ["(": ")", "[": "]"]
+        let isQuoted = start > 0 && word[start - 1] == "'"
+        var open: [Unicode.Scalar] = []
+        var end = start
+        scan: while end < word.count {
+            switch word[end] {
+            case let opener where closers[opener] != nil:
+                open.append(closers[opener]!)
+            case ")", "]":
+                guard let matching = open.lastIndex(of: word[end]) else { break scan }
+                open.removeSubrange(matching...)
+            case "'" where isQuoted:
+                break scan
+            default: break
+            }
+            end += 1
+        }
+        while end > start, trailing.contains(word[end - 1]) { end -= 1 }
+        return end
+    }
 
-    /// The characters from a cell to the end of its word, not the cell's own, nearest first. At
-    /// most as many as a link may have. Nil when the word goes on below the view, because a link cut
-    /// there could name another host.
+    // The characters no URL may hold, but for brackets and quotes, which `linkEnd` decides on.
+    private static let delimiters = Set("\"<>`|{}".unicodeScalars)
+    private static let trailing = Set(".,;:!?'".unicodeScalars)
+
+    /// The characters from a cell to the end of its word, not the cell's own, nearest first. Nil
+    /// when the word goes on out of view or is longer than a link may be, because a link cut there
+    /// could name another host.
     private func wordEnd(from column: Int, _ row: Int, step: Int) -> [Unicode.Scalar]? {
         var (column, row) = (column, row)
         var found: [Unicode.Scalar] = []
@@ -128,18 +158,17 @@ extension Snapshot {
             column += step
             if !rows[row].cells.indices.contains(column) {
                 let next = row + step
-                if next == rows.endIndex, rows[row].wraps { return nil }
-                guard rows.indices.contains(next), rows[min(row, next)].wraps else { break }
+                guard step > 0 ? rows[row].wraps : rows[row].continues else { return found }
+                guard rows.indices.contains(next), !rows[next].cells.isEmpty else { return nil }
                 row = next
                 column = step > 0 ? 0 : rows[row].cells.count - 1
-                guard rows[row].cells.indices.contains(column) else { break }
             }
             if rows[row].cells[column].width == .spacer { continue }
             let scalars = scalars(column, row)
-            if scalars.isEmpty || scalars.contains(where: Self.ends) { break }
+            if scalars.isEmpty || scalars.contains(where: Self.ends) { return found }
             found += step > 0 ? scalars : scalars.reversed()
         }
-        return found
+        return nil
     }
 
     private func scalars(_ column: Int, _ row: Int) -> [Unicode.Scalar] {

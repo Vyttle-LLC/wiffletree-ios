@@ -112,6 +112,56 @@ extension Tests.LinkTests {
         #expect(wrapped.printedLink(column: 18, row: 0) == "http://a.example/xx界")
     }
 
+    /// Every cell of the link gives all of it, and no other cell gives any.
+    @Test(arguments: [
+        ("http://a.ex/?to=http://b.ex", "http://a.ex/?to=http://b.ex"),
+        ("http://a.ex/http://b.ex/c.", "http://a.ex/http://b.ex/c"),
+        ("http://a.exhttp://b.ex", "http://a.exhttp://b.ex"),
+        ("http://a.ex/(http://b.ex)", "http://a.ex/(http://b.ex)"),
+        ("http://a.ex/x_(y)", "http://a.ex/x_(y)"),
+        ("[t](http://a.ex/x_(y))", "http://a.ex/x_(y)"),
+        ("http://a.ex/'http://b.ex'/", "http://a.ex/'http://b.ex'/"),
+        ("'http://a.ex/b',", "http://a.ex/b"),
+        ("http://[::1]:3000/a", "http://[::1]:3000/a"),
+        ("[http://[::1]:3000/a]", "http://[::1]:3000/a"),
+    ])
+    func aTapAnywhereInAPrintedLinkGivesTheWholeLink(text: String, link: String) async throws {
+        let wide = Terminal.Size(columns: 40, rows: 5, cellWidth: 10, cellHeight: 20)
+        let screen = try await make(text, size: wide).snapshot()
+        let range = try #require(text.range(of: link))
+        let start = text.distance(from: text.startIndex, to: range.lowerBound)
+        for column in 0..<40 {
+            let inside = (start..<start + link.count).contains(column)
+            #expect(screen.printedLink(column: column, row: 0) == (inside ? link : nil), "\(column)")
+        }
+    }
+
+    @Test func aLinkAfterOneThatEndedIsItsOwn() async throws {
+        let wide = Terminal.Size(columns: 40, rows: 5, cellWidth: 10, cellHeight: 20)
+        let screen = try await make("(http://a.ex)(http://b.ex)", size: wide).snapshot()
+        #expect(screen.printedLink(column: 5, row: 0) == "http://a.ex")
+        #expect(screen.printedLink(column: 12, row: 0) == nil)
+        #expect(screen.printedLink(column: 18, row: 0) == "http://b.ex")
+    }
+
+    @Test func anInnerLinkIsNotOpenedWhenItsStartIsAboveTheView() async throws {
+        let terminal = try await make("http://aa.example/?tohttp://b.ex/ x")
+        #expect(
+            try await terminal.snapshot().printedLink(column: 5, row: 1)
+                == "http://aa.example/?tohttp://b.ex/")
+        try await terminal.run("\r\n\r\n\r\n\r\n")
+        let cut = try await terminal.snapshot()
+        #expect(cut.rows[0].text.hasSuffix("ttp://b.ex/ x") && cut.rows[0].continues)
+        #expect(cut.printedLink(column: 5, row: 0) == nil)
+    }
+
+    @Test func aWordTooLongToReadWholeGivesNoInnerLink() async throws {
+        let tall = Terminal.Size(columns: 100, rows: 50, cellWidth: 10, cellHeight: 20)
+        let long = "http://a.ex/" + String(repeating: "x", count: 2088) + "http://b.ex/"
+        let screen = try await make(long, size: tall).snapshot()
+        #expect(screen.printedLink(column: 5, row: 21) == nil)
+    }
+
     @Test func aPrintedLinkThatGoesOnBelowTheViewIsNotCut() async throws {
         let terminal = try await make("\r\n\r\n\r\nhttp://aaa.example.evil.test/ x")
         try await terminal.run(String(repeating: "\r\n", count: 5))

@@ -4,6 +4,18 @@ internal import GhosttyVt
 extension Terminal {
     /// The bytes for a key, empty when it sends nothing.
     public func key(_ input: KeyInput) throws -> Data {
+        // The engine sends no ESC for Ctrl-[. Ctrl-X stands in for it, so that its modes and the
+        // other modifiers still decide, and where that is a control character, ESC takes its place.
+        if input.isControlBracket {
+            var standIn = input
+            (standIn.key, standIn.text, standIn.unshifted) = (.character("x"), "x", "x")
+            var bytes = try encode(standIn)
+            if bytes.popLast() == 0x18 { return bytes + [0x1b] }
+        }
+        return try encode(input)
+    }
+
+    private func encode(_ input: KeyInput) throws -> Data {
         let (encoder, event) = (engine.encoders.key, engine.encoders.keyEvent)
         // The engine wants typed text only; a control character comes from the key itself.
         let hasControl = input.text.unicodeScalars.contains {
@@ -49,6 +61,12 @@ extension Terminal {
         guard try engine.mode(.focusEvents) else { return Data() }
         let event = gained ? GHOSTTY_FOCUS_GAINED : GHOSTTY_FOCUS_LOST
         return try encoded { ghostty_focus_encode(event, $0, $1, $2) }
+    }
+}
+
+extension KeyInput {
+    fileprivate var isControlBracket: Bool {
+        modifiers.contains(.control) && (key == .character("[") || text == "[")
     }
 }
 

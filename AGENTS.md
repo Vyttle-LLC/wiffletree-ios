@@ -37,7 +37,7 @@ xcodebuild test -scheme Wiffletree -destination 'platform=iOS Simulator,name=iPh
 
 With several simulator runtimes installed, a destination by name alone matches nothing; name the `OS`, or pick a device by `id=` from `xcrun simctl list devices available`.
 
-The package tests reach no network: `Tests/WiffletreeKitTests/Support/` has an in-process fake host. `scripts/e2e/host-e2e.sh [wiffletree checkout]` is the local end-to-end check against a real headless host (pair by QR code, list projects); it needs a host branch that offers pairing by `qr`, and port 47821 free.
+The package tests reach no network as they run. Before the first run, building `GhosttyTerminal` downloads its pinned engine library, unless Swift Package Manager has it cached. For `WiffletreeKit`, `Tests/WiffletreeKitTests/Support/` has an in-process fake host. `scripts/e2e/host-e2e.sh [wiffletree checkout]` is the local end-to-end check against a real headless host (pair by QR code, list projects); it needs a host branch that offers pairing by `qr`, and port 47821 free.
 
 CI (GitHub-hosted macOS) runs `swift test`, regenerates the project with XcodeGen 2.44.1 and fails on drift in `Wiffletree.xcodeproj`, then runs `xcodebuild build-for-testing`. Tests use Swift Testing (`@Test`, `#expect`).
 

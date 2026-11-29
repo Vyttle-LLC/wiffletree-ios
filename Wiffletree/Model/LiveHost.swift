@@ -81,9 +81,14 @@ final class LiveHost: Identifiable {
         if case .connected(_, _, let capabilities) = state { capabilities } else { [] }
     }
 
-    /// Open Inbox items: what the host's badges count.
+    /// Open Inbox items, which need an answer.
     var openAttentionCount: Int {
         snapshot?.attention.count { $0.answer == nil } ?? 0
+    }
+
+    /// All the Inbox shows: its open items, and the notes about terminals, once each.
+    var inboxCount: Int {
+        openAttentionCount + (snapshot?.terminalNotes.count ?? 0)
     }
 
     /// The host's events from now on, for screens that fetch more than the snapshot, such as a

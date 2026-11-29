@@ -39,7 +39,7 @@ struct HostHeader: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fullScreenCover(item: $openedTerminal, onDismiss: { terminal?.closedScreen() }) { TerminalScreen(model: $0) }
+        .terminalScreen($openedTerminal, of: terminal, on: host)
         .sheet(isPresented: $isShowingHosts) { HostsView(terminals: terminals) }
         .pairingFlow(isPresented: $isAddingHost, start: .addHost)
     }
@@ -77,7 +77,7 @@ private struct HostMenu: View {
     }
 
     private func subtitle(_ host: LiveHost) -> String {
-        let count = host.openAttentionCount
+        let count = host.inboxCount
         return count > 0 ? "\(host.status.title) · \(count) need you" : host.status.title
     }
 }

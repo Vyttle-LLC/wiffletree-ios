@@ -87,7 +87,8 @@ public final class TerminalAccess: Sendable {
 
     /// A shell this device left open, such as one `status` names after the app was killed. It
     /// attaches once connected, asking the signer, and shows what the host still has. A shell already
-    /// driven here, by `open` or `attach`, keeps its one session, which is returned as it is.
+    /// driven here, by `open` or `attach`, keeps its one session, which is returned as it is, for a new reader
+    /// of its events to read on.
     public func attach(to id: String, signer: any TerminalSigner, size: TerminalSize) throws -> TerminalSession {
         let connection = try connection()
         return sessions.session(of: id, on: connection) {

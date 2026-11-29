@@ -5,6 +5,11 @@ import Foundation
 /// continues the output where it stopped. Keep it for as long as the shell is wanted, whether or
 /// not its screen shows.
 ///
+/// A screen reads `events` in a task of its own, which may be cancelled when the screen goes away:
+/// the events wait, and the next screen's task reads on from the next one. Nothing is given twice,
+/// so keep the terminal's screen state with the session, and call `drew(upTo:)` for each output.
+/// Unread output counts as undrawn, so the host holds back the rest meanwhile.
+///
 /// The resume token, what was typed and what was shown are only ever in memory.
 public actor TerminalSession {
     public enum Event: Equatable, Sendable {
@@ -27,10 +32,12 @@ public actor TerminalSession {
     public enum Pause: Equatable, Sendable {
         /// Face ID failed, was cancelled or was not accepted, or the connection dropped meanwhile.
         case faceIDNeeded
-        /// The host refused, in its words.
+        /// It could not attach or send input. The words to show: the host's own where it refused,
+        /// else this app's, as for an answer it could not read.
         case refused(String)
-        /// The host allows no terminal from this network, in its words. A new connection, such as
-        /// one over the VPN, tries again by itself.
+        /// The host allows no terminal from this network. The words to show: the host's own where
+        /// it refused, else this app's, when only its status said so. A new connection, such as one
+        /// over the VPN, tries again by itself.
         case networkNotAllowed(String)
     }
 
@@ -41,8 +48,7 @@ public actor TerminalSession {
     }
 
     public nonisolated let id: String
-    public nonisolated let events: AsyncStream<Event>
-    private let eventSink: AsyncStream<Event>.Continuation
+    public nonisolated let events = TerminalEvents()
     nonisolated let connection: RemoteHostConnection
     private let sessions: TerminalSessions
     private let stopObserver = UUID()
@@ -53,6 +59,8 @@ public actor TerminalSession {
     private var input = TerminalInputQueue()
     /// The offset the next output starts at.
     private var received: UInt64
+    /// Where the output the host is known to have sent ends, what was not given to the view included.
+    private var seen: UInt64 = 0
     private var drawn: UInt64 = 0
     /// The output given to the view and not yet drawn: where each piece ends and its size.
     private var undrawn: [(end: UInt64, count: Int)] = []
@@ -63,6 +71,9 @@ public actor TerminalSession {
     private static let undrawnRoom = 256 * 1024
     private var attachment: Attachment?
     private var droppedLink: HostSession?
+    /// The inbox of an attach that did not last, on a link that may still be attached: what it
+    /// gets is for the next attach, so an ending that comes between them is not missed.
+    private var kept: (link: HostSession, inbox: TerminalInbox)?
     private var paused: (id: UUID, continuation: CheckedContinuation<Void, Never>)?
     private var isAskingFaceID = false
     private var isClosing = false
@@ -82,8 +93,8 @@ public actor TerminalSession {
         var refusesInput = false
         /// Given up for another attach, on a link that still stands.
         var isReplaced = false
-        /// Where the output passed over ends, when the view fell too far behind to be given it.
-        var passedOver: UInt64?
+        /// The view fell too far behind to be given its output.
+        var passesOver = false
 
         init(link: HostSession, inbox: TerminalInbox, size: TerminalSize, from: UInt64) {
             self.link = link
@@ -100,7 +111,6 @@ public actor TerminalSession {
         self.connection = connection
         self.signer = signer
         self.size = size
-        (events, eventSink) = AsyncStream.makeStream()
     }
 
     static func open(
@@ -156,7 +166,7 @@ public actor TerminalSession {
         undrawnBytes -= done.reduce(0) { $0 + $1.count }
         undrawn.removeFirst(done.count)
         sendAck()
-        if let attachment, attachment.passedOver != nil, undrawnBytes <= Self.undrawnRoom { replace(attachment) }
+        if let attachment, attachment.passesOver, undrawnBytes <= Self.undrawnRoom { replace(attachment) }
     }
 
     /// Attaches again after a pause.
@@ -168,8 +178,9 @@ public actor TerminalSession {
 
     /// Gives up an attachment whose link still stands, for another attach on it.
     private func replace(_ attachment: Attachment) {
+        guard !attachment.isReplaced else { return }
         attachment.isReplaced = true
-        attachment.inbox.stop()
+        attachment.inbox.sink.yield(.replaced)
     }
 
     /// Ends the shell. Its last output and `ended` follow. Throws when the host cannot be asked.
@@ -200,7 +211,9 @@ public actor TerminalSession {
 
     private func begin(_ attachment: Attachment) {
         self.attachment = attachment
-        eventSink.yield(.attached)
+        kept?.inbox.stop()
+        kept = nil
+        events.yield(.attached)
         sendInput()
         sendAck()
         sendSize()
@@ -218,36 +231,73 @@ public actor TerminalSession {
                 await attach()
                 continue
             }
-            for await case .message(let message) in attachment.inbox.items where message.terminalID == id {
-                receive(message)
-            }
+            let isReplaced = await read(attachment)
             self.attachment = nil
             if isClosing {
                 end(.closed(.closed))
-            } else if !attachment.isReplaced {
+            } else if isReplaced, !hasEnded {
+                kept = (attachment.link, attachment.inbox)
+            } else {
                 droppedLink = attachment.link
             }
         }
     }
 
+    /// Reads its messages until it is given up, and then returns true, or its link drops.
+    private func read(_ attachment: Attachment) async -> Bool {
+        for await item in attachment.inbox.items {
+            switch item {
+            case .message(let message) where message.terminalID == id: receive(message)
+            case .replaced: return true
+            case .message, .reply: break
+            }
+        }
+        return false
+    }
+
     /// Waiting for a person, nothing else would tell. Otherwise what the host sent last is still
     /// read first, and the next attach finds the connection stopped.
-    private func connectionStopped(_ error: ConnectionError) {
-        if paused != nil || isAskingFaceID { end(.connectionStopped(error)) }
+    private func connectionStopped(_ error: ConnectionError) async {
+        guard paused != nil || isAskingFaceID else { return }
+        await endFromKeptInbox()
+        end(.connectionStopped(error))
+    }
+
+    /// Ends the session if its ending came to an inbox whose link is gone.
+    private func endFromKeptInbox() async {
+        guard let (_, inbox) = kept else { return }
+        kept = nil
+        inbox.stop()
+        if let end = await skipToReply(in: inbox) { _ = finish(end) }
+    }
+
+    private func skipToReply(in inbox: TerminalInbox) async -> TerminalEnd? {
+        let skipped = await inbox.skipToReply(of: id)
+        seen = max(seen, skipped.outputEnd)
+        return skipped.end
     }
 
     /// Tries to attach once the host is connected, with the token, then at most one signature.
     /// Leaves `attachment` nil when it dropped, paused or ended.
     private func attach() async {
         guard !hasEnded else { return }
-        eventSink.yield(.reattaching)
+        events.yield(.reattaching)
         let link: HostSession
         do {
             link = try await connection.terminalLink(after: droppedLink)
         } catch {
+            await endFromKeptInbox()
             return end(.connectionStopped(error as? ConnectionError ?? .closed))
         }
-        let inbox = await TerminalInbox(on: link)
+        if kept?.link !== link { await endFromKeptInbox() }
+        guard !hasEnded else { return }
+        let inbox: TerminalInbox
+        if let kept {
+            inbox = kept.inbox
+        } else {
+            inbox = await TerminalInbox(on: link)
+        }
+        kept = nil
         var askedFaceID = false
         do {
             guard let (attached, size) = try await reply(toAttachOn: link, inbox: inbox, askedFaceID: &askedFaceID), !hasEnded else {
@@ -258,7 +308,7 @@ public actor TerminalSession {
             skip(to: attached.from)
             begin(Attachment(link: link, inbox: inbox, size: size, from: attached.from))
         } catch {
-            inbox.stop()
+            if hasEnded { inbox.stop() } else { kept = (link, inbox) }
             await recover(from: error, on: link, askedFaceID: askedFaceID)
         }
     }
@@ -306,7 +356,7 @@ public actor TerminalSession {
         let nonce = try await Self.nonceToSign(on: link)
         guard !hasEnded, let signer else { return nil }
         if let stopped = connection.stopped { throw stopped }
-        eventSink.yield(.askingFaceID)
+        events.yield(.askingFaceID)
         askedFaceID = true
         let message = TerminalSignature.message(action: .attach, nonce: nonce.data, hostID: link.hostID, deviceID: link.deviceID, terminalID: id)
         let signature = TerminalBytes(try await ask(signer, toSign: message))
@@ -338,7 +388,7 @@ public actor TerminalSession {
         } catch {
             result = .failure(error)
         }
-        let endedBefore = await inbox.skipToReply(of: id)
+        let endedBefore = await skipToReply(in: inbox)
         if let endedBefore {
             if case .success(.attached) = result {} else { return (.ended(endedBefore), size) }
         }
@@ -362,7 +412,16 @@ public actor TerminalSession {
     /// connection. From a network not allowed it waits: an attach may still tell the reason. Returns
     /// the status, nil when it could not be had.
     private func endIfGone(on link: HostSession) async -> TerminalStatus? {
-        guard let status = try? await link.terminalRequest(TerminalStatusCommand()) else { return nil }
+        let pauseID = paused?.id
+        let held = kept
+        kept = nil
+        let status = try? await link.terminalRequest(TerminalStatusCommand(), marking: held?.inbox)
+        if let held {
+            // Its ending may have come before the status that says it is gone.
+            if let end = await skipToReply(in: held.inbox) { _ = finish(end) }
+            if hasEnded || attachment != nil || paused?.id != pauseID { held.inbox.stop() } else { kept = held }
+        }
+        guard let status else { return nil }
         if status.networkAllowed, !status.sessions.contains(where: { $0.terminalID == id }) {
             end(.closed(status.enabled ? .unknown : .revoked))
         }
@@ -376,7 +435,7 @@ public actor TerminalSession {
         let pauseID = UUID()
         await withCheckedContinuation { continuation in
             paused = (pauseID, continuation)
-            eventSink.yield(.paused(reason))
+            events.yield(.paused(reason))
             guard let link else { return }
             Task { [connection, weak self] in
                 _ = try? await connection.terminalLink(after: link)
@@ -396,16 +455,16 @@ public actor TerminalSession {
         switch message {
         case .output(let message):
             let output = message.output
+            seen = max(seen, output.end)
             guard passOver(output) == false else { return }
             skip(to: output.offset)
             let fresh = output.bytes.data.dropFirst(Int(clamping: received - output.offset))
             guard !fresh.isEmpty else { return }
-            eventSink.yield(.output(TerminalOutput(offset: received, bytes: TerminalBytes(Data(fresh)))))
+            events.yield(.output(TerminalOutput(offset: received, bytes: TerminalBytes(Data(fresh)))))
             received = output.end
             undrawn.append((received, fresh.count))
             undrawnBytes += fresh.count
         case .closed(let closed):
-            if let passedOver = attachment?.passedOver { skip(to: passedOver) }
             end(.closed(closed.end.reason, exitStatus: closed.end.exitStatus))
         }
     }
@@ -414,18 +473,18 @@ public actor TerminalSession {
     /// it catches up and an attach replays it.
     private func passOver(_ output: TerminalOutput) -> Bool {
         guard let attachment else { return false }
-        if attachment.passedOver == nil {
+        if !attachment.passesOver {
             let fresh = output.end > received ? Int(clamping: output.end - max(received, output.offset)) : 0
             guard undrawnBytes + fresh > Self.undrawnLimit else { return false }
         }
-        attachment.passedOver = max(attachment.passedOver ?? 0, output.end)
+        attachment.passesOver = true
         return true
     }
 
     /// Output continues at `offset`; what is missing before it was lost.
     private func skip(to offset: UInt64) {
         guard offset > received else { return }
-        eventSink.yield(.lost(offset - received))
+        events.yield(.lost(offset - received))
         received = offset
     }
 
@@ -435,6 +494,9 @@ public actor TerminalSession {
     private func end(_ ending: Ending) {
         guard !hasEnded else { return }
         hasEnded = true
+        skip(to: seen)
+        kept?.inbox.stop()
+        kept = nil
         attachment?.inbox.stop()
         attachment = nil
         droppedLink = nil
@@ -444,8 +506,8 @@ public actor TerminalSession {
         undrawn = []
         connection.removeStopObserver(stopObserver)
         sessions.remove(self)
-        eventSink.yield(.ended(ending))
-        eventSink.finish()
+        events.yield(.ended(ending))
+        events.finish()
         reattach()
     }
 
@@ -488,7 +550,7 @@ public actor TerminalSession {
     private func stopInput(on attachment: Attachment, refusedWith error: any Error) {
         guard self.attachment === attachment else { return }
         attachment.refusesInput = true
-        eventSink.yield(.paused(.refused(error.localizedDescription)))
+        events.yield(.paused(.refused(error.localizedDescription)))
     }
 
     /// Acknowledges what was drawn, the latest only while an earlier one is on its way. A refused

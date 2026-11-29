@@ -4,7 +4,7 @@ import Testing
 
 @Suite(.timeLimit(.minutes(1)))
 struct TerminalSessionTests {
-    private typealias Events = AsyncStream<TerminalSession.Event>.Iterator
+    private typealias Events = TerminalEvents.Iterator
 
     private let host = FakeHost()
     private let device = DeviceKey()
@@ -678,6 +678,240 @@ struct TerminalSessionTests {
         #expect(await output(5, from: &events) == bytes("shown"))
         try await eventually { await typed(first.id) == bytes("ab") }
         #expect(await host.terminals.inputSeqs == [1, 2])
+    }
+
+    // MARK: - Readers that come and go
+
+    /// Reads events in a task, as a screen does, until `stop` or it is cancelled.
+    private func read(_ session: TerminalSession, until stop: TerminalSession.Event? = nil) -> Task<[TerminalSession.Event], Never> {
+        Task {
+            var seen: [TerminalSession.Event] = []
+            for await event in session.events {
+                seen.append(event)
+                if case .output(let output) = event { await session.drew(upTo: output.end) }
+                if event == stop { break }
+            }
+            return seen
+        }
+    }
+
+    private func shown(_ offset: UInt64, _ text: String) -> TerminalSession.Event {
+        .output(TerminalOutput(offset: offset, bytes: TerminalBytes(bytes(text))))
+    }
+
+    @Test func aNewReaderReadsOnAfterOneIsCancelled() async throws {
+        let connection = await connect()
+        defer { connection.close() }
+        let session = try await terminals.open(signer: signer, size: size)
+        let first = read(session)
+        await host.printed(bytes("one "), in: session.id)
+        try await eventually { await host.terminals.acks == [4] }
+        first.cancel()
+        #expect(await first.value == [.attached, shown(0, "one ")])
+
+        // With no screen, the shell goes on and nothing is lost.
+        await host.printed(bytes("two "), in: session.id)
+        try await session.send(bytes("x"))
+        try await eventually { await typed(session.id) == bytes("x") }
+        let again = try terminals.attach(to: session.id, signer: signer, size: size)
+        #expect(again === session)
+        let ending = TerminalSession.Event.ended(.closed(.exited, exitStatus: 0))
+        let second = read(again, until: ending)
+        try await eventually { await host.terminals.acks == [4, 8] }
+        await host.endTerminal(session.id, reason: "exited", exitStatus: 0)
+        #expect(await second.value == [shown(4, "two "), ending])
+        #expect(signer.messages.count == 1)
+    }
+
+    @Test func anEventIsNeverLostToACancelledReader() async {
+        for number in 0..<500 {
+            let events = TerminalEvents()
+            let reader = Task {
+                var seen: [TerminalSession.Event] = []
+                for await event in events { seen.append(event) }
+                return seen
+            }
+            async let cancelled: Void = reader.cancel()
+            events.yield(.lost(UInt64(number)))
+            await cancelled
+            let seen = await reader.value
+            events.yield(.attached)
+            events.finish()
+            var next = events.makeAsyncIterator()
+            let rest = await rest(of: &next)
+            #expect(seen + rest == [.lost(UInt64(number)), .attached])
+        }
+    }
+
+    @Test func aCancelledReaderLeavesWhatWaitsForTheNext() async {
+        let events = TerminalEvents()
+        events.yield(.attached)
+        let iterator = events.makeAsyncIterator()
+        let cancelled = Task { [iterator] in
+            withUnsafeCurrentTask { $0?.cancel() }
+            var iterator = iterator
+            return await iterator.next()
+        }
+        #expect(await cancelled.value == nil)
+        var next = events.makeAsyncIterator()
+        #expect(await next.next() == .attached)
+    }
+
+    @Test func aNewReaderTakesOverFromOneStillReading() async throws {
+        let events = TerminalEvents()
+        var old = events.makeAsyncIterator()
+        events.yield(.attached)
+        #expect(await old.next() == .attached)
+        let waiting = Task { [old] in
+            var old = old
+            return await old.next()
+        }
+        var new = events.makeAsyncIterator()
+        #expect(await waiting.value == nil)
+        events.yield(.reattaching)
+        #expect(await old.next() == nil)
+        #expect(await new.next() == .reattaching)
+        old = new
+        events.finish()
+        #expect(await old.next() == nil)
+    }
+
+    // MARK: - Output passed over before an ending
+
+    /// A session whose view drew nothing of `given`, and was then not given `passed` more.
+    private func behind() async throws -> (session: TerminalSession, events: Events, connection: RemoteHostConnection, given: UInt64, passed: UInt64) {
+        var (session, events, connection) = try await open()
+        let ring = FakeTerminals.ringLimit
+        var given: UInt64 = 0
+        for _ in 0..<2 {
+            await host.dropConnections(thenPrint: Data(repeating: 7, count: ring), in: session.id)
+            for event in await through(.attached, &events) { if case .output(let output) = event { given = output.end } }
+            _ = try await terminals.status()
+        }
+        // The second replay, up to what may be held: the rest of it was passed over.
+        let held = UInt64(ring + FakeTerminals.window)
+        while given < held, let event = await events.next() {
+            if case .output(let output) = event { given = output.end }
+        }
+        try #require(given == held)
+        return (session, events, connection, given, UInt64(ring * 2) - given)
+    }
+
+    @Test func outputPassedOverIsLostBeforeAnEnding() async throws {
+        var (session, events, connection, _, passed) = try await behind()
+        defer { connection.close() }
+        await host.endTerminal(session.id, reason: "exited", exitStatus: 7)
+        #expect(await rest(of: &events) == [.lost(passed), .ended(.closed(.exited, exitStatus: 7))])
+    }
+
+    @Test func outputPassedOverIsLostBeforeAnEndingWhileAway() async throws {
+        var (session, events, connection, _, passed) = try await behind()
+        defer { connection.close() }
+        await host.dropConnections(thenEnd: session.id, reason: "exited", exitStatus: 7)
+        #expect(await rest(of: &events) == [.reattaching, .lost(passed), .ended(.closed(.exited, exitStatus: 7))])
+    }
+
+    @Test func outputPassedOverIsLostBeforeAnEndingDuringTheNextAttach() async throws {
+        var (session, events, connection, given, passed) = try await behind()
+        defer { connection.close() }
+        await host.setTerminals { $0.endsBeforeAttach = ("exited", 7) }
+        await session.drew(upTo: given)
+        #expect(await rest(of: &events) == [.reattaching, .lost(passed), .ended(.closed(.exited, exitStatus: 7))])
+    }
+
+    @Test func outputPassedOverIsLostWhenTheConnectionStops() async throws {
+        var (_, events, connection, _, passed) = try await behind()
+        connection.close()
+        #expect(await rest(of: &events) == [.reattaching, .lost(passed), .ended(.connectionStopped(.closed))])
+    }
+
+    /// Output the host sent to an attachment already given up, which no attach then replays.
+    @Test func outputDiscardedBetweenAttachmentsIsLostBeforeAnEnding() async throws {
+        var (session, events, connection) = try await open()
+        defer { connection.close() }
+        await host.setTerminals { $0.inputFaults = [.refuse("Not now")] }
+        try await session.send(bytes("x"))
+        #expect(await events.next() == .paused(.refused("Not now")))
+        let id = session.id
+        await host.setTerminals {
+            $0.beforeAttachReply = [FakeHost.output(id, 0, Data("unseen".utf8))]
+            $0.endsBeforeAttach = ("exited", 7)
+        }
+        await session.reattach()
+        #expect(await rest(of: &events) == [.reattaching, .lost(6), .ended(.closed(.exited, exitStatus: 7))])
+    }
+
+    /// Paused for Face ID on a link where the host still counts an earlier attachment as attached.
+    private func pausedOnALiveLink() async throws -> (session: TerminalSession, events: Events, connection: RemoteHostConnection) {
+        var (session, events, connection) = try await open()
+        await host.setTerminals {
+            $0.inputFaults = [.refuse("Not now")]
+            $0.now += .seconds(301)
+        }
+        try await session.send(bytes("x"))
+        #expect(await events.next() == .paused(.refused("Not now")))
+        signer.cancel(true)
+        await session.reattach()
+        _ = await through(.paused(.faceIDNeeded), &events)
+        signer.cancel(false)
+        return (session, events, connection)
+    }
+
+    /// What happens between an ending that came while paused and the next attach.
+    enum Between: CaseIterable { case nothing, drop }
+
+    @Test(arguments: Between.allCases)
+    func anEndingBetweenAttachesKeepsItsReason(_ between: Between) async throws {
+        var (session, events, connection) = try await pausedOnALiveLink()
+        defer { connection.close() }
+        await host.endTerminal(session.id, reason: "exited", exitStatus: 7)
+        _ = try await connection.request(PingCommand())
+        if between == .drop {
+            await host.dropConnections()
+            try await eventually { (try? await connection.request(PingCommand())) != nil }
+        }
+        await session.reattach()
+        #expect(await rest(of: &events).last == .ended(.closed(.exited, exitStatus: 7)))
+    }
+
+    @Test func anEndingBetweenARefusedAttachAndItsStatusKeepsItsReason() async throws {
+        var (session, events, connection) = try await open()
+        defer { connection.close() }
+        await host.setTerminals { $0.inputFaults = [.refuse("Not now")] }
+        try await session.send(bytes("x"))
+        #expect(await events.next() == .paused(.refused("Not now")))
+        let id = session.id
+        await host.setTerminals {
+            $0.attachRefusal = "Not yet"
+            $0.endsBeforeStatus = id
+        }
+        await session.reattach()
+        #expect(await rest(of: &events) == [.reattaching, .ended(.closed(.exited, exitStatus: 7))])
+    }
+
+    @Test func anEndingWhilePausedOutlivesTheConnection() async throws {
+        var (session, events, connection) = try await pausedOnALiveLink()
+        await host.endTerminal(session.id, reason: "exited", exitStatus: 7)
+        _ = try await connection.request(PingCommand())
+        connection.close()
+        #expect(await rest(of: &events) == [.ended(.closed(.exited, exitStatus: 7))])
+    }
+
+    /// The ending races the moment one attachment is given up for the next.
+    @Test func anEndingThatRacesAReattachKeepsItsReason() async throws {
+        let connection = await connect()
+        defer { connection.close() }
+        for _ in 0..<200 {
+            let session = try await terminals.open(signer: signer, size: size)
+            var events = session.events.makeAsyncIterator()
+            await host.setTerminals { $0.inputFaults = [.refuse("Not now")] }
+            try await session.send(bytes("x"))
+            _ = await through(.paused(.refused("Not now")), &events)
+            async let ended: Void = host.endTerminal(session.id, reason: "exited", exitStatus: 7)
+            await session.reattach()
+            await ended
+            #expect(await rest(of: &events).last == .ended(.closed(.exited, exitStatus: 7)))
+        }
     }
 
     // MARK: - Endings

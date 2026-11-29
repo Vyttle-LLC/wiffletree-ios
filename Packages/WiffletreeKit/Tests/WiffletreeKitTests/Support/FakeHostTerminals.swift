@@ -74,6 +74,10 @@ struct FakeTerminals {
     var ackRefusals = 0
     /// Sent to the connection just before the reply to its next attach, such as old output.
     var beforeAttachReply: [String] = []
+    /// Ends the session as its next attach comes, before anything is checked.
+    var endsBeforeAttach: (reason: String, exitStatus: Int)?
+    /// Ends this session before the next status is told.
+    var endsBeforeStatus: String?
     /// Sends output before the reply to `open`.
     var printsBeforeOpenReply: Data?
 
@@ -214,6 +218,10 @@ extension FakeHost {
         do {
             switch type {
             case "terminal_status":
+                if let id = terminals.endsBeforeStatus {
+                    terminals.endsBeforeStatus = nil
+                    await endTerminal(id, reason: "exited", exitStatus: 7)
+                }
                 return try await answer(status())
             case "terminal_enroll":
                 terminals.enrolments.append(command.compactMapValues { $0 as? String })
@@ -294,6 +302,11 @@ extension FakeHost {
         _ id: String, _ command: [String: Any], _ size: [Int], data: (String) -> Data?,
         from device: KeyID, on channel: PipeEnd, answer: ([String: Any]) async throws -> Void
     ) async throws {
+        if let ending = terminals.endsBeforeAttach {
+            terminals.endsBeforeAttach = nil
+            for line in terminals.beforeAttachReply { try await channel.send(line) }
+            await endTerminal(id, reason: ending.reason, exitStatus: ending.exitStatus)
+        }
         if let refusal = terminals.attachRefusal {
             terminals.attachRefusal = nil
             throw Refusal(words: refusal)
@@ -326,7 +339,8 @@ extension FakeHost {
         try await answer(["attached": ["from": from, "next_input": session.nextInput, "resume_token": session.token.base64EncodedString()] as [String: Any]])
         if terminals.replaysInSteps { return await pump(id) }
         // All of the ring is replayed; only reading on waits for acks.
-        let replay = terminals.sessions[id]!
+        // It may have ended while the reply went out.
+        guard let replay = terminals.sessions[id] else { return }
         terminals.sessions[id]!.sent = replay.printed.count
         terminals.sessions[id]!.everSent = replay.printed.count
         for (offset, chunk) in chunks(of: replay, upTo: replay.printed.count) {

@@ -138,6 +138,77 @@ struct TerminalReplayTests {
         try await rig.eventually { await rig.typed(session.id) == Data("abc".utf8) }
     }
 
+    @Test func anAnswerIsAPieceOfItsOwn() async throws {
+        var (session, events, connection) = try await rig.open()
+        defer { connection.close() }
+        await host.printed(Data("?".utf8), in: session.id)
+        let asked = try await next(&events)
+        await host.setTerminals { $0.inputFaults = [.full] }
+        // Queued one after another while the first waits for room.
+        try await session.send(Data("1".utf8))
+        try await rig.eventually { await host.terminals.inputSeqs == [1] }
+        try await session.send(Data("b".utf8))
+        await session.answer(Data("ANSWER".utf8), to: asked)
+        try await session.send(Data("c".utf8))
+        try await rig.eventually { await rig.typed(session.id) == Data("1bANSWERc".utf8) }
+        #expect(await host.terminals.inputs == ["1", "1", "b", "ANSWER", "c"].map { Data($0.utf8) })
+    }
+
+    /// On its way when the link dropped, and the host never took it: what asked is below `to` now.
+    @Test(arguments: [true, false])
+    func aNumberedAnswerTheHostDidNotTakeIsNotResent(faceID: Bool) async throws {
+        var (session, events, connection) = try await rig.open()
+        defer { connection.close() }
+        await host.printed(Data("?".utf8), in: session.id)
+        let asked = try await next(&events)
+        await session.drew(upTo: 1)
+        await host.setTerminals { $0.inputFaults = [.hold] }
+        await session.answer(Data("ANSWER".utf8), to: asked)
+        try await rig.eventually { await host.terminals.inputSeqs == [1] }
+        if faceID { await host.setTerminals { $0.now += .seconds(301) } }
+        await host.dropConnections()
+        await rig.through(.attached, &events)
+        try await session.send(Data("!".utf8))
+        try await rig.eventually { await rig.typed(session.id) == Data("!".utf8) }
+        // Its number, which the host still expects, goes to what comes next.
+        #expect(await host.terminals.inputSeqs == [1, 1])
+    }
+
+    @Test func aNumberedAnswerTheHostTookIsNotTypedOver() async throws {
+        var (session, events, connection) = try await rig.open()
+        defer { connection.close() }
+        await host.printed(Data("?".utf8), in: session.id)
+        let asked = try await next(&events)
+        await session.drew(upTo: 1)
+        await host.setTerminals { $0.inputFaults = [.dropAfterApplying] }
+        await session.answer(Data("ANSWER".utf8), to: asked)
+        await rig.through(.attached, &events)
+        try await session.send(Data("!".utf8))
+        try await rig.eventually { await rig.typed(session.id) == Data("ANSWER!".utf8) }
+        #expect(await host.terminals.inputSeqs == [1, 2])
+    }
+
+    /// Attaching again on a link that stands, with an answer the host may yet take: its number is
+    /// not given away until the host has said.
+    @Test(arguments: [true, false])
+    func anAnswerInFlightOnALinkThatStandsIsWaitedFor(applies: Bool) async throws {
+        var (session, events, connection) = try await rig.open()
+        defer { connection.close() }
+        await host.printed(Data("?".utf8), in: session.id)
+        let asked = try await next(&events)
+        let (released, release) = AsyncStream<Void>.makeStream()
+        await host.setTerminals { $0.inputFaults = [.late(released, applies: applies)] }
+        await session.answer(Data("ANSWER".utf8), to: asked)
+        try await rig.eventually { await host.terminals.inputSeqs == [1] }
+        await session.replaceAttachment()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(await host.commands.count { $0 == "terminal_attach" } == 0)
+        release.finish()
+        await rig.through(.attached, &events)
+        try await session.send(Data("!".utf8))
+        try await rig.eventually { await rig.typed(session.id) == Data((applies ? "ANSWER!" : "!").utf8) }
+    }
+
     @Test func aFloodOfQueriesFillsNothing() async throws {
         var (session, events, connection) = try await rig.open()
         defer { connection.close() }

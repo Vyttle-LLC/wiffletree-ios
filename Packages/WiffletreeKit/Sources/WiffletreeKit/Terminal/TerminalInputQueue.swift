@@ -1,12 +1,15 @@
 import Foundation
 
 /// What was typed and the host has not yet applied. One piece is with the host at a time, and
-/// stays here until the host says it applied it. A number, once given, always carries the same
-/// bytes, so a resend never types twice.
+/// stays here until the host says it applied it. A number given to typing always carries the same
+/// bytes, so a resend never types twice. One given to an answer may be given again, once an attach
+/// has told that the host did not apply it.
 struct TerminalInputQueue {
     struct Piece: Equatable {
         let seq: UInt64
         let bytes: TerminalBytes
+        /// The terminal's own, never joined with what was typed.
+        var isAnswer = false
     }
 
     /// Bytes without a number yet, typed by the person or answered by the terminal itself.
@@ -75,9 +78,9 @@ struct TerminalInputQueue {
 
     /// The piece to send, the same one until the host has applied it; nil when there is nothing.
     mutating func next() -> Piece? {
-        if piece == nil, !unsent.isEmpty {
+        if piece == nil, let isAnswer = unsent.first?.isAnswer {
             var bytes = Data()
-            while bytes.count < Self.pieceLimit, let run = unsent.first {
+            while bytes.count < Self.pieceLimit, let run = unsent.first, run.isAnswer == isAnswer {
                 let taken = run.bytes.data.prefix(Self.pieceLimit - bytes.count)
                 bytes += taken
                 if taken.count == run.bytes.data.count {
@@ -87,7 +90,7 @@ struct TerminalInputQueue {
                     unsent[0].isCut = run.isPaste
                 }
             }
-            piece = Piece(seq: nextSeq, bytes: TerminalBytes(bytes))
+            piece = Piece(seq: nextSeq, bytes: TerminalBytes(bytes), isAnswer: isAnswer)
         }
         return piece
     }
@@ -96,6 +99,17 @@ struct TerminalInputQueue {
     mutating func applied(_ piece: Piece, next: UInt64) throws(ConnectionError) {
         guard next == piece.seq + 1 else { throw .unexpectedMessage("the reply to terminal_input") }
         try hostExpects(next)
+    }
+
+    /// Whether the piece with the host is an answer.
+    var sendsAnswer: Bool { piece?.isAnswer == true }
+
+    /// The host attached, and has applied everything below `next`. An answer it did not apply goes,
+    /// since what asked is below the attach's `to`. The host never took its number, which the next
+    /// piece has; typing keeps its own.
+    mutating func attached(next: UInt64) throws(ConnectionError) {
+        try hostExpects(next)
+        if sendsAnswer { piece = nil }
     }
 
     /// The host applied everything below `next`. It cannot expect a number it already applied,

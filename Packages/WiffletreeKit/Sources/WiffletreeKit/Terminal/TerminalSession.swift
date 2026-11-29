@@ -103,6 +103,7 @@ public actor TerminalSession {
         /// How much the host took as drawn. Each attach sets it to its `from`.
         var acked: UInt64
         var isSendingInput = false
+        var sender: Task<Void, Never>?
         var isSendingAck = false
         var isSendingSize = false
         /// The host refused input, so none is sent until the next attach.
@@ -272,6 +273,9 @@ public actor TerminalSession {
             self.attachment = nil
             // What they answer is below the next attach's `to`.
             input.dropAnswers()
+            // On a link that stands, the host may still take an answer after the next attach. Its
+            // number is free only once the host has said. Typing is resent as it is, so it can wait.
+            if isReplaced, input.sendsAnswer { await attachment.sender?.value }
             if isClosing {
                 end(.closed(.closed))
             } else if isReplaced, !hasEnded {
@@ -352,7 +356,7 @@ public actor TerminalSession {
                 return inbox.stop()
             }
             guard attached.from >= asked else { throw ConnectionError.unexpectedMessage("the reply to terminal_attach") }
-            try input.hostExpects(attached.nextInput)
+            try input.attached(next: attached.nextInput)
             resumeToken = attached.resumeToken
             replayEnd = max(replayEnd, attached.to)
             events.markReplay(below: replayEnd)
@@ -552,6 +556,11 @@ public actor TerminalSession {
     var heldPieces: Int { undrawn.count }
     var waitingInput: Int { input.count }
 
+    /// As when the view has caught up after falling behind.
+    func replaceAttachment() {
+        if let attachment { replace(attachment) }
+    }
+
     /// Whether no token, signer or typing is left in it.
     var holdsNothing: Bool { resumeToken == nil && signer == nil && input.isEmpty }
 
@@ -582,7 +591,7 @@ public actor TerminalSession {
     private func sendInput() {
         guard let attachment, !attachment.isSendingInput, !attachment.refusesInput else { return }
         attachment.isSendingInput = true
-        Task {
+        attachment.sender = Task {
             defer { attachment.isSendingInput = false }
             var delay = Self.firstRetry
             while self.attachment === attachment, let piece = input.next() {

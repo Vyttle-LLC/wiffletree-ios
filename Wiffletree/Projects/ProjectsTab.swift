@@ -14,6 +14,7 @@ struct ProjectsTab: View {
     @Environment(LiveHost.self) private var host
     @Environment(HumanMerges.self) private var merges
     @Environment(\.showSection) private var showSection
+    let terminals: Terminals
     @Binding var path: [ProjectRoute]
     @State private var isShowingAgents = false
 
@@ -21,8 +22,11 @@ struct ProjectsTab: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    HostHeader()
+                    HostHeader(terminals: terminals)
                         .padding(.horizontal, 16)
+                    if let terminal = terminals.terminal(of: host) {
+                        TerminalHomeRow(terminal: terminal)
+                    }
                     if host.isDemo && !app.hasPairedHost {
                         DemoStrip()
                     }

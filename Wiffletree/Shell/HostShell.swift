@@ -6,13 +6,14 @@ struct HostShell: View {
     enum Section: Hashable { case projects, inbox, usage, settings }
 
     let host: LiveHost
+    let terminals: Terminals
     @State private var section = Section.projects
     @State private var projectsPath: [ProjectRoute] = []
 
     var body: some View {
         TabView(selection: $section) {
             Tab("Projects", systemImage: "square.grid.2x2", value: .projects) {
-                ProjectsTab(path: $projectsPath)
+                ProjectsTab(terminals: terminals, path: $projectsPath)
             }
             Tab("Inbox", systemImage: "tray", value: .inbox) {
                 InboxTab()
@@ -22,7 +23,7 @@ struct HostShell: View {
                 UsageTab()
             }
             Tab("Settings", systemImage: "gearshape", value: .settings) {
-                SettingsTab()
+                SettingsTab(terminals: terminals)
             }
         }
         .modifier(WithHumanMerges(host: host, isInboxOpen: section == .inbox))

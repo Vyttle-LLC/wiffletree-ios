@@ -7,6 +7,7 @@ struct HostDetailView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     let host: LiveHost
+    let terminals: Terminals
     @State private var removing: LiveHost?
 
     var body: some View {
@@ -48,6 +49,10 @@ struct HostDetailView: View {
                         Text(host.level.explanation).font(.subheadline).foregroundStyle(Tidal.subtle)
                     }
                 }
+            }
+
+            if let terminal = terminals.terminal(of: host) {
+                TerminalSection(terminal: terminal)
             }
 
             if host.id != app.selectedID {

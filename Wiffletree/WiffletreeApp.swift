@@ -3,11 +3,18 @@ import WiffletreeDesignSystem
 
 @main
 struct WiffletreeApp: App {
-    @State private var app = AppModel(.live())
+    @State private var app: AppModel
+    private let terminals: Terminals
+
+    init() {
+        let terminals = Terminals.live()
+        self.terminals = terminals
+        _app = State(initialValue: AppModel(.live(terminals: terminals)))
+    }
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            RootView(terminals: terminals)
                 .environment(app)
                 .tint(Tidal.accent)
         }

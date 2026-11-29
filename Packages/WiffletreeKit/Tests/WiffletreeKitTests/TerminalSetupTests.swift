@@ -61,6 +61,16 @@ struct TerminalSetupTests {
         #expect(TerminalSetupCode.message(publicKey: key, hostID: host.id, deviceID: device.id).count == 170)
     }
 
+    @Test func checkingACodeRefusesOneForSomethingElseAndAsksNothingOfTheHost() async throws {
+        let connection = await connect()
+        defer { connection.close() }
+        try await terminals.check(scanned: await host.openSetup(secret: secret, for: device.id))
+        let another = await host.openSetup(secret: secret, for: DeviceKey().id)
+        await #expect(throws: TerminalError.setupCodeForAnotherDevice) { try await terminals.check(scanned: another) }
+        await #expect(throws: TerminalError.notASetupCode) { try await terminals.check(scanned: "https://example.com") }
+        #expect(await pendingKey == nil)
+    }
+
     @Test func aRightProofIsTakenAndEnablesNothing() async throws {
         let connection = await connect()
         defer { connection.close() }

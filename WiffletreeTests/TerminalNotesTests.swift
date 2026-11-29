@@ -1,10 +1,13 @@
 import Foundation
+import SwiftUI
 import Testing
+import UIKit
 @testable import Wiffletree
 import WiffletreeKit
 
 /// The Inbox's notes about terminals, in the Mac's words.
 @MainActor
+@Suite(.serialized, .timeLimit(.minutes(2)))
 struct TerminalNotesTests {
     private func snapshot(_ notes: String) throws -> Snapshot {
         let decoder = JSONDecoder()
@@ -61,6 +64,55 @@ struct TerminalNotesTests {
     func aKindItDoesNotKnowSaysNothing(_ kind: String) throws {
         let words = try words(kind)
         #expect(words.title == nil && words.detail == nil && !words.isRed)
+    }
+
+    /// In the Inbox's own list, beside a question with long answers, as a row shares out its height.
+    @Test(arguments: [CGFloat(375), 390], [DynamicTypeSize.large, .xxLarge, .accessibility5])
+    func theInboxShowsItsAnswersAndTheNotesWhole(width: CGFloat, size: DynamicTypeSize) async throws {
+        let long = "Survives a power cut, and a nightly copy to the harbour office covers a damaged card, whoever removes it"
+        let options = (1...4).map { "\"\($0) \(long)\"" }.joined(separator: ",")
+        let kinds = ["opened", "turned_off", "key_allowed", "network_added", "not_allowed", "not_saved", "not_recorded", "later"]
+        let notes = kinds.map {
+            """
+            {"note": "terminal", "id": "\($0)", "device_name": "Michael’s second office iPad upstairs", "short_id": "e4519b07", "at": 1,
+             "kind": "\($0)", "turned_off_by": "MacBook Pro", "by_short_id": "81c3f09a", "more": \($0 == "not_recorded" ? "3" : "null"),
+             "network": \($0 == "network_added" ? "\"192.168.2.0/24\"" : "null")}
+            """
+        }
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let json = """
+            {"projects": [{"id": "p", "name": "Tide alerts"}],
+             "sessions": [{"id": "s", "project_id": "p", "name": "Tide alerts", "role": "project_orchestrator", "provider": "claude", "status": "ready"}],
+             "attention": [{"id": "a", "project_id": "p", "session_id": "s", "operation_id": "question:1",
+                            "prompt": "\(long). \(long). \(long)?", "options": [\(options)]}],
+             "workspace_notes": [\(notes.joined(separator: ","))]}
+            """
+        let connection = FakeConnection(snapshot: try decoder.decode(Snapshot.self, from: Data(json.utf8)))
+        let paired = PairedHost.fake("Studio Mac")
+        let terminals = Terminals(keyring: FakeKeyring(), memory: TerminalMemory(UserDefaults(suiteName: "tests.\(UUID())")!), deviceID: { nil })
+        _ = terminals.access(to: paired)
+        let host = LiveHost(id: .paired(paired.id), paired: paired, lastSeen: nil, connect: { connection })
+        connection.yield(.connected(address: HostAddress(host: "192.168.1.20"), level: .control, capabilities: ["terminal"]))
+        for _ in 0..<200 where host.snapshot == nil { try await Task.sleep(for: .milliseconds(10)) }
+
+        var layouts: [Text.Layout] = []
+        let view = InboxTab(terminals: terminals)
+            .environment(host)
+            .overlayPreferenceValue(Text.LayoutKey.self) { anchored in
+                Color.clear.onChange(of: anchored.map(\.layout), initial: true) { _, latest in layouts = latest }
+            }
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: width, height: 12_000)
+        window.rootViewController = UIHostingController(rootView: view.environment(\.dynamicTypeSize, size))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .seconds(1.5))
+        // The question's header, text and four answers; the section's title and foot; each note's
+        // header, all but the unknown one's title, four details, and four ways to Terminal access.
+        #expect(layouts.count == 31)
+        #expect(layouts.filter(\.isTruncated).isEmpty)
     }
 
     @Test func theBadgeCountsEachNoteAndItemOnce() async throws {

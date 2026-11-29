@@ -4,7 +4,7 @@ A proposal; nothing here is built. The screens are [page 12](mockups/pull-reques
 
 ## The answer
 
-**A pull request is ready only when its coordinator has said so, for its current commit and base, and no known fact contradicts it.** No existing fact can say "ready"; existing facts can only say "not yet". With no word from the coordinator the screen says "Not said", and never offers Merge.
+**A pull request is ready only when its coordinator has said so, for its current commit and base, nothing has happened since that asks for another look, and no known fact contradicts it.** No existing fact can say "ready"; existing facts can only say "not yet". With no word from the coordinator the screen says "Not said", and never offers Merge.
 
 The word must be a positive "ready", not only a "held" flag. With a flag alone, forgetting to set it shows a pull request as ready. With a positive mark, forgetting leaves it "Not said", which is safe.
 
@@ -47,7 +47,7 @@ A stack shows the trap. Its upper pull requests open into another ticket's branc
 
 ## The rule
 
-Ready needs all of these. The host works it out and sends `ready`, `held`, `not_said`, `not_yet` with a reason, or `unknown`; the phone and desktop only show it.
+Ready needs all of these. The host works it out and sends `ready`, `held`, `look_again`, `not_said`, `not_yet` with a reason, or `unknown`; the phone and desktop only show it.
 
 1. The pull request is open, is not a draft and is not in a merge queue.
 2. Its base is protected, and the Mac has read the repository's branches.
@@ -57,7 +57,31 @@ Ready needs all of these. The host works it out and sends `ready`, `held`, `not_
 6. Its stacked parent, if any, has merged. No publish, retarget, merge or keeper try is under way.
 7. GitHub was checked less than 10 minutes ago without an error, and the phone is connected.
 
-A new head, another base, or a new review clears the mark to "Not said", except a host-made rebase with the same change, which carries it. `Held` may name what it waits for. When that merges or closes, the mark becomes "Not said · #221 merged" and the coordinator is woken. It never becomes ready by itself.
+### The mark goes stale loudly
+
+A mark of either kind becomes **Look again** when:
+
+- the head moves, for any reason, a host-made rebase of the same change included;
+- the base changes, such as when a stack's parent merges;
+- a new review ends;
+- something that lifts it happens or becomes impossible, such as a pull request it waits for closing without merging.
+
+Look again wakes the coordinator, once per cause, and shows what changed. It can't be merged and isn't in the badge. The old words show only as "Was: …", under the cause, so they never read as current. The mark never becomes ready by itself and never goes back to its old kind: the coordinator marks it again. With several lifts, the first one that happens asks for a look.
+
+### What lifts a hold
+
+A hold names at least one:
+
+| Lift | Happens when | Who acts next |
+| --- | --- | --- |
+| A pull request merged | The host sees that pull request merge, in any project on this Mac | The coordinator looks again |
+| A re-check passed | A review of the named ticket ends passed on a head that contains the named commit, such as the tip it must be rebased over | The coordinator looks again |
+| A human hand check | You answer the question the host puts in your Inbox | The coordinator looks again, with your answer |
+
+- **A merge that already happened can't lift anything.** The host refuses it and asks for a re-check on a head containing that merge.
+- **A hand check needs you, so it is an Inbox question and counts in the badge**, where a hold alone doesn't. The host asks when a hold's only lift is the hand check, so you aren't asked to try something about to change: with other lifts, the coordinator looks again as each happens and then holds for the hand check alone. A head that moves after you answer asks for a new look and, if it still applies, a new question. Today a coordinator can ask with `ask_user`, with nothing tying the question to the pull request.
+- **"So that main never carries half a feature" isn't lifted by a merge.** The other half is stacked on this one and can't merge into main first, so waiting for it to merge would never end. It is lifted by the other half's re-check. Even then main carries half between your two merges. To avoid that, the upper pull request merges into the lower one's branch first, and you merge one.
+- **A hold also stops `merge_ticket`.** A stacked pull request opens into an unprotected branch, which its coordinator can merge without you. The host should refuse while the mark is held or look again.
 
 ### Still wrong
 
@@ -67,7 +91,7 @@ With the mark in place, "Ready to merge" can still mislead in these cases:
 2. **Another project's work matters.** A coordinator doesn't see another project's pull requests, such as a security fix that should land first. Only a person or a shared note can tell it.
 3. **Two ready pull requests that each pass alone and break together.** Merging one doesn't clear the other's mark unless it conflicts.
 4. **Up to 10 minutes late.** A push, merge, failure or comment since the last check isn't known. Normally it is 1 minute, 5 when only accepted tickets are left.
-5. **A same-change rebase keeps the mark,** although what it now sits on is new.
+5. **A lift can be the wrong one.** The host sees that a re-check passed, not that it covered the reason for the hold; and a hand check is only as good as the hand.
 6. **Skipped or optional checks** look green, and a new conflict can read clean while GitHub is still working it out (see the table).
 7. **A plain comment asking you to wait,** or a thread beyond the newest 50, isn't seen.
 8. **A waived review** is a coordinator's judgement. The row shows the waiver so that it can be yours.
@@ -92,12 +116,16 @@ Cases 12 and 13 are why the list's foot says what it leaves out. In part A, case
 On the ticket, set by the coordinator alone through one workspace tool:
 
 ```
-merge_word: { kind: "ready" | "held", head, base, reason?, waits_for?: [ticket or repository#number], at }
+merge_word: { kind: "ready" | "held", head, base, reason, at,
+              lifts: [ {merged: repository#number}
+                     | {recheck: ticket, contains?: commit}
+                     | {hand_check: what to try} ],
+              look_again?: {cause, at} }
 ```
 
-- The host refuses ready while rule 1, 2, 4, 5 or 6 fails, and names which; held is always accepted and needs a reason.
+- The host refuses ready while rule 1, 2, 4, 5 or 6 fails, and names which. Held needs a reason of one line and at least one lift. Any open pull request of the coordinator's can be held, a stacked one too; a hold is kept when its base becomes protected, as Look again.
 - A hold's reason is the coordinator's own text, so it never goes into a notification (call 9).
-- When a pull request into a protected base first meets every other rule and has no word, the host wakes the coordinator once per head: "say ready or held". Without this the mark would be forgotten.
+- When a pull request into a protected base first meets every other rule and has no word, the host wakes the coordinator once per head: "say ready or held". Without this the mark would be forgotten. Marking on every new head costs a coordinator turn; a keeper that rebases often makes that frequent, and it is the price of no mark outliving its commit.
 - Held is advice. Wiffletree can't stop a merge on GitHub, and the screen doesn't claim to.
 - Its own list in the snapshot holds accepted tickets too, with title, repository, number, address, answer, reason and checked time. Widen `me_facts.merges` or add beside it, so older clients keep working; the desktop's group must use the new answer.
 
@@ -126,7 +154,8 @@ Two holes to close in the host: an **accepted** ticket's pull request is only re
 | Without a host change (A) | Needs the host (B) |
 | --- | --- |
 | "Only you can merge": open, into a protected base, from `tickets`, `me_facts` and `archive` | "Ready to merge" and Merge on GitHub as a claim |
-| Known problems: draft, checks, conflict, behind, blocked, queue, threads, review state, unreviewed commits | Held with its reason; "said ready at" |
+| | Look again, when a head moves or a lift happens; hand checks as Inbox questions |
+| Known problems: draft, checks, conflict, behind, blocked, queue, threads, review state, unreviewed commits | Held with its reason and what lifts it; "said ready at" |
 | When GitHub was checked; stale, unknown and disconnected | Check GitHub now, on return from GitHub |
 | Ask coordinator, as an unsent draft in the chat | Waking the coordinator for a word, and for accepted tickets |
 | Home's quiet row | Counting in the Inbox badge, the Home card and project badges |

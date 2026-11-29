@@ -285,7 +285,7 @@
 
 <section class="part">
   <h2>Part B · Needs the coordinator's word, a new host field</h2>
-  <p>The host adds one fact per pull request: the coordinator's “ready” or “held: why”, for one commit and one base. The host works out the answer once for the phone and the desktop. No word means not ready.</p>
+  <p>The host adds one fact per pull request: the coordinator's “ready”, or “held” with why and what lifts it, for one commit and one base. When either moves, or a lift happens, the mark says “Look again”. The host works out the answer once for the phone and the desktop. No word means not ready.</p>
   <p class="wrong">A ready mark can still be wrong: see “Still wrong” in <code>design/pull-requests.md</code>. GitHub's own page is the last look before you merge.</p>
 </section>
 <div class="gallery">
@@ -340,13 +340,14 @@
           <div class="pr-item">
             <div class="title">Show sync errors in plain words</div>
             <div class="where">Flaky sync test · tidepool #218 into main</div>
-            <div class="facts yellow"><svg class="i"><use href="#i-lock"/></svg><span><b>Held: waiting for #221.</b> Both change the sync lock; rebase and check again after it merges.</span></div>
-            <div class="facts" style="margin-top:2px"><svg class="i"><use href="#i-chat"/></svg><span>Coordinator, 8:52</span></div>
+            <div class="facts yellow"><svg class="i"><use href="#i-lock"/></svg><span><b>Held: waiting for #221.</b> Both change the sync lock.</span></div>
+            <div class="facts" style="margin-top:2px"><svg class="i"><use href="#i-chat"/></svg><span>Lifts when #221 merges · coordinator, 8:52</span></div>
           </div>
           <div class="pr-item">
             <div class="title">Read tide tables from the new feed</div>
             <div class="where">Tide alerts · tidepool #224 into main</div>
-            <div class="facts"><svg class="i"><use href="#i-question"/></svg><span><b>Not said yet.</b> New commit at 9:26, after the coordinator said ready.</span></div>
+            <div class="facts yellow"><svg class="i"><use href="#i-warn"/></svg><span><b>Look again: new commit at 9:26.</b> The coordinator was told.</span></div>
+            <div class="facts" style="margin-top:2px"><svg class="i"><use href="#i-clock"/></svg><span>Was: ready, 9:20, for an earlier commit</span></div>
             <div class="btn-row"><button class="btn gray small">Ask coordinator</button></div>
           </div>
           <div class="pr-item">
@@ -368,7 +369,7 @@
         </div>
       </div>
     </div>
-    <figcaption><b>B2 · Don't merge yet, with the reason</b>Under Ready to merge, never in the badge, with no Merge button. Held is green on GitHub and still held. When #221 merges, the hold becomes “Not said yet · #221 merged”, not ready: the coordinator is woken to look again.</figcaption>
+    <figcaption><b>B2 · Don't merge yet, with the reason</b>Under Ready to merge, never in the badge, with no Merge button. Held is green on GitHub and still held. Each hold says why and what lifts it. A mark whose commit moved says “Look again” first and shows its old words only as “Was”.</figcaption>
   </figure>
 
   <figure class="shot" id="b3-opened">
@@ -484,9 +485,13 @@
             </div>
             <div class="card">
               <div style="display:flex;align-items:center;gap:8px"><svg class="i" style="font-size:20px"><use href="#i-pr"/></svg><h3>#218 open</h3><span class="chip yellow" style="margin-left:auto"><svg class="i"><use href="#i-lock"/></svg>Held</span></div>
-              <div style="margin-top:8px;font-size:15px;line-height:1.4"><b>Waiting for #221.</b> Both change the sync lock; rebase and check again after it merges.</div>
+              <div style="margin-top:8px;font-size:15px;line-height:1.4"><b>Waiting for #221.</b> Both change the sync lock.</div>
               <div class="meta" style="margin-top:4px">Coordinator, 8:52, for commit <span class="mono">4be19c0</span></div>
               <div class="btn-row" style="margin-top:12px"><button class="btn gray small" style="flex:1">Ask coordinator</button><button class="btn tinted small" style="flex:1">GitHub<svg class="i"><use href="#i-external"/></svg></button></div>
+            </div>
+            <div class="section-head">What lifts it</div>
+            <div class="list">
+              <div class="row"><div class="main">#221 merges</div><span class="state subtle">Open</span></div>
             </div>
             <div class="section-head">What is known</div>
             <div class="list">
@@ -537,6 +542,46 @@
       </div>
     </div>
     <figcaption><b>B7 · Ready, then stale</b>A stale check takes “ready” and Merge away and leaves what was known, with its time. The pull request leaves the badge, and the section stays so the gap is seen.</figcaption>
+  </figure>
+
+  <figure class="shot" id="b8-look-again">
+    <div class="phones">
+      <div class="phone">
+        <div class="nav"><div class="lead"></div><div></div><div class="trail"></div></div>
+        <div class="large-title">Inbox</div>
+        <div class="seg"><span class="on">Needs you · 1</span><span>Answered</span></div>
+        <div class="content page-scroll" style="padding-top:12px">
+          <div class="ask">
+            <div class="from"><svg class="i"><use href="#i-eye"/></svg>Station map · Hand check<span class="meta">5 min</span></div>
+            <div class="q">Try #90 by hand: does the list open offline?</div>
+            <div class="detail">Held for this. Its re-check passed at 9:38.</div>
+            <div class="btn-row"><button class="btn gray small" style="flex:1">A problem…</button><button class="btn filled small" style="flex:1">It works</button></div>
+          </div>
+          <div class="group-head">Don't merge yet<span class="n">2</span></div>
+          <div class="checked" style="margin-bottom:8px"><svg class="i"><use href="#i-clock"/></svg>GitHub checked just now</div>
+          <div class="pr-item">
+            <div class="title">Show sync errors in plain words</div>
+            <div class="where">Flaky sync test · tidepool #218 into main</div>
+            <div class="facts yellow"><svg class="i"><use href="#i-warn"/></svg><span><b>Look again: #221 merged at 9:40.</b> The coordinator was told.</span></div>
+            <div class="facts" style="margin-top:2px"><svg class="i"><use href="#i-clock"/></svg><span>Was: held, waiting for #221</span></div>
+            <div class="btn-row"><button class="btn gray small">Ask coordinator</button></div>
+          </div>
+          <div class="pr-item">
+            <div class="title">Cache the station list</div>
+            <div class="where">Station map · shoreline #90 into main</div>
+            <div class="facts yellow"><svg class="i"><use href="#i-lock"/></svg><span><b>Held: needs your hand check.</b> CI can't turn the network off.</span></div>
+            <div class="facts" style="margin-top:2px"><svg class="i"><use href="#i-question"/></svg><span>Lifts with your answer, above</span></div>
+          </div>
+        </div>
+        <div class="tabbar">
+          <div class="tab"><svg class="i"><use href="#i-grid"/></svg>Projects</div>
+          <div class="tab on"><svg class="i"><use href="#i-tray"/></svg><span class="badge">1</span>Inbox</div>
+          <div class="tab"><svg class="i"><use href="#i-gauge"/></svg>Usage</div>
+          <div class="tab"><svg class="i"><use href="#i-gear"/></svg>Settings</div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>B8 · Later: look again, and a hand check</b>The merge that lifts a hold doesn't make it ready; it asks the coordinator to look. A hand check is yours, so it is a question in the badge. Answering doesn't make #90 ready either: the coordinator says so next.</figcaption>
   </figure>
 </div>
 <script src="mockup.js"></script>

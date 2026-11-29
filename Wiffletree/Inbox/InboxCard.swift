@@ -7,6 +7,7 @@ struct InboxCard: View {
     let item: InboxItem
     let model: InboxModel
     @State private var ownWords = ""
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var isSending: Bool { model.sending.contains(item.id) }
 
@@ -50,6 +51,9 @@ struct InboxCard: View {
                     .padding(.top, 8)
             }
         }
+        // A list row offers the card a height. A stack offered one shares it out among its texts
+        // and cuts those whose share is too small, and the row then shrinks to what is left.
+        .fixedSize(horizontal: false, vertical: true)
         .card()
     }
 
@@ -75,7 +79,11 @@ struct InboxCard: View {
                     .foregroundStyle(Tidal.subtle)
             }
         case .publish, .merge, .approval:
-            HStack(spacing: 8) {
+            // Side by side, accessibility sizes break a title in the middle of its word.
+            let buttons = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 8))
+            buttons {
                 Button("Deny") { Task { await model.deny(item) } }
                     .buttonStyle(SmallButtonStyle(kind: .gray))
                 Button(item.approveTitle) { Task { await model.approve(item) } }
@@ -89,12 +97,13 @@ struct InboxCard: View {
             TextField(
                 "Answer in your own words",
                 text: $ownWords,
-                prompt: Text("Answer in your own words…").foregroundStyle(Tidal.accent)
+                prompt: Text("Answer in your own words…").foregroundStyle(Tidal.accent),
+                axis: .vertical
             )
                 .font(.subheadline)
                 .foregroundStyle(Tidal.text)
-                .submitLabel(.send)
-                .onSubmit(sendOwnWords)
+                // The prompt wraps only into the lines the empty field has.
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3... : 1...)
             if !ownWords.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Button("Send", systemImage: "arrow.up.circle.fill", action: sendOwnWords)
                     .labelStyle(.iconOnly)
@@ -128,7 +137,8 @@ private struct OptionButtonStyle: ButtonStyle {
     }
 }
 
-/// The mockups' small capsule button, sharing its row equally.
+/// The mockups' small capsule button, sharing its row equally. A title that wraps keeps its
+/// corners, where a taller capsule's round ends would cut across it.
 private struct SmallButtonStyle: ButtonStyle {
     enum Kind { case filled, gray }
     let kind: Kind
@@ -136,9 +146,12 @@ private struct SmallButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.subheadline.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
             .frame(maxWidth: .infinity, minHeight: 34)
             .foregroundStyle(kind == .filled ? Tidal.onAccent : Tidal.text)
-            .background(kind == .filled ? Tidal.accent : Tidal.overlay, in: .capsule)
+            .background(kind == .filled ? Tidal.accent : Tidal.overlay, in: .rect(cornerRadius: 17))
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }

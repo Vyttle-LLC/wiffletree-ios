@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		005F1DCADB17ADCD137CC60F /* HostDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C75E78D6AB26B3B3DA839B7E /* HostDetailView.swift */; };
 		01099A8F18C5E77BE43BE5F3 /* TicketsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFA884F57940E8114CEA21AD /* TicketsSheet.swift */; };
+		021ECD9490415CCDC4F36168 /* InboxTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D6E418E48113547A8B288BC /* InboxTextTests.swift */; };
 		0C1D0E18A6FC0DA270E1F1C7 /* HostRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A17E17D499F5C03C9EAF322A /* HostRow.swift */; };
 		0EE3782D68F4CC022A49FBAF /* WiffletreeKit in Frameworks */ = {isa = PBXBuildFile; productRef = B077928465509A90E540E904 /* WiffletreeKit */; };
 		106657F8A1271564FDE59EB2 /* HostID.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5F6B205E3E75408EC5659FA /* HostID.swift */; };
@@ -86,6 +87,7 @@
 		31C24E9F0C6D26889C1F7A2C /* PairingFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingFlow.swift; sourceTree = "<group>"; };
 		3393C98BF16793E7DD045E31 /* QuotaLine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuotaLine.swift; sourceTree = "<group>"; };
 		354E3E352CCED228316582FD /* ProjectChat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectChat.swift; sourceTree = "<group>"; };
+		3D6E418E48113547A8B288BC /* InboxTextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxTextTests.swift; sourceTree = "<group>"; };
 		40B9918EC42AEC64DA48E64E /* LiveDependencies.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveDependencies.swift; sourceTree = "<group>"; };
 		42418774F60D581CEE638F7B /* Wiffletree.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Wiffletree.entitlements; sourceTree = "<group>"; };
 		45B638EF695D0AE4582EB21F /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
@@ -235,6 +237,7 @@
 				46209670F43AF97B8C35A977 /* ComposerTests.swift */,
 				85417BFA99C90B011DB60128 /* FileLinkTests.swift */,
 				98D7B9BFA91C669361E533AB /* InboxModelTests.swift */,
+				3D6E418E48113547A8B288BC /* InboxTextTests.swift */,
 				DD49BF6752A871CA67D1742B /* KeychainKeyStoreTests.swift */,
 				B0BF238A4F583826A817BB3E /* ProjectsTests.swift */,
 				A295ACC934D7EF7473E1095F /* UsageFormatTests.swift */,
@@ -439,6 +442,7 @@
 				1C6C123803145680EBF440D7 /* FakeConnection.swift in Sources */,
 				47E1AC63BF1039F7637DAA68 /* FileLinkTests.swift in Sources */,
 				D1FEB44D415FD138AFAEAA1C /* InboxModelTests.swift in Sources */,
+				021ECD9490415CCDC4F36168 /* InboxTextTests.swift in Sources */,
 				AE2216CC3B4B5E9C1F17D9C9 /* KeychainKeyStoreTests.swift in Sources */,
 				306DBD6ACC9AF190CFD675B0 /* ProjectsTests.swift in Sources */,
 				CEECA432EAD8CDC413FAB922 /* UsageFormatTests.swift in Sources */,

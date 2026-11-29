@@ -256,6 +256,7 @@ struct TerminalScreenTests {
         let harness = Harness()
         try await harness.open()
         #expect(harness.model.banner == nil)
+        harness.model.setActive(false)
         harness.model.appWentToBackground()
         harness.time += 180
         harness.model.setActive(true)
@@ -268,6 +269,23 @@ struct TerminalScreenTests {
         harness.shell.yield(.attached)
         try await eventually { harness.model.banner == .outputLost }
         #expect(await harness.surface.losses == 1)
+    }
+
+    /// The link outlived a short trip away, and dropped long after it.
+    @Test func aDropLongAfterComingBackIsNotSaidToBeATripAway() async throws {
+        let harness = Harness()
+        try await harness.open()
+        harness.model.setActive(false)
+        harness.model.appWentToBackground()
+        harness.time += 5
+        harness.model.setActive(true)
+        harness.time += 1800
+        harness.shell.yield(.reattaching)
+        harness.shell.yield(.attached)
+        try await eventually { harness.model.state == .attached }
+        harness.shell.print("x")
+        try await eventually { harness.shell.drawn == [1] }
+        #expect(harness.model.banner == nil)
     }
 
     @Test func endingIsAskedOfTheHostAndShownOnce() async throws {

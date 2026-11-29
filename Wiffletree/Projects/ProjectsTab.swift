@@ -22,10 +22,13 @@ struct ProjectsTab: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    HostHeader(terminals: terminals)
-                        .padding(.horizontal, 16)
-                    if let terminal = terminals.terminal(of: host) {
-                        TerminalHomeRow(terminal: terminal)
+                    // Together, so a row that shows nothing adds no gap.
+                    VStack(alignment: .leading, spacing: 0) {
+                        HostHeader(terminals: terminals)
+                            .padding(.horizontal, 16)
+                        if let terminal = terminals.terminal(of: host) {
+                            TerminalHomeRow(terminal: terminal)
+                        }
                     }
                     if host.isDemo && !app.hasPairedHost {
                         DemoStrip()

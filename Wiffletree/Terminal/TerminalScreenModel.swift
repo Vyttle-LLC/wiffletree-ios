@@ -50,6 +50,12 @@ final class TerminalScreenModel: Identifiable {
     @ObservationIgnored private var isShown = false
     @ObservationIgnored private var isActive = false
     @ObservationIgnored private var wentAway: Date?
+    /// When the app was last active again, and how long it had been away, until that was said.
+    @ObservationIgnored private var cameBack: (at: Date, after: TimeInterval)?
+    /// How soon after coming back a dropped link is noticed: a later drop is not from the trip away.
+    private static let dropNoticedWithin: TimeInterval = 60
+    /// Let go for good, such as when Terminal was turned off here: a shell that comes late is not kept.
+    @ObservationIgnored private var hasLeft = false
     /// Whether the last signature was refused for want of a screen, so showing again retries.
     @ObservationIgnored private var refusedForNoScreen = false
 
@@ -79,7 +85,10 @@ final class TerminalScreenModel: Identifiable {
     /// The screen shows, in an app that is active or not.
     func show(isActive: Bool) {
         isShown = true
-        setActive(isActive)
+        self.isActive = isActive
+        // Closed when the screen last went, whether or not the app did.
+        updateGate()
+        if isActive, refusedForNoScreen { tryAgain() }
         readEvents()
         if shell == nil { open() }
     }
@@ -88,6 +97,10 @@ final class TerminalScreenModel: Identifiable {
         guard active != isActive else { return }
         isActive = active
         updateGate()
+        if active, let wentAway {
+            cameBack = (now(), now().timeIntervalSince(wentAway))
+            self.wentAway = nil
+        }
         if active, isShown, refusedForNoScreen { tryAgain() }
     }
 
@@ -105,12 +118,12 @@ final class TerminalScreenModel: Identifiable {
         updateGate()
         reader?.cancel()
         reader = nil
-        if shell == nil { opener?.cancel() }
     }
 
     /// Lets go of the shell without ending it, such as when the key was deleted.
     func leave() {
         hide()
+        hasLeft = true
         shell = nil
     }
 
@@ -186,10 +199,14 @@ final class TerminalScreenModel: Identifiable {
     // MARK: - Opening
 
     private func open() {
-        guard opener == nil else { return }
+        guard opener == nil, !hasLeft else { return }
         state = .opening
         opener = Task {
-            defer { opener = nil }
+            defer {
+                opener = nil
+                // Its prompt went with the screen, which is back.
+                if isShown, isActive, refusedForNoScreen { tryAgain() }
+            }
             do {
                 let status = try await host.status()
                 guard status.networkAllowed else { return state = .networkNotAllowed }
@@ -201,6 +218,7 @@ final class TerminalScreenModel: Identifiable {
                     state = .askingFaceID
                     opened = try await host.openShell(signer: signer, size: size)
                 }
+                guard !hasLeft else { return }
                 shell = opened
                 await opened.resize(to: size)
                 if isShown { readEvents() }
@@ -247,12 +265,13 @@ final class TerminalScreenModel: Identifiable {
             refusedForNoScreen = false
             state = .attached
             typingRefused = nil
-            if let wentAway, banner != .outputLost {
-                banner = .back(minutes: max(1, Int(now().timeIntervalSince(wentAway) / 60)))
+            if let cameBack, banner != .outputLost {
+                banner = .back(minutes: max(1, Int(cameBack.after / 60)))
             }
-            wentAway = nil
+            cameBack = nil
         case .reattaching:
             state = .reattaching
+            if let cameBack, now().timeIntervalSince(cameBack.at) > Self.dropNoticedWithin { self.cameBack = nil }
         case .askingFaceID:
             state = .askingFaceID
         case .inputDropped(let dropped):

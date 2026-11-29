@@ -26,6 +26,7 @@ struct TerminalHomeRow: View {
                         }
                     }
                 }
+                .padding(.top, 12)
             }
         }
         .task {

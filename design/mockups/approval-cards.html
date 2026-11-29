@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>13 · Approval cards · Wiffletree iPhone mockups</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="approval-cards.css">
+</head>
+<body class="card-page">
+<header class="page-header">
+  <h1>13 · Approval cards</h1>
+  <nav class="crumbs"><a href="inbox.html">← Inbox</a><a href="index.html">All screens</a></nav>
+  <span class="sizes"></span>
+  <span class="spacer"></span>
+  <div class="appearance"></div>
+</header>
+<div class="intro">
+  <p>Every approval says what is asked, why you're asked, what it's for, what could go wrong, and what each button does. A block with a purple edge holds an agent's words, under the name of who wrote them; everything else is Wiffletree's. Under each phone is where each line comes from. The dashed line is where the screen ends without scrolling: 852 points tall at 393 wide, 667 at 375. The links above switch width and text size. The facts and the host field are in <code>design/approval-cards.md</code>.</p>
+</div>
+
+<section class="part"><h2>1 · The case in the screenshot</h2><p>A pull request was merged into another branch, so the same reviewed change needs a new one into main.</p></section>
+<main class="gallery" data-cards="exact d1-details d2-description d3-forged"></main>
+
+<section class="part"><h2>2 · Publish</h2><p>Four reasons, and the steps each can stop at.</p></section>
+<div class="gallery" data-cards="pushNotAllowed openNotAllowed editWords pushAlways openAlways editBase endedClosed endedSame blocked blockedEdit"></div>
+
+<section class="part"><h2>3 · Merge and retarget</h2></section>
+<div class="gallery" data-cards="mergeBlocked mergeUnreviewed mergeProtected retarget"></div>
+
+<section class="part"><h2>4 · Permission, repository and evaluators</h2></section>
+<div class="gallery" data-cards="permission permissionCut repository repositoryFolder evaluator evaluatorStart"></div>
+
+<section class="part"><h2>5 · Questions, and Wiffletree's own notes</h2></section>
+<div class="gallery" data-cards="question questionVia leftover turns"></div>
+
+<section class="part"><h2>6 · What the phone can do alone</h2><p>No host change. Worth shipping first, but it doesn't answer why.</p></section>
+<div class="gallery" data-cards="a1-no-host-change"></div>
+
+<section class="part"><h2>7 · The Mac</h2><p>The desktop's Inbox draws the same field.</p></section>
+<div class="desks" data-cards="w0-today w1-exact w2-blocked w3-merge w4-retarget w5-permission w6-repository"></div>
+
+<script src="approval-cards.js"></script>
+<script src="mockup.js"></script>
+</body>
+</html>

@@ -30,10 +30,13 @@ Static HTML mockups of the iPhone app, for approval before any UI is built. Open
 | 10 | [Face ID for Control](mockups/face-id.html) (proposal) | Pair again with a new key (a cheaper first step), set up, after the scan, the prompt when sending and approving, failed with the draft kept, locked by iOS, a new face, the recovery code, no key, an older app, Settings, from a notification | Proving it's you before messaging agents, answering or approving, checked by the Mac. One check covers 5 minutes, or less if the app or the host restarts; reading never asks. A prompt appears only after a tap, and never takes the draft. |
 | 11 | [Face ID on the Mac](mockups/face-id-mac.html) (proposal) | The set-up code, requiring Face ID, the recovery code, enrolled devices, allowing the key | The Mac's Remote access page, reached over Screen Sharing. The phone scans a one-time code and says so before you allow its key. Terminal has its own key and card. A device without a key reads only unless it is exempted there. |
 | 12 | [Pull requests waiting for you](mockups/pull-requests.html) (approved, part A built) | Part A, no host change: Inbox list, known problems, Home, GitHub check failed, disconnected, unknown and none saved, sheet header at three sizes. Part B, needs a host field: ready, held, back from GitHub, Home, tickets sheet, held ticket, ready then stale, look again and a hand check, none found | Open pull requests into protected branches, across the host's projects. Nothing is called ready without the coordinator's word for that commit. |
+| 13 | [Approval cards](mockups/approval-cards.html) (proposal) | The screenshot's case, details, the description, an agent imitating the card. Publish: each reason and step. Merge, retarget, permission, repository, evaluators, questions, Wiffletree's notes. The phone alone, and the Mac | Every item says what is asked, why, what it's for, what could go wrong and what each button does. An agent's words are always marked. |
 
 Pages 10 and 11 are a proposal and nothing in them is built. Their additions are in `mockups/face-id.css`. The mechanism, the threat model and the decisions for Michael are in `control-face-id/design.md` in the project folder. Their text pairs were checked in both variants; the closest is 4.55:1, dark accent on its own tint.
 
 Page 12 is approved, with part A built and part B not, and its additions in `mockups/pull-requests.css`. The rule, its wrong cases and the host field are in [pull-requests.md](pull-requests.md). Its text pairs were checked in both variants; the closest is 4.55:1, dark accent on its own tint.
+
+Page 13 is a proposal, with its additions in `mockups/approval-cards.css`. Its cards are written once in `mockups/approval-cards.js` and drawn at 375 and 393 points and at the default and largest text, by the page's links. The wording's rules, the host field and what is missing are in [approval-cards.md](approval-cards.md). Its text pairs were checked in both variants; the closest is 4.55:1, dark accent on its own tint.
 
 ## Design calls made overnight, to confirm
 
@@ -93,6 +96,18 @@ Approved by Michael. Part A is built, part B is not; the reasons are in [pull-re
 27. **The tickets sheet's header drops "Live from Wiffletree"** (it replaces that part of call 16) and stacks or wraps when one line doesn't fit. The pinned line wraps too, rather than cutting its counts (it replaces "one line" in call 15). Both gain the desktop's newer "in review" count, taken out of "in progress" (it replaces the summary words of call 15 and the in-progress count of call 18; which tickets are listed doesn't change). Rows gain its "In review" status, in focus, which call 17's table lacks (it replaces "always the ticket's state" in call 19 for a ticket the desktop reads as in review). In part B a row may have a third line saying why it is or isn't ready (it replaces "two lines" in call 17).
 28. **A mark names why and what lifts it, and goes stale loudly.** A merge, a passed re-check or your hand check lifts a hold. Any new head, base or review, or a lift happening, turns the mark to "Look again", which wakes the coordinator and is never ready. A hand check is an Inbox question. A hold also stops `merge_ticket`.
 29. **A ready pull request needs you, in part B only.** Its ticket gets the "needs you" mark, in the sheet and on the pinned line, and it counts once in the Inbox badge, in Home's Need you card and in its project's badge. It stops when GitHub says merged or closed, or when it is no longer ready. This gives call 20 a third cause, with no Inbox item (it replaces "names an open Inbox item" there for that cause). Held, Look again and Not said add none of these.
+
+### Approval cards
+
+Proposed, in [approval-cards.md](approval-cards.md). They replace page 5's publish and merge cards.
+
+30. **A card reads in one order: the ask, why you're asked, what it's for, what could go wrong, what each button does, the description, details, the buttons.** At the default text size the ask and the reason are on the first screen at both widths. At the largest the ask is, and the rest scrolls.
+31. **The host writes the reason and the consequences, when it asks,** in a field the phone and the Mac both draw. An agent's words are only ever in a marked block. The phone never works out a reason.
+32. **The buttons say what they do,** such as "Don't open" and "Open pull request" (it replaces Deny and Approve in page 5). At accessibility sizes they stack, with the acting button last.
+33. **Nothing a decision needs is only in Details.** Public, first time, unreviewed, blocked, checks and open findings are above.
+34. **A permission too long to show has no Allow.**
+35. **Wiffletree's own notes say "From Wiffletree" and have their own button,** not the coordinator's name and a text field. A button with a consequence says it, and such a note doesn't swipe to Dismiss (it replaces "only questions can be dismissed" in call 8 for notes).
+36. **Ship the phone's own step first:** the first line as the ask, the button's word and the description. It has no reason.
 
 ## Open questions
 

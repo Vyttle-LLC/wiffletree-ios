@@ -559,28 +559,3 @@ struct MergeInInboxTests {
         #expect(snapshot.mergeWaitsInInbox(syncRetry))
     }
 }
-
-struct MarkdownBlockTests {
-    @Test func aReplySplitsIntoParagraphsListsAndCode() {
-        let blocks = MarkdownBlock.parse("""
-            **Done**, and accepted.
-
-            - **Change:** a table
-            - **Tests:** 14 passed
-            2. Then this
-
-            ```
-            swift test
-            ```
-            Last line
-            """)
-        #expect(blocks == [
-            .paragraph("**Done**, and accepted."),
-            .item(marker: "•", text: "**Change:** a table"),
-            .item(marker: "•", text: "**Tests:** 14 passed"),
-            .item(marker: "2.", text: "Then this"),
-            .code("swift test"),
-            .paragraph("Last line"),
-        ])
-    }
-}

@@ -20,8 +20,10 @@ struct InboxTab: View {
             .navigationTitle("Inbox")
         }
         .onAppear {
-            if model == nil { model = InboxModel(host: host) }
+            if model?.host !== host { model = InboxModel(host: host) }
         }
+        // Pairing the shown Mac again puts a new host in its place.
+        .onChange(of: ObjectIdentifier(host)) { model = InboxModel(host: host) }
     }
 }
 

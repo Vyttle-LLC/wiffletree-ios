@@ -28,7 +28,8 @@ private struct HumanMergeBlock: View {
     var body: some View {
         switch block {
         case .heading(let title, let note):
-            Text("\(Text(title).font(.headline).foregroundStyle(Tidal.text))  \(Text(note).font(.subheadline))")
+            let heading = Text(title).font(.headline).foregroundStyle(Tidal.text)
+            (note.map { Text("\(heading)  \(Text($0).font(.subheadline))") } ?? heading)
                 .foregroundStyle(Tidal.subtle)
                 .padding(.horizontal, 4)
                 .accessibilityAddTraits(.isHeader)

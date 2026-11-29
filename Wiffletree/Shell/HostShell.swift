@@ -6,15 +6,8 @@ struct HostShell: View {
     enum Section: Hashable { case projects, inbox, usage, settings }
 
     let host: LiveHost
-    @Environment(\.scenePhase) private var scenePhase
     @State private var section = Section.projects
     @State private var projectsPath: [ProjectRoute] = []
-    @State private var merges: HumanMerges
-
-    init(host: LiveHost) {
-        self.host = host
-        _merges = State(initialValue: HumanMerges(host: host))
-    }
 
     var body: some View {
         TabView(selection: $section) {
@@ -32,16 +25,37 @@ struct HostShell: View {
                 SettingsTab()
             }
         }
+        .modifier(WithHumanMerges(host: host, isInboxOpen: section == .inbox))
         .environment(host)
-        .environment(merges)
         .environment(\.openChat, OpenChatAction { [path = $projectsPath, section = $section] projectID in
             path.wrappedValue = [.chat(projectID: projectID)]
             section.wrappedValue = .projects
         })
-        .onDisappear { merges.stop() }
-        .onChange(of: scenePhase, initial: true) { merges.isActive = scenePhase == .active }
-        .onChange(of: section, initial: true) { merges.isInboxOpen = section == .inbox }
         .environment(\.showSection, ShowSectionAction { [binding = $section] in binding.wrappedValue = $0 })
+    }
+}
+
+/// Gives the tabs the host's "Only you can merge", and tells it what shows.
+struct WithHumanMerges: ViewModifier {
+    let host: LiveHost
+    let isInboxOpen: Bool
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var merges: HumanMerges
+
+    init(host: LiveHost, isInboxOpen: Bool) {
+        self.host = host
+        self.isInboxOpen = isInboxOpen
+        _merges = State(initialValue: HumanMerges(host: host))
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .environment(merges)
+            // Pairing the shown Mac again puts a new host in its place, with the same id.
+            .onChange(of: ObjectIdentifier(host)) { merges.host = host }
+            .onChange(of: scenePhase, initial: true) { merges.isActive = scenePhase == .active }
+            .onChange(of: isInboxOpen, initial: true) { merges.isInboxOpen = isInboxOpen }
+            .onDisappear { merges.stop() }
     }
 }
 

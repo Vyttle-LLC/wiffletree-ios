@@ -118,7 +118,7 @@ private extension HumanMergeList {
     var text: String {
         blocks.map { block in
             switch block {
-            case .heading(let title, let note): "\(title) [\(note)]"
+            case .heading(let title, let note): "\(title) [\(note ?? "")]"
             case .note(let text), .line(_, let text), .foot(let text): text
             case .box(_, let title, let text): "\(title): \(text)"
             case .row(let row): "\(row.title) | \(row.place) | \(row.facts)"
@@ -132,8 +132,8 @@ private extension HumanMergeList {
         return blocks[index...].compactMap { if case .row(let row) = $0 { row } else { nil } }
     }
 
-    var headingNotes: [String] {
-        blocks.compactMap { if case .heading(_, let note) = $0 { note } else { nil } }
+    var headingNotes: [String?] {
+        blocks.flatMap { if case .heading(_, let note) = $0 { [note] } else { [] as [String?] } }
     }
 
     var boxes: [String] {
@@ -193,7 +193,8 @@ struct HumanMergeListRowTests {
         let list = try world.list()
         #expect(list.notYet.map(\.facts) == [facts])
         #expect(list.notYet.first?.glyph == .warning)
-        #expect(list.headingNotes == ["none saved", "1"])
+        #expect(list.headingNotes == [nil, "1"])
+        #expect(!list.text.contains("none saved"))
         #expect(!list.text.contains("Not said"))
     }
 
@@ -724,7 +725,12 @@ struct HumanMergeListHomeTests {
         #expect(try world.list().headingNotes == ["at least 2", "at least 3"])
         #expect(try world.list().home?.title == "At least 5 only you can merge")
         world.tickets = [World.ticket(3, pr: failing)]
-        #expect(try world.list().headingNotes == ["not known", "at least 1"])
+        #expect(try world.list().headingNotes == [nil, "at least 1"])
+        #expect(try world.list().home?.title == "At least 1 only you can merge")
+        world.checks = [World.check("tidepool", minutesAgo: 17)]
+        #expect(try world.list().headingNotes == ["last known", "at least 1"])
+        world.isConnected = false
+        #expect(try world.list().headingNotes == ["as of 9:41", "at least 1"])
     }
 
     @Test func homeDoesNotCallADisconnectedListEmpty() throws {

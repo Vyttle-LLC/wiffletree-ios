@@ -1,6 +1,9 @@
 import Foundation
+import SwiftUI
 import Synchronization
 import Testing
+import UIKit
+import Vision
 import WiffletreeKit
 @testable import Wiffletree
 
@@ -136,16 +139,20 @@ private final class Setup {
         merges.isListChosen = true
     }
 
-    static func snapshot() throws -> Snapshot {
-        let json: [String: Any] = [
+    /// Its repository was checked just now, unless the host doesn't say.
+    static func snapshot(tickets count: Int = 1, checked: Bool = false) throws -> Snapshot {
+        var json: [String: Any] = [
             "projects": [["id": "p", "name": "Tide alerts"]],
             "sessions": [[
                 "id": "s", "projectId": "p", "name": "Tide alerts", "role": "project_orchestrator", "provider": "claude", "status": "ready",
             ]],
             "attention": [],
             "repositories": [["id": "r", "name": "tidepool", "base": "origin/main"]],
-            "tickets": [ticket("t1", 221, state: "passed")],
+            "tickets": (0..<count).map { ticket("t\($0)", 221 + $0, state: "passed") },
         ]
+        if checked {
+            json["pullRequestChecks"] = [["repositoryId": "r", "checkedAt": Int(Date().timeIntervalSince1970 * 1000) - 1000, "watched": true]]
+        }
         return try JSONDecoder().decode(Snapshot.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
@@ -273,6 +280,156 @@ struct SnapshotOnlyTests {
         #expect(merges.list.rows.isEmpty && merges.list.home == nil)
         second.connect()
         try await eventually { merges.list.rows.map(\.number) == [221] }
+    }
+}
+
+/// Pairing the shown Mac again stops its host and puts a new one with the same id in its place,
+/// so the shell showing it stays. The real views are shown in a window, as only they can keep the
+/// old host.
+@MainActor
+@Suite(.serialized, .timeLimit(.minutes(1)))
+struct PairingAgainTests {
+    /// The app showing its one Mac, each connection answering with its number of pull requests.
+    @MainActor
+    private final class Shown {
+        let first = MergesConnection(snapshot: try! Setup.snapshot(checked: true))
+        let second = MergesConnection(snapshot: try! Setup.snapshot(tickets: 3, checked: true))
+        let app: AppModel
+        let window: UIWindow
+
+        init() throws {
+            let mac = PairedHost.fake("Studio Mac")
+            let store = InMemoryPairedHostStore([mac])
+            var connections = [first, second]
+            app = AppModel(.init(
+                store: store, preferences: Preferences(UserDefaults(suiteName: "tests.\(UUID())")!),
+                connect: { _ in connections.removeFirst() }, demo: { DemoHostConnection() }, pair: { _ in mac }, deviceName: "Test iPhone"
+            ))
+            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            window = UIWindow(windowScene: scene)
+        }
+
+        func pairAgain(_ level: AccessLevel) async throws {
+            let code = #"{"host_key":"\#(DeviceKey().publicKey.base64EncodedString())","host_name":"Studio Mac","addresses":["192.168.1.20"],"port":47821,"secret":"\#(Data(count: 16).base64EncodedString())"}"#
+            _ = try await app.pair(try QRPayload(scanned: code))
+            second.connect(level)
+            try await eventually { app.selected?.snapshot?.tickets.count == 3 }
+            try await Task.sleep(for: .milliseconds(300))
+        }
+
+        func show(_ view: some View) async throws {
+            window.rootViewController = UIHostingController(rootView: view.environment(app))
+            window.makeKeyAndVisible()
+            try await Task.sleep(for: .milliseconds(600))
+        }
+
+        /// What the window's pixels read.
+        func text() throws -> String {
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            let request = VNRecognizeTextRequest()
+            request.usesLanguageCorrection = false
+            try VNImageRequestHandler(cgImage: try #require(image.cgImage)).perform([request])
+            return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+        }
+    }
+
+    /// The shell's own modifier around one tab, kept through the change of host as the shell is.
+    private struct Tab<Content: View>: View {
+        @Environment(AppModel.self) private var app
+        @ViewBuilder let content: Content
+
+        var body: some View {
+            if let host = app.selected {
+                content
+                    .modifier(WithHumanMerges(host: host, isInboxOpen: true))
+                    .environment(host)
+                    .id(host.id)
+            }
+        }
+    }
+
+    private struct Probe: View {
+        @Environment(HumanMerges.self) private var merges
+        let saw: (HumanMerges) -> Void
+
+        var body: some View {
+            Color.clear.onAppear { saw(merges) }
+        }
+    }
+
+    @Test func homesRowFollowsTheNewHost() async throws {
+        let shown = try Shown()
+        defer { shown.window.isHidden = true }
+        try await shown.show(RootView())
+        shown.first.connect()
+        try await eventually { shown.app.selected?.snapshot != nil }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(try shown.text().contains("At least 1 only you can merge"))
+        try await shown.pairAgain(.control)
+        #expect(try shown.text().contains("At least 3 only you can merge"))
+    }
+
+    /// From View only to Control, which only the new host knows.
+    @Test func theInboxFollowsTheNewHost() async throws {
+        let shown = try Shown()
+        defer { shown.window.isHidden = true }
+        try await shown.show(Tab { InboxTab() })
+        shown.first.connect(.viewOnly)
+        try await eventually { shown.app.selected?.snapshot != nil }
+        try await Task.sleep(for: .milliseconds(300))
+        let before = try shown.text()
+        #expect(before.contains("#221 into main") && !before.contains("#222 into main"))
+        #expect(before.contains("This iPhone can read") && !before.contains("Ask coordinator"))
+        try await shown.pairAgain(.control)
+        let after = try shown.text()
+        #expect(after.contains("#222 into main"))
+        #expect(after.contains("Ask coordinator") && !after.contains("This iPhone can read"))
+    }
+
+    @Test func theNewConnectionIsFetchedFromWhileTheListShows() async throws {
+        let shown = try Shown()
+        defer { shown.window.isHidden = true }
+        var merges: HumanMerges?
+        try await shown.show(Tab { Probe { merges = $0 } })
+        shown.first.connect()
+        try await eventually { shown.app.selected?.snapshot != nil }
+        try await shown.pairAgain(.control)
+        let kept = try #require(merges)
+        #expect(kept.host === shown.app.selected)
+        let (first, second) = (shown.first.snapshots, shown.second.snapshots)
+        // A test's own window has no scene phase to say that the app came to the front.
+        kept.isActive = false
+        kept.isActive = true
+        try await eventually { shown.second.snapshots > second }
+        #expect(shown.first.snapshots == first)
+    }
+
+    @Test func eachMinuteFetchesFromTheNewConnection() async throws {
+        let old = try Setup()
+        let new = try Setup()
+        try await old.connect()
+        try await new.connect()
+        old.showList()
+        try await eventually { old.clock.sleepers == 1 }
+        old.merges.host = new.host
+        let before = (old: old.connection.snapshots, new: new.connection.snapshots)
+        old.clock.pass()
+        try await eventually { new.connection.snapshots == before.new + 1 }
+        #expect(old.connection.snapshots == before.old)
+    }
+
+    @Test func askReachesTheNewHostsChat() async throws {
+        let old = try Setup()
+        let new = try Setup()
+        try await old.connect()
+        try await new.connect()
+        old.merges.host = new.host
+        let row = try #require(old.merges.list.rows.first)
+        #expect(old.merges.ask(about: row))
+        #expect(new.host.chat(of: "p").draft == row.question)
+        #expect(old.host.chat(of: "p").draft.isEmpty)
     }
 }
 

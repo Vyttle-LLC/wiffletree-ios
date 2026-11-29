@@ -62,7 +62,7 @@ public struct HumanMergeList: Equatable, Sendable {
 
     /// The list from top to bottom.
     public enum Block: Equatable, Sendable {
-        case heading(String, note: String)
+        case heading(String, note: String?)
         case note(String)
         case line(Glyph, String)
         case box(Glyph, title: String, text: String)
@@ -379,13 +379,14 @@ private struct Builder {
         return blocks
     }
 
-    /// Each heading counts its own rows. With none of its own it says that none is saved, or that
-    /// it isn't known, never 0: no state may say that nothing waits.
-    private var headingNote: String {
+    /// Each heading counts its own rows. When all are under "Don't merge yet" it says nothing:
+    /// some are saved, and 0 would say that nothing waits.
+    private var headingNote: String? {
         if !input.isConnected, let asOf = input.asOf { return "as of \(input.time(asOf))" }
-        if !entries.isEmpty && !allWorked { return "last known" }
+        if entries.isEmpty { return isIncomplete ? "not known" : "none saved" }
+        if !allWorked { return "last known" }
         let unsaid = entries.filter { !$0.row.hasProblem }
-        return unsaid.isEmpty ? (isIncomplete ? "not known" : "none saved") : count(of: unsaid)
+        return unsaid.isEmpty ? nil : count(of: unsaid)
     }
 
     private func count(of entries: [Entry]) -> String {

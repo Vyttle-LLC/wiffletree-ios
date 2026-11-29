@@ -8,7 +8,7 @@ import WiffletreeKit
 @MainActor
 @Observable
 final class HumanMerges {
-    let host: LiveHost
+    var host: LiveHost
 
     /// Whether the app is in front, the Inbox is the tab shown, and the list is the half of it
     /// that is chosen.

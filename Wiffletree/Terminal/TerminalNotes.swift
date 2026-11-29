@@ -83,7 +83,13 @@ struct TerminalNotesSection: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
         } header: {
+            // On the list's ground, since the cards scroll under it.
             Text("Terminal")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+                .background(Tidal.base)
+                .listRowInsets(EdgeInsets())
         }
     }
 }

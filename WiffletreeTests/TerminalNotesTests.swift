@@ -115,6 +115,40 @@ struct TerminalNotesTests {
         #expect(layouts.filter(\.isTruncated).isEmpty)
     }
 
+    /// The cards scroll under it, and nothing of them shows through.
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark])
+    func thePinnedHeaderIsOnTheListsGround(_ style: UIUserInterfaceStyle) async throws {
+        let note = #"{"note": "terminal", "id": "n", "device_name": "Office iPad", "short_id": "7c1d02ab", "at": 1, "kind": "not_allowed"}"#
+        let connection = FakeConnection(snapshot: try snapshot(Array(repeating: note, count: 12).joined(separator: ",")))
+        let host = LiveHost(id: .paired(DeviceKey().id), paired: .fake("Studio Mac"), lastSeen: nil, connect: { connection })
+        connection.yield(.connected(address: HostAddress(host: "192.168.1.20"), level: .control))
+        for _ in 0..<200 where host.snapshot == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let terminals = Terminals(keyring: FakeKeyring(), memory: TerminalMemory(UserDefaults(suiteName: "tests.\(UUID())")!), deviceID: { nil })
+        let rig = try TerminalVouchingTests.Rig()
+        rig.window.overrideUserInterfaceStyle = style
+        rig.show(InboxTab(terminals: terminals).environment(host))
+        await rig.settle()
+        func list(_ view: UIView) -> UICollectionView? { view as? UICollectionView ?? view.subviews.lazy.compactMap(list).first }
+        let scroll = try #require(list(rig.window))
+        for offset in [420.0, 455, 500] {
+            scroll.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+            await rig.settle()
+            let header = try #require(scroll.visibleSupplementaryViews(ofKind: UICollectionView.elementKindSectionHeader).last)
+            let band = header.convert(header.bounds, to: rig.window)
+            let pixels = rig.pixels()
+            let ground: [Int] = style == .light ? [0xF3, 0xF2, 0xED] : [0x1A, 0x26, 0x2D]
+            var other = 0
+            // Right of its word, where only a card could be.
+            for y in Int(band.minY) + 1..<Int(band.maxY) - 1 {
+                for x in 160..<370 {
+                    let at = (y * 390 + x) * 4
+                    if (0..<3).contains(where: { abs(Int(pixels[at + $0]) - ground[$0]) > 3 }) { other += 1 }
+                }
+            }
+            #expect(other == 0, "\(other) at offset \(offset), in \(band)")
+        }
+    }
+
     @Test func theBadgeCountsEachNoteAndItemOnce() async throws {
         let notes = #"{"note": "terminal", "id": "n1", "device_name": "x", "at": 1, "kind": "opened"}, {"note": "terminal", "id": "n2", "device_name": "x", "at": 1}, {"note": "device_paired", "device_id": "x"}"#
         let connection = FakeConnection(snapshot: try snapshot(notes))

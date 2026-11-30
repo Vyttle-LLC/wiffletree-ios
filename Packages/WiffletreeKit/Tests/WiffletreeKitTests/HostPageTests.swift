@@ -231,32 +231,41 @@ struct HostPageReaderTests {
 
     @Test func closingEndsTheReadsThatWaitToBeSentAndSendsNone() async throws {
         let (answering, answered) = AsyncStream<Void>.makeStream()
-        let sent = Mutex(0), ended = Mutex(0)
-        let host = PageHost(files: [:]) {
-            sent.withLock { $0 += 1 }
+        let sent = Counter(), ended = Counter()
+        let host = PageHost(files: [:]) { [sent, answering] in
+            sent.add()
             await Task.detached { for await _ in answering {} }.value
         }
         let reader = reader { host }
         let loads = (0..<10).map { image in
-            Task {
+            Task { [reader, ended] in
                 _ = try? await reader.contents(of: "/p/mockups/\(image).png")
-                ended.withLock { $0 += 1 }
+                ended.add()
             }
         }
         func eventually(_ condition: () -> Bool) async throws {
             for _ in 0..<500 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
         }
-        try await eventually { sent.withLock { $0 } == 4 }
+        try await eventually { sent.count == 4 }
         // Long enough for all ten to have asked.
         try await Task.sleep(for: .milliseconds(200))
         await reader.close()
         // The host has answered nothing, so only those waiting to be sent can have ended.
-        try await eventually { ended.withLock { $0 } == 6 }
-        #expect(ended.withLock { $0 } == 6)
+        try await eventually { ended.count == 6 }
+        #expect(ended.count == 6)
         answered.finish()
         for load in loads { await load.value }
-        #expect(sent.withLock { $0 } == 4)
+        #expect(sent.count == 4)
     }
+}
+
+/// A count several tasks add to. A class, so that each can capture it by value: a `Mutex` cannot be
+/// copied into a capture list.
+private final class Counter: Sendable {
+    private let value = Mutex(0)
+
+    var count: Int { value.withLock { $0 } }
+    func add() { value.withLock { $0 += 1 } }
 }
 
 /// A host that answers file requests as the real one does: one at a time, refusing more once

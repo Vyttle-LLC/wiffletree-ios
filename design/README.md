@@ -118,4 +118,4 @@ Approved by Michael on 29 Nov 2026, in [approval-cards.md](approval-cards.md). T
 - **A sleeping Mac.** The Unreachable screen asks "Is the Mac awake?". Whether remote access keeps the Mac awake is still undecided on the host side.
 - **iPad.** These are iPhone-only. An iPad layout would use a sidebar (hosts and projects) with the conversation in the detail pane.
 - **Dimming behind the medium sheet.** Drawn dimmed, as a sheet usually is. Leaving the conversation undimmed at medium would let you keep reading while the tickets are open.
-- **A cross-host or cross-project view of what waits on you.** Settled as no Tickets tab (call 14). Page 12 proposes pull requests into protected branches in the Inbox, across a host's projects. Other hosts show only in the host menu's count.
+- **A cross-host or cross-project view of what waits on you.** Settled as no Tickets tab (call 14). Page 12 has pull requests into protected branches in the Inbox, across a host's projects. Other hosts show only in the host menu's count.

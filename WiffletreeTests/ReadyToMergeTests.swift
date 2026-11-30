@@ -221,10 +221,11 @@ private final class Asked: HostConnection {
     let events: AsyncStream<HostEvent>
     let states: AsyncStream<ConnectionState>
     private let stateSink: AsyncStream<ConnectionState>.Continuation
+    private let eventSink: AsyncStream<HostEvent>.Continuation
     private let waiting = Mutex<[CheckedContinuation<Snapshot, any Error>]>([])
 
     init() {
-        events = AsyncStream { _ in }
+        (events, eventSink) = AsyncStream.makeStream()
         (states, stateSink) = AsyncStream.makeStream()
     }
 
@@ -232,10 +233,12 @@ private final class Asked: HostConnection {
     func connect() { stateSink.yield(.connected(address: HostAddress(host: "studio.local"), level: .control)) }
     func drop() { stateSink.yield(.waiting(attempt: 1, error: .closed)) }
 
+    func change() { eventSink.yield(HostEvent(cursor: Cursor(epoch: "test", seq: 1), kind: .state)) }
+
     /// Answers the request asked first of those that wait; nil fails it.
-    func answer(_ snapshot: Snapshot?) {
+    func answer(_ snapshot: Snapshot?, failure: any Error = ConnectionError.closed) {
         let first = waiting.withLock { $0.removeFirst() }
-        if let snapshot { first.resume(returning: snapshot) } else { first.resume(throwing: ConnectionError.closed) }
+        if let snapshot { first.resume(returning: snapshot) } else { first.resume(throwing: failure) }
     }
 
     func request<Command: HostCommand>(_ command: Command) async throws -> Command.Reply {
@@ -360,6 +363,38 @@ struct ReconnectTests {
         setup.asked.answer(nil)
         try await eventually { setup.asked.count == 1 }
         #expect(setup.passing.asked.isEmpty)
+    }
+
+    /// Asking again would download the same, without end.
+    @Test(arguments: [ConnectionError.unexpectedMessage("the reply to snapshot"), .commandFailed("No")])
+    func anAnswerThatCannotBeUsedIsNotAskedForAgainByItself(failure: ConnectionError) async throws {
+        let setup = try Setup()
+        setup.asked.connect()
+        try await eventually { setup.asked.count == 1 }
+        setup.asked.answer(nil, failure: failure)
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(setup.passing.asked.isEmpty && setup.asked.count == 0)
+        // The next change asks, and so does a shown screen's minute.
+        setup.asked.change()
+        try await eventually { setup.asked.count == 1 }
+        setup.asked.answer(nil, failure: failure)
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(setup.passing.asked.isEmpty && setup.asked.count == 0)
+        setup.host.refresh()
+        try await eventually { setup.asked.count == 1 }
+        setup.asked.answer(setup.ready)
+        try await eventually { setup.host.inboxCount == 1 }
+    }
+
+    @Test(arguments: [ConnectionError.closed, .notConnected, .timedOut])
+    func aRequestWithNoAnswerIsTriedAgain(failure: ConnectionError) async throws {
+        let setup = try Setup()
+        setup.asked.connect()
+        try await eventually { setup.asked.count == 1 }
+        setup.asked.answer(nil, failure: failure)
+        try await eventually { setup.passing.asked == [.milliseconds(500)] }
+        setup.passing.pass(minutes: 0)
+        try await eventually { setup.asked.count == 1 }
     }
 
     @Test func nothingIsTriedAgainWhileDisconnectedOrStopped() async throws {

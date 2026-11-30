@@ -255,7 +255,8 @@ final class LiveHost: Identifiable {
     }
 
     /// Fetches the snapshot, once more after the current fetch when another change arrives
-    /// meanwhile, so the newest always lands last. One that fails while connected is tried again.
+    /// meanwhile, so the newest always lands last. One that gets no answer while connected is tried
+    /// again; one whose answer can't be used waits for the next change or a screen's minute.
     private func refreshSnapshot() {
         wantsSnapshot = true
         retrying?.cancel()
@@ -267,12 +268,16 @@ final class LiveHost: Identifiable {
                 self.wantsSnapshot = false
                 let asked = self.now()
                 let askedOn = self.connections
-                let answer = try? await connection.request(SnapshotCommand())
-                guard !Task.isCancelled else { break }
-                guard let snapshot = answer else {
-                    if !self.wantsSnapshot { self.retryLater() }
+                let snapshot: Snapshot
+                do {
+                    snapshot = try await connection.request(SnapshotCommand())
+                } catch {
+                    guard !Task.isCancelled else { break }
+                    let wasAnswered = (error as? ConnectionError)?.wasAnswered == true
+                    if !self.wantsSnapshot && !wasAnswered { self.retryLater() }
                     continue
                 }
+                guard !Task.isCancelled else { break }
                 self.failedFetches = 0
                 self.snapshotAt = asked
                 self.snapshotConnection = askedOn

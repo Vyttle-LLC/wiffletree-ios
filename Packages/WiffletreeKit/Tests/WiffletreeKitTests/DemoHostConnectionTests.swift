@@ -123,6 +123,23 @@ struct DemoHostConnectionTests {
         #expect(await next(2, of: demo.events).map(\.kind) == [.state, .attention(count: 2)])
     }
 
+    /// The demo's "Only you can merge" starts with none, and shows the one it publishes.
+    @Test func thePublishedPullRequestIsTheOneOnlyYouCanMerge() async throws {
+        func list() async throws -> HumanMergeList {
+            HumanMergeList(.init(
+                snapshot: try await snapshot().withoutClosedProjects(), asOf: Self.now, hostName: DemoHostConnection.name,
+                isConnected: true, hasControl: true, now: Self.now, time: { _ in "9:41" }
+            ))
+        }
+        let before = try await list()
+        #expect(before.note == "No pull request to show.")
+        #expect(before.home == nil)
+        _ = try await demo.request(ResolveAttentionCommand(id: DemoID.publishApproval, answer: "approved"))
+        let after = try await list()
+        #expect(after.rows.map(\.place) == ["Tide alerts · tidepool #214 into main"])
+        #expect(after.note == nil)
+    }
+
     @Test func denyingAPublishOpensNoPullRequest() async throws {
         let denied = try await demo.request(ResolveAttentionCommand(id: DemoID.publishApproval, answer: "denied"))
         #expect(denied.answer == "denied")

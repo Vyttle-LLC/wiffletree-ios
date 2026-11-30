@@ -27,7 +27,8 @@ struct HostShell: View {
                 SettingsTab(terminals: terminals)
             }
         }
-        .modifier(WithHumanMerges(host: host, isInboxOpen: section == .inbox))
+        .modifier(WithHumanMerges(
+            host: host, isInboxOpen: section == .inbox, isHomeOpen: section == .projects && projectsPath.isEmpty))
         .environment(host)
         .environment(\.openChat, OpenChatAction(path: $projectsPath, section: $section, count: $chatsOpened))
         .environment(\.chatsOpened, chatsOpened)
@@ -39,12 +40,14 @@ struct HostShell: View {
 struct WithHumanMerges: ViewModifier {
     let host: LiveHost
     let isInboxOpen: Bool
+    let isHomeOpen: Bool
     @Environment(\.scenePhase) private var scenePhase
     @State private var merges: HumanMerges
 
-    init(host: LiveHost, isInboxOpen: Bool) {
+    init(host: LiveHost, isInboxOpen: Bool, isHomeOpen: Bool = false) {
         self.host = host
         self.isInboxOpen = isInboxOpen
+        self.isHomeOpen = isHomeOpen
         _merges = State(initialValue: HumanMerges(host: host))
     }
 
@@ -55,6 +58,7 @@ struct WithHumanMerges: ViewModifier {
             .onChange(of: ObjectIdentifier(host)) { merges.host = host }
             .onChange(of: scenePhase, initial: true) { merges.isActive = scenePhase == .active }
             .onChange(of: isInboxOpen, initial: true) { merges.isInboxOpen = isInboxOpen }
+            .onChange(of: isHomeOpen, initial: true) { merges.isHomeOpen = isHomeOpen }
             .onDisappear { merges.stop() }
     }
 }

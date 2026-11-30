@@ -69,9 +69,9 @@ struct ProjectsTab: View {
             NeedsYouCard(count: host.openAttentionCount, summary: snapshot.needsYouSummary) { showSection(.inbox) }
                 .padding(.horizontal, 16)
         }
-        if let row = merges.list.home {
+        if let text = merges.list.home {
             RowGroup {
-                Button { showSection(.inbox) } label: { HumanMergesRow(row: row) }
+                Button { showSection(.inbox) } label: { HumanMergesRow(text: text) }
                     .accessibilityHint("Opens the Inbox")
             }
         }
@@ -129,17 +129,15 @@ private struct NeedsYouCard: View {
 /// The quiet row under the "Need you" card, so nothing waits unseen. It isn't in the count: the
 /// app doesn't know that it needs you.
 struct HumanMergesRow: View {
-    let row: HumanMergeList.HomeRow
+    let text: String
 
     var body: some View {
         HStack(spacing: 12) {
             IconTile("arrow.triangle.merge")
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.title).foregroundStyle(Tidal.text)
-                Text(row.detail).font(.subheadline).foregroundStyle(Tidal.subtle)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .multilineTextAlignment(.leading)
+            Text(text)
+                .foregroundStyle(Tidal.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.leading)
         }
     }
 }

@@ -75,6 +75,7 @@ private struct InboxScreen: View {
 /// the human can merge. Only a question swipes to Dismiss.
 struct NeedsYouList: View {
     @Environment(\.openChat) private var openChat
+    @State private var isShowingLeftOut = false
     let model: InboxModel
     let merges: HumanMerges
     /// Nil where this iPhone can't look at who has Terminal.
@@ -124,14 +125,15 @@ struct NeedsYouList: View {
                 if !model.terminalNotes.isEmpty {
                     TerminalNotesSection(notes: model.terminalNotes, hostName: model.host.name, showAccess: showTerminalAccess)
                 }
-                HumanMergeRows(list: merges.list) { row in
-                    if merges.ask(about: row) { openChat(row.projectID) }
-                }
+                HumanMergeRows(
+                    list: merges.list, ask: { if merges.ask(about: $0) { openChat($0.projectID) } },
+                    showLeftOut: { isShowingLeftOut = true })
             }
             .listStyle(.plain)
             .environment(\.defaultMinListRowHeight, 1)
             .scrollContentBackground(.hidden)
         }
+        .sheet(isPresented: $isShowingLeftOut) { LeftOutSheet(sections: merges.list.leftOut) }
     }
 }
 

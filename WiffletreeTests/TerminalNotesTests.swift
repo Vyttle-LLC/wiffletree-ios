@@ -113,14 +113,12 @@ struct TerminalNotesTests {
         try await Task.sleep(for: .seconds(1.5))
         // The question's header, text and four answers; the section's title and foot; each note's
         // header, all but the unknown one's title, four details, and four ways to Terminal access.
-        // Then what "Only you can merge" says, which is main's to count.
-        let merges = HumanMerges(host: host).list.blocks.map { if case .box = $0 { 2 } else { 1 } }.reduce(0, +)
-        #expect(merges > 0)
-        #expect(layouts.count == 31 + merges)
+        // Then, with no pull request to show, that line and the link to what the list leaves out.
+        #expect(layouts.count == 31 + 2)
         #expect(layouts.filter(\.isTruncated).isEmpty)
     }
 
-    /// The cards, then the notes, then "Only you can merge", and all of it while not connected.
+    /// The cards, then the notes, then the pull requests' part, and all of it while not connected.
     @Test func theNotesStandBetweenTheCardsAndThePullRequests() async throws {
         let note = #"{"note": "terminal", "id": "n", "device_name": "Office iPad", "short_id": "7c1d02ab", "at": 1, "kind": "key_allowed"}"#
         let connection = FakeConnection(snapshot: try snapshot(note))
@@ -138,14 +136,18 @@ struct TerminalNotesTests {
         for _ in 0..<200 where host.snapshot == nil { try await Task.sleep(for: .milliseconds(10)) }
         await rig.settle()
         let connected = try read(rig)
-        try expectOrder(["Needs you · 2", "Which?", "Terminal was allowed on Office iPad", "Terminal access", "Only you can merge"], in: connected)
+        try expectOrder(
+            ["Needs you · 2", "Which?", "Terminal was allowed on Office iPad", "Terminal access", "No pull request to show.", "What this list leaves out"],
+            in: connected)
         #expect(!connected.contains("Not connected"))
 
         connection.yield(.waiting(attempt: 1, error: .closed))
         for _ in 0..<200 where host.isConnected { try await Task.sleep(for: .milliseconds(10)) }
         await rig.settle()
         let away = try read(rig)
-        try expectOrder(["Needs you · 2", "Not connected to Studio Mac", "Which?", "Terminal was allowed on Office iPad", "Only you can merge"], in: away)
+        try expectOrder(["Needs you · 2", "Not connected to Studio Mac", "Which?", "Terminal was allowed on Office iPad", "What this list leaves out"], in: away)
+        // The notice is the one line that says pull requests aren't checked.
+        #expect(!away.contains("not checked") && !away.contains("No pull request to show"))
         #expect(!away.contains("Nothing needs you"))
         #expect(host.inboxCount == 2)
     }

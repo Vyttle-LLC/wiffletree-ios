@@ -255,11 +255,11 @@ public final class DemoHostConnection: HostConnection {
             updateTicket(DemoID.thresholdsTicket, in: &shared) { ticket in
                 ticket.pullRequest = PullRequest(
                     number: 214, url: "https://github.com/Vyttle-LLC/tidepool/pull/214", state: .open, draft: false,
-                    base: "main", mergeState: "clean", checks: .pending
+                    base: "main", mergeState: "clean", checks: .success
                 )
                 ticket.publishing = nil
             }
-            reply = "Published: **#214** is open on Vyttle-LLC/tidepool, and its checks are running. It merges into `main`, so you merge it on GitHub."
+            reply = "Published: **#214** is open on Vyttle-LLC/tidepool, and its checks passed. It merges into `main`, so you merge it on GitHub."
         case DemoID.mergeApproval where approved:
             updateTicket(DemoID.syncRetryTicket, in: &shared) { ticket in
                 ticket.pullRequest?.state = .merged

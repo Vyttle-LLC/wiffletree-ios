@@ -1,9 +1,9 @@
 import Foundation
 
 /// The Inbox's "Only you can merge": the open pull requests into protected branches, across a
-/// host's open projects, what is known about each, and how little is known of when it was read.
-/// The rule and its reasons are in `design/pull-requests.md` (part A). It never says that a pull
-/// request should be merged, nor that none waits: no host fact can.
+/// host's open projects, that pass everything this iPhone knows. The rule and its reasons are in
+/// `design/pull-requests.md` (part A). It never calls one ready, nor says that none waits: no
+/// host fact can.
 public struct HumanMergeList: Equatable, Sendable {
     /// What the list is worked out from.
     public struct Input: Sendable {
@@ -33,72 +33,67 @@ public struct HumanMergeList: Equatable, Sendable {
         }
     }
 
-    public enum Glyph: Sendable { case clock, question, warning }
-
     /// A pull request's row.
     public struct Row: Equatable, Identifiable, Sendable {
         /// The ticket's id.
         public let id: String
         public let projectID: String
         public let number: Int
-        /// The pull request in a few words, such as "tidepool #221", or "#221" while its
-        /// repository isn't known.
-        let name: String
         public let title: String
         /// Such as "Tide alerts · tidepool #221 into main".
         public let place: String
         public let facts: String
-        public let glyph: Glyph
-        /// What it shows is known to be old.
-        public let isStale: Bool
-        /// A known fact speaks against merging it now, so it goes under "Don't merge yet".
-        let hasProblem: Bool
         /// Its page on github.com; nil when the saved address is anything else.
         public let url: URL?
         public let canAsk: Bool
-
-        public var githubTitle: String { isStale ? "See on GitHub" : "GitHub" }
-
         /// What Ask coordinator puts in the project's chat, unsent.
-        public var question: String { "Is \(name) ready for me to merge?" }
+        public let question: String
     }
 
-    /// The list from top to bottom.
-    public enum Block: Equatable, Sendable {
-        case heading(String, note: String?)
-        case note(String)
-        case line(Glyph, String)
-        case box(Glyph, title: String, text: String)
-        case row(Row)
-        case foot(String)
-    }
-
-    /// Home's quiet row under the "Need you" card.
-    public struct HomeRow: Equatable, Sendable {
+    /// A part of what the sheet under the list says.
+    public struct Section: Equatable, Sendable {
         public let title: String
-        public let detail: String
+        /// Plain text, some of it from outside, such as a failed check's error.
+        public let lines: [String]
     }
 
-    public let blocks: [Block]
-    /// Nil before the first snapshot, and when none is saved and nothing is known to be missing.
-    public let home: HomeRow?
+    public static let title = "Only you can merge"
+    public static let leftOutTitle = "What this list leaves out"
 
-    public var rows: [Row] {
-        blocks.compactMap { if case .row(let row) = $0 { row } else { nil } }
-    }
+    public let rows: [Row]
+    /// The list's own line in the Inbox: what can't be checked, else that there's none to show.
+    /// Nil when rows show and all was checked, and while the "Not connected" notice says it.
+    public let note: String?
+    /// Home's quiet row: how many rows there are, else what can't be checked; nil for neither.
+    public let home: String?
+    public let leftOut: [Section]
 
     public init(_ input: Input) {
         guard let snapshot = input.snapshot else {
-            blocks = [.heading(Self.title, note: "not known"), .note("Not known until \(input.hostName) answers.")]
-            home = nil
+            let line = "Pull requests not known until \(input.hostName) answers."
+            rows = []
+            note = line
+            home = line
+            // An empty snapshot gives the sheet's words with no count or name.
+            leftOut = [
+                Self.notCheckedNow(["\(input.hostName) hasn't answered yet, so none are shown."]), Self.shown(on: input.hostName),
+                Builder(input, Snapshot(projects: [], sessions: [], attention: [], tickets: [])).leftOutSection,
+            ]
             return
         }
         let builder = Builder(input, snapshot)
-        blocks = builder.blocks
-        home = builder.home
+        let rows = input.isConnected ? builder.rows : []
+        let unchecked = input.isConnected ? builder.uncheckedLine : nil
+        self.rows = rows
+        note = input.isConnected ? unchecked ?? (rows.isEmpty ? "No pull request to show." : nil) : nil
+        home = rows.isEmpty
+            ? (input.isConnected ? unchecked : "Pull requests not checked: not connected.")
+            : "\(rows.count) only you can merge"
+        let reasons = input.isConnected
+            ? builder.uncheckedReasons : ["This iPhone isn't connected to \(input.hostName), so none are shown."]
+        leftOut = (reasons.isEmpty ? [] : [Self.notCheckedNow(reasons)])
+            + [Self.shown(on: input.hostName), builder.leftOutSection]
     }
-
-    static let title = "Only you can merge"
 
     /// "Not connected to Studio Mac", for the whole Inbox; nil while connected or before the
     /// first snapshot.
@@ -119,6 +114,25 @@ public struct HumanMergeList: Equatable, Sendable {
         case ..<(48 * 60): "\(minutes / 60) h ago"
         default: "\(minutes / (24 * 60)) days ago"
         }
+    }
+
+    private static func notCheckedNow(_ reasons: [String]) -> Section {
+        Section(title: "Not checked now", lines: reasons)
+    }
+
+    private static func shown(on hostName: String) -> Section {
+        Section(title: "What it shows", lines: [
+            "Open pull requests into protected branches, only when all of the following is known.",
+            "The ticket's latest review passed. A blocked review doesn't count, even a waived one.",
+            "The checks passed. No checks, running checks and failed checks don't count.",
+            "It isn't a draft or in the merge queue, has no unresolved thread, and GitHub says it merges cleanly.",
+            "It has no unreviewed commits, no PR keeper try is running, and nothing it's stacked on is still open.",
+            "Its ticket isn't assigned, being verified or failed.",
+            "\(hostName)'s last check of its repository worked, no more than 10 minutes ago.",
+            "This iPhone is connected.",
+            "One its coordinator is holding can still show, because \(hostName) doesn't send that yet.",
+            "\(hostName) says when it checked a repository, not when it read each pull request. One shown here may have changed or merged.",
+        ])
     }
 }
 
@@ -158,6 +172,15 @@ enum RepositoryFreshness: Equatable {
     var hasWorked: Bool {
         if case .worked = self { true } else { false }
     }
+
+    /// When a check last worked, as far as it can be told.
+    var lastWorked: Date? {
+        switch self {
+        case .worked(let date), .old(let date): date
+        case .failed(let last, _, _): last
+        case .notChecked, .clockAhead, .notSaid, .notOnGitHub: nil
+        }
+    }
 }
 
 extension Date {
@@ -167,22 +190,22 @@ extension Date {
 }
 
 /// Works the list out from one snapshot, which leaves most finished tickets out. The host's
-/// archive has them, but it is too large to read here, so only `meFacts` names theirs.
+/// archive has them, but it is too large to read here.
 private struct Builder {
-    typealias Row = HumanMergeList.Row
-    typealias Block = HumanMergeList.Block
-
-    /// A pull request of the list, with the repository it belongs to when that is known.
-    private struct Entry {
-        let row: Row
-        let repositoryID: String?
+    /// A repository the host checks now for the tickets this iPhone knows.
+    private struct Watched {
+        /// Nil when the snapshot doesn't list it.
+        let name: String?
+        let freshness: RepositoryFreshness
     }
 
-    /// A repository watched now, or with rows.
-    private struct Watched {
-        let name: String
-        let freshness: RepositoryFreshness
-        let entries: [Entry]
+    /// An open pull request of a ticket in the snapshot.
+    private struct Open {
+        let project: Project
+        let ticket: Ticket
+        let pullRequest: PullRequest
+        let repository: Repository?
+        let isProtected: Bool
     }
 
     private let input: HumanMergeList.Input
@@ -192,12 +215,6 @@ private struct Builder {
     /// The snapshot's tickets of the open projects.
     private let tickets: [Ticket]
     private let ticketsByID: [String: Ticket]
-    /// The tickets on the host's own list, which holds finished ones too.
-    private let onHostsList: Set<String>
-    private var entries: [Entry] = []
-    /// Open pull requests whose base may be protected, by repository.
-    private var maybeProtected: [String: [PullRequest]] = [:]
-    private var watched: [Watched] = []
 
     init(_ input: HumanMergeList.Input, _ snapshot: Snapshot) {
         self.input = input
@@ -209,76 +226,52 @@ private struct Builder {
         self.coordinators = coordinators
         tickets = snapshot.tickets.filter { coordinators[$0.coordinatorID] != nil }
         ticketsByID = Dictionary(snapshot.tickets.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        onHostsList = Set(snapshot.projects.flatMap { snapshot.meFacts?[$0.id]?.merges ?? [] }.map(\.ticketID))
-        findEntries()
-        findWatched()
     }
 
     // MARK: - Which pull requests
 
-    private mutating func findEntries() {
-        for project in snapshot.projects {
-            for ticket in tickets where coordinators[ticket.coordinatorID]?.projectID == project.id {
-                guard let pullRequest = ticket.pullRequest, pullRequest.state == .open else { continue }
+    private var openPullRequests: [Open] {
+        // The host's own list says a base is protected even when this iPhone can't tell.
+        let onHostsList = Set(snapshot.projects.flatMap { snapshot.meFacts?[$0.id]?.merges ?? [] }.map(\.ticketID))
+        return snapshot.projects.flatMap { project in
+            tickets.filter { coordinators[$0.coordinatorID]?.projectID == project.id }.compactMap { ticket in
+                guard let pullRequest = ticket.pullRequest, pullRequest.state == .open else { return nil }
                 let repository = repository(ticket.repositoryID)
-                if onHostsList.contains(ticket.id) || repository?.protects(pullRequest.base) == true {
-                    entries.append(Entry(row: row(ticket, pullRequest, in: project), repositoryID: ticket.repositoryID))
-                } else if repository?.hasReadProtection != true {
-                    maybeProtected[ticket.repositoryID ?? "", default: []].append(pullRequest)
-                }
-            }
-            for merge in snapshot.meFacts?[project.id]?.merges ?? [] where ticketsByID[merge.ticketID] == nil {
-                entries.append(Entry(row: row(merge, in: project), repositoryID: nil))
+                return Open(
+                    project: project, ticket: ticket, pullRequest: pullRequest, repository: repository,
+                    isProtected: onHostsList.contains(ticket.id) || repository?.protects(pullRequest.base) == true
+                )
             }
         }
     }
 
-    private func row(_ ticket: Ticket, _ pullRequest: PullRequest, in project: Project) -> Row {
-        let parent = ticket.stackedOn.flatMap { ticketsByID[$0] }
-        let problems = ticket.problems(of: pullRequest, stackParent: parent)
-        let isStale = !input.isConnected || !isWatched(ticket) || !freshness(ticket.repositoryID).hasWorked
-        var phrases = problems.map(\.phrase)
-        if !phrases.isEmpty && !ticket.isOpen { phrases.append("its ticket is \(ticket.state.rawValue)") }
-        let facts: String
-        if isStale {
-            let last = ["open", pullRequest.checksPhrase] + phrases.filter { phrase in
-                !problems.contains { $0.isAboutChecks && $0.phrase == phrase }
-            }
-            let review = problems.isEmpty && ticket.verification?.outcome == .blocked ? "\(ticket.reviewWords). " : ""
-            let when = input.isConnected ? "When is unknown." : "When it was read is unknown."
-            facts = "Last saved: \(last.joined(separator: ", ")). \(review)\(when)"
-        } else if problems.isEmpty {
-            facts = "\(ticket.reviewWords), \(pullRequest.checksPhrase). Not said whether it's ready."
-        } else {
-            facts = phrases.map { "\($0.uppercasingFirst)." }.joined(separator: " ")
-        }
-        let url = pullRequest.githubURL
-        let name = repository(ticket.repositoryID).map { "\($0.name) #\(pullRequest.number)" } ?? "#\(pullRequest.number)"
-        return Row(
-            id: ticket.id, projectID: project.id, number: pullRequest.number, name: name, title: ticket.title,
-            place: "\(project.name) · \(name) into \(pullRequest.base)",
+    var rows: [HumanMergeList.Row] {
+        openPullRequests.filter(passes).map(row)
+    }
+
+    private func passes(_ open: Open) -> Bool {
+        open.isProtected && isWatched(open.ticket) && freshness(open.ticket.repositoryID).hasWorked
+            && open.ticket.nothingSpeaksAgainstMerging(
+                open.pullRequest, stackParent: open.ticket.stackedOn.flatMap { ticketsByID[$0] }
+            )
+    }
+
+    private func row(_ open: Open) -> HumanMergeList.Row {
+        let number = open.pullRequest.number
+        let name = open.repository.map { "\($0.name) #\(number)" } ?? "#\(number)"
+        let url = open.pullRequest.githubURL
+        // A passed review with a waiver left commits unchecked, which the row mustn't hide.
+        let review = open.ticket.waiver == nil ? "Review passed" : "Review passed with a waiver"
+        let facts = "\(review), checks passed."
+        return HumanMergeList.Row(
+            id: open.ticket.id, projectID: open.project.id, number: number, title: open.ticket.title,
+            place: "\(open.project.name) · \(name) into \(open.pullRequest.base)",
             facts: url == nil ? "\(facts) Its saved address isn't a GitHub pull request, so it can't be opened here." : facts,
-            glyph: isStale ? .clock : problems.isEmpty ? .question : .warning,
-            isStale: isStale, hasProblem: !problems.isEmpty, url: url,
-            canAsk: canAsk && !isStale
+            url: url, canAsk: input.hasControl, question: "Is \(name) ready for me to merge?"
         )
     }
 
-    /// A finished ticket's pull request, of which the host's list holds only the number and base:
-    /// no repository, so no address to open it at, and no fact that could say "not yet".
-    private func row(_ merge: HumanMerge, in project: Project) -> Row {
-        Row(
-            id: merge.ticketID, projectID: project.id, number: merge.number, name: "#\(merge.number)",
-            title: "Pull request #\(merge.number)", place: "\(project.name) · #\(merge.number) into \(merge.base)",
-            facts: "Its ticket is finished; only its number is known here. "
-                + (input.isConnected ? "Not said whether it's ready." : "When it was read is unknown."),
-            glyph: input.isConnected ? .question : .clock, isStale: !input.isConnected, hasProblem: false, url: nil, canAsk: canAsk
-        )
-    }
-
-    private var canAsk: Bool { input.isConnected && input.hasControl }
-
-    // MARK: - What is watched
+    // MARK: - What is checked
 
     /// The host reads a ticket's pull request while its coordinator isn't archived and it is open,
     /// or finished with its saved pull request open.
@@ -287,16 +280,59 @@ private struct Builder {
         return ticket.isOpen || ticket.pullRequest?.state == .open
     }
 
-    /// A repository the host stopped watching keeps its old check, which says nothing, so only
-    /// those watched now count, and those of the rows.
-    private mutating func findWatched() {
-        let ids = tickets.filter(isWatched).compactMap(\.repositoryID) + entries.compactMap(\.repositoryID)
+    /// The repositories on GitHub watched now. The host keeps the old check of one it stopped
+    /// watching, which says nothing.
+    private var watchedOnGitHub: [Watched] {
         var seen: Set<String> = []
-        watched = ids.filter { seen.insert($0).inserted }.map { id in
-            Watched(
-                name: repository(id)?.name ?? "A repository", freshness: freshness(id),
-                entries: entries.filter { $0.repositoryID == id }
-            )
+        return tickets.filter(isWatched).compactMap(\.repositoryID).filter { seen.insert($0).inserted }
+            .map { Watched(name: repository($0)?.name, freshness: freshness($0)) }
+            .filter { $0.freshness != .notOnGitHub }
+    }
+
+    /// One line for all the repositories that can't be checked, naming one only when it is the
+    /// only one of several, since the oldest of their checks that worked when each has one.
+    var uncheckedLine: String? {
+        let watched = watchedOnGitHub
+        let unchecked = watched.filter { !$0.freshness.hasWorked }
+        guard let first = unchecked.first else { return nil }
+        let subject = if unchecked.count == watched.count {
+            "Pull requests"
+        } else if unchecked.count == 1, let name = first.name {
+            "Pull requests in \(name)"
+        } else {
+            "Some pull requests"
+        }
+        let checks = unchecked.compactMap(\.freshness.lastWorked)
+        let since = checks.count == unchecked.count ? checks.min().map { " since \(input.time($0))" } ?? "" : ""
+        return "\(subject) not checked\(since)."
+    }
+
+    var uncheckedReasons: [String] {
+        watchedOnGitHub.flatMap(reasons)
+    }
+
+    private func reasons(_ repository: Watched) -> [String] {
+        let name = repository.name ?? "a repository"
+        let host = input.hostName
+        switch repository.freshness {
+        case .worked, .notOnGitHub:
+            return []
+        case .failed(let last, let next, let error):
+            let lines: [String?] = [
+                "\(host)'s last check of \(name) failed.",
+                last.map { "It last worked at \(input.time($0)) (\(HumanMergeList.age(of: $0, at: input.now)))." },
+                next.map { "It tries again at \(input.time($0))." },
+                "The check's answer: “\(error.trimmingCharacters(in: .whitespacesAndNewlines))”",
+            ]
+            return lines.compactMap(\.self)
+        case .old(let since):
+            return ["\(host) last checked \(name) at \(input.time(since)) (\(HumanMergeList.age(of: since, at: input.now)))."]
+        case .notChecked:
+            return ["\(host) hasn't checked \(name) since it started."]
+        case .clockAhead:
+            return ["\(host)'s clock is ahead of this iPhone's, so when it checked \(name) isn't known."]
+        case .notSaid:
+            return ["\(host) runs a version of Wiffletree that doesn't say when it checked \(name)."]
         }
     }
 
@@ -308,9 +344,19 @@ private struct Builder {
         RepositoryFreshness(of: repositoryID ?? "", in: snapshot, at: input.now)
     }
 
-    /// The finished tickets the host no longer reads, any of which may have an open pull request.
-    private var notChecked: Int {
-        tickets.count { !$0.isOpen && $0.pullRequest?.state != .merged && $0.pullRequest?.state != .open }
+    // MARK: - What is left out
+
+    var leftOutSection: HumanMergeList.Section {
+        HumanMergeList.Section(title: "Left out, though some may be open", lines: [
+            "Pull requests that don't pass all of the above. Their projects' tickets still show them.",
+            notReadLine,
+            notCheckedLine,
+            notOnGitHubLine,
+            protectionUnknownLine,
+            earlierCoordinatorLine,
+            "Pull requests that no Wiffletree ticket made, such as ones opened by hand.",
+            "Pull requests of closed projects.",
+        ].compactMap(\.self))
     }
 
     /// How many finished tickets of the open projects the snapshot leaves out; nil when that can't
@@ -327,195 +373,55 @@ private struct Builder {
         return count
     }
 
-    /// Whether no finished ticket's pull request can be missing for not being read.
-    private var readsAll: Bool { notRead == 0 }
-
-    private var onGitHub: [Watched] { watched.filter { $0.freshness != .notOnGitHub } }
-    private var offGitHub: [Watched] { watched.filter { $0.freshness == .notOnGitHub } }
-    private var allWorked: Bool { onGitHub.allSatisfy(\.freshness.hasWorked) }
-
-    /// The oldest check of the rows' and the open tickets' repositories, only when each is known
-    /// and has one. Others may be watched too, for finished tickets the snapshot leaves out.
-    private var oldestCheck: Date? {
-        guard entries.allSatisfy({ $0.repositoryID != nil }) else { return nil }
-        return onGitHub.compactMap { if case .worked(let date) = $0.freshness { date } else { nil } }.min()
-    }
-
-    /// Whether something that could hold a row is known not to be known.
-    private var isIncomplete: Bool { !readsAll || !allWorked || !maybeProtected.isEmpty || !offGitHub.isEmpty }
-
-    // MARK: - The blocks
-
-    var home: HumanMergeList.HomeRow? {
-        if entries.isEmpty {
-            return isIncomplete || !input.isConnected
-                ? .init(title: "\(HumanMergeList.title): not known", detail: "Some may be waiting") : nil
-        }
-        let count = readsAll ? "\(entries.count)" : "At least \(entries.count)"
-        return .init(title: "\(count) only you can merge", detail: "Not known which are ready or how current")
-    }
-
-    var blocks: [Block] {
-        let problems = entries.filter(\.row.hasProblem)
-        var blocks = [Block.heading(HumanMergeList.title, note: headingNote)]
-        if input.isConnected {
-            blocks += connectedBlocks
-        } else {
-            blocks += entries.filter { !$0.row.hasProblem }.map { .row($0.row) }
-            if entries.isEmpty { blocks.append(.line(.question, noneSaved)) }
-        }
-        if !problems.isEmpty {
-            blocks.append(.heading("Don't merge yet", note: count(of: problems)))
-            blocks += problems.map { .row($0.row) }
-        }
-        blocks += offGitHub.map { .note("\($0.name) · not on GitHub, so never checked") }
-        blocks += maybeProtectedNotes
-        blocks += [notReadLine, notCheckedLine].compactMap(\.self).map { .line(.question, $0) }
-        blocks.append(.foot(
-            "Pull requests of Wiffletree's tickets only. Ones you or others opened by hand, and those of closed projects, are not listed."
-        ))
-        return blocks
-    }
-
-    /// Each heading counts its own rows. When all are under "Don't merge yet" it says nothing:
-    /// some are saved, and 0 would say that nothing waits.
-    private var headingNote: String? {
-        if !input.isConnected, let asOf = input.asOf { return "as of \(input.time(asOf))" }
-        if entries.isEmpty { return isIncomplete ? "not known" : "none saved" }
-        if !allWorked { return "last known" }
-        let unsaid = entries.filter { !$0.row.hasProblem }
-        return unsaid.isEmpty ? nil : count(of: unsaid)
-    }
-
-    private func count(of entries: [Entry]) -> String {
-        readsAll ? "\(entries.count)" : "at least \(entries.count)"
-    }
-
-    private var connectedBlocks: [Block] {
-        let unsaid = entries.filter { !$0.row.hasProblem }
-        guard allWorked else { return staleBlocks }
-        if entries.isEmpty { return [.line(.question, noneSaved)] }
-        var blocks: [Block] = []
-        if !unsaid.isEmpty { blocks.append(.note("Wiffletree doesn't know which of these are ready. Ask before you merge.")) }
-        blocks.append(.line(.clock, "\(oldestCheckSentence("these repositories"))When each row was read is unknown."))
-        return blocks + unsaid.map { .row($0.row) }
-    }
-
-    /// Some repository's rows are known to be old: each such repository says why, over its rows.
-    private var staleBlocks: [Block] {
-        var blocks: [Block] = []
-        for repository in onGitHub {
-            guard let box = box(for: repository) else { continue }
-            blocks.append(box)
-            blocks += unsaidRows(of: repository)
-        }
-        for repository in onGitHub where repository.freshness.hasWorked {
-            if repository.entries.isEmpty {
-                blocks.append(.note("\(repository.name) · none saved, which doesn't mean none are waiting"))
-            } else {
-                blocks.append(.line(.clock, "\(repository.name) · as last saved on the Mac; when is unknown"))
-                blocks += unsaidRows(of: repository)
-            }
-        }
-        blocks += offGitHub.flatMap(unsaidRows)
-        blocks += entries.filter { $0.repositoryID == nil && !$0.row.hasProblem }.map { .row($0.row) }
-        return blocks
-    }
-
-    private func unsaidRows(of repository: Watched) -> [Block] {
-        repository.entries.filter { !$0.row.hasProblem }.map { .row($0.row) }
-    }
-
-    private func box(for repository: Watched) -> Block? {
-        let name = repository.name
-        let host = input.hostName
-        let missing = "Pull requests may be missing or already merged."
-        switch repository.freshness {
-        case .worked, .notOnGitHub:
-            return nil
-        case .failed(let last, let next, let error):
-            let again = next.map { "tries again at \(input.time($0))" }
-            let worked = last.map { "It last worked at \(input.time($0)) (\(HumanMergeList.age(of: $0, at: input.now)))" }
-            let sentence = switch (worked, again) {
-            case (let worked?, let again?): " \(worked) and \(again)."
-            case (let worked?, nil): " \(worked)."
-            case (nil, let again?): " When it last worked isn't known. It \(again)."
-            case (nil, nil): " When it last worked isn't known."
-            }
-            return .box(
-                .warning, title: "Can't check \(name) on GitHub",
-                text: "\(host)'s last check failed.\(sentence) Its answer: “\(error.trimmingCharacters(in: .whitespacesAndNewlines))”. \(missing)"
-            )
-        case .old(let since):
-            return .box(
-                .warning, title: "\(name) not checked since \(input.time(since))",
-                text: "\(host) last read it on GitHub \(HumanMergeList.age(of: since, at: input.now)). \(missing)"
-            )
-        case .notChecked:
-            return .box(
-                .clock, title: "Not checked yet",
-                text: "\(host) hasn't read \(name)'s pull requests since it started. Some may be waiting."
-            )
-        case .clockAhead:
-            return .box(
-                .clock, title: "Not known when \(name) was checked",
-                text: "\(host)'s clock is ahead of this iPhone's. \(missing)"
-            )
-        case .notSaid:
-            return .box(
-                .clock, title: "Not known when \(name) was checked",
-                text: "\(host) runs a version of Wiffletree that doesn't say. \(missing)"
-            )
-        }
-    }
-
-    private func oldestCheckSentence(_ repositories: String) -> String {
-        oldestCheck.map { "Oldest check of \(repositories): \(HumanMergeList.age(of: $0, at: input.now)). " } ?? ""
-    }
-
-    /// With none saved, the finished tickets not checked are named here rather than under the list.
-    /// While finished tickets aren't read, what the host has saved isn't known.
-    private var noneSaved: String {
-        let check = input.isConnected ? oldestCheckSentence("the open tickets' repositories") : ""
-        guard readsAll else {
-            return "\(check)\(input.hostName) names no open pull request into a protected branch here. Some may be waiting."
-        }
-        let saved = "\(input.hostName) has saved no open pull request into a protected branch. It can't tell yet whether it missed one"
-        guard notChecked > 0 else { return "\(check)\(saved)." }
-        return "\(check)\(saved), and no longer checks \(notChecked == 1 ? "1 finished ticket" : "\(notChecked) finished tickets")."
-    }
-
-    /// What the host's list leaves out: every finished ticket whose latest review didn't pass,
-    /// though it was waived or published with the human's approval, or whose pull request the host
-    /// no longer reads, or opens into a branch it doesn't know to be protected.
     private var notReadLine: String? {
-        guard let notRead else {
-            return "How many finished tickets aren't read here isn't known. One may have an open pull request."
+        switch notRead {
+        case nil: "How many finished tickets this iPhone doesn't read isn't known. One may have an open pull request."
+        case 0: nil
+        case 1: "This iPhone doesn't read 1 finished ticket. It may have an open pull request."
+        case let count?: "This iPhone doesn't read \(count) finished tickets. One may have an open pull request."
         }
-        if notRead == 0 { return nil }
-        let subject = notRead == 1 ? "1 finished ticket isn't read here." : "\(notRead) finished tickets aren't read here."
-        return snapshot.meFacts == nil
-            ? "\(subject) \(notRead == 1 ? "It" : "Any of them") may have an open pull request."
-            : "\(subject) One with a waived review, or one whose pull request isn't checked any more, may have an open pull request."
     }
 
+    /// The finished tickets in the snapshot whose pull request the host no longer reads.
     private var notCheckedLine: String? {
-        let namesThem = readsAll && entries.isEmpty && (allWorked || !input.isConnected)
-        guard notChecked > 0, !namesThem else { return nil }
-        return notChecked == 1
-            ? "Not checked: 1 finished ticket whose pull request was closed or never seen. It may be open."
-            : "Not checked: \(notChecked) finished tickets whose pull request was closed or never seen. One may be open."
+        let count = tickets.count { !$0.isOpen && $0.pullRequest?.state != .merged && $0.pullRequest?.state != .open }
+        let subject = "\(input.hostName) no longer checks"
+        return switch count {
+        case 0: nil
+        case 1: "\(subject) 1 finished ticket whose pull request was closed or never seen. It may be open."
+        default: "\(subject) \(count) finished tickets whose pull request was closed or never seen. One may be open."
+        }
     }
 
-    /// Pull requests left out because their base may or may not be protected.
-    private var maybeProtectedNotes: [Block] {
-        maybeProtected.sorted { $0.value[0].number < $1.value[0].number }.map { id, pullRequests in
-            let name = repository(id)?.name ?? "A repository"
-            let list = pullRequests.map { "#\($0.number) into \($0.base)" }.joined(separator: ", ")
-            return .line(
-                .question,
-                "\(name) · \(list): \(input.hostName) couldn't read which branches are protected, so only you may be able to merge \(pullRequests.count == 1 ? "it" : "them")."
-            )
+    private var notOnGitHubLine: String {
+        var seen: Set<String> = []
+        let names = tickets.filter(isWatched).compactMap(\.repositoryID)
+            .filter { seen.insert($0).inserted && freshness($0) == .notOnGitHub }
+            .compactMap { repository($0)?.name }
+        return switch names.count {
+        case 0: "Pull requests in repositories that aren't on GitHub, which are never checked."
+        case 1: "\(names[0]) isn't on GitHub, so it's never checked."
+        default: "\(names.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))) aren't on GitHub, so they're never checked."
         }
+    }
+
+    /// A base may be protected unknown to this iPhone until the host has read the repository's
+    /// branches.
+    private var protectionUnknownLine: String {
+        var seen: Set<String> = []
+        let names = openPullRequests.filter { !$0.isProtected && $0.repository?.hasReadProtection != true }
+            .map { $0.repository?.name ?? "a repository" }
+            .filter { seen.insert($0).inserted }
+        guard !names.isEmpty else {
+            return "Pull requests into a branch that may be protected, when \(input.hostName) couldn't read which branches are."
+        }
+        let list = names.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
+        return "\(input.hostName) couldn't read which branches are protected in \(list). Some open pull requests there aren't shown."
+    }
+
+    private var earlierCoordinatorLine: String? {
+        tickets.contains { $0.pullRequest?.state == .open && !isWatched($0) }
+            ? "Open pull requests of a coordinator you archived, which \(input.hostName) no longer checks."
+            : nil
     }
 }

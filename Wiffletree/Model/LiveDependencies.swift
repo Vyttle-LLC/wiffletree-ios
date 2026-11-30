@@ -22,6 +22,7 @@ extension AppModel.Dependencies {
                 try await HostPairer(store: store).pair(payload, deviceKey: try keyStore.deviceKey(), deviceName: deviceName)
             },
             deviceName: deviceName,
+            drafts: DraftStore(),
             removed: { terminals.removed($0) }
         )
     }

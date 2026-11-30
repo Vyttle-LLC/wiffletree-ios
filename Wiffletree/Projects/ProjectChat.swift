@@ -46,10 +46,34 @@ enum ChatEntry: Identifiable {
 
 /// A photo in the composer and how much of it the host holds.
 struct ComposerPhoto: Identifiable {
+    var id = UUID()
+    var addedAt = Date()
     var upload: Upload
-    let thumbnail: UIImage
+    /// Nil until decoded, for a photo restored from disk.
+    var thumbnail: UIImage?
 
-    var id: String { upload.id }
+    fileprivate var saved: SavedDraft.Photo {
+        SavedDraft.Photo(id: id, name: upload.name, size: upload.data.count, addedAt: addedAt, uploadID: upload.id, stored: upload.stored)
+    }
+}
+
+extension UnsentMessage {
+    private var photoCount: String? {
+        uploads.isEmpty ? nil : uploads.count == 1 ? "1 photo" : "\(uploads.count) photos"
+    }
+
+    /// Such as "Look at this · 2 photos".
+    var summary: String {
+        [body.isEmpty ? nil : body, photoCount].compactMap(\.self).joined(separator: " · ")
+    }
+
+    /// Such as "Discard “Look at the tide gauge by the…” and 2 photos?".
+    var discardQuestion: String {
+        let words = body.split(whereSeparator: \.isWhitespace)
+        let start = String(words.prefix(6).joined(separator: " ").prefix(60))
+        let text = body.isEmpty ? nil : "“\(start)\(words.count > 6 || start.count == 60 ? "…" : "")”"
+        return "Discard \([text, photoCount].compactMap(\.self).joined(separator: " and "))?"
+    }
 }
 
 /// A message's file references as the host resolved them.
@@ -82,14 +106,34 @@ final class ProjectChat {
     private(set) var hasLoaded = false
     /// Why the newest messages did not load, until they do.
     private(set) var failure: String?
-    /// Why the last send failed, until a send succeeds; sending again retries it.
+    /// Why the last send failed, until one succeeds, the message turns out to be stored, or the
+    /// person discards it or empties the composer; sending again retries it.
     private(set) var sendFailure: String?
     private(set) var isSending = false
-    var draft = ""
+    /// The message a previous launch did not see arrive is back in the composer. It goes only
+    /// when the person sends it.
+    private(set) var isRestoredUnsent = false
+    var draft = "" {
+        didSet { if draft != oldValue { save() } }
+    }
     /// Photos to send with the draft, in the order chosen.
     private(set) var photos: [ComposerPhoto] = []
     /// Photos chosen but still being converted; Send waits for them.
     private(set) var converting = 0
+    /// Names of photos removed from the draft to make room, until the person dismisses it.
+    private(set) var removedPhotos: [String] = []
+    /// Names of photos whose files were gone, until the person dismisses it.
+    private(set) var lostPhotos: [String] = []
+    /// A draft this version did not understand was deleted to make room, until the person
+    /// dismisses it.
+    private(set) var hasLostDraft = false
+    /// An earlier draft may be on disk that iOS does not let be read yet.
+    private(set) var hasUnreadDraft = false
+    /// How often the composer's text changed other than by typing, so dictation, which repeats what
+    /// was there when it began, neither writes over it nor brings back what was sent.
+    private(set) var rewrites = 0
+    /// The message the person asked to discard and has not confirmed.
+    private(set) var discarding: UnsentMessage?
     /// Thumbnails of sent attachments and linked images by path, as far as they have loaded; only
     /// the latest `thumbnailLimit` are kept.
     private(set) var thumbnails: [String: UIImage] = [:]
@@ -103,9 +147,12 @@ final class ProjectChat {
     @ObservationIgnored private let pageSize: Int
     /// Names photos uniquely within a message, which the host requires.
     @ObservationIgnored private var photosNamed = 0
-    /// The last send that failed. Retrying the same message reuses its id, so the host stores it
-    /// once; a changed message gets a new id, which the host requires.
-    @ObservationIgnored private var unsent: SendCommand?
+    /// The message being sent, or whose arrival the host has not confirmed. Retrying the same
+    /// message reuses its id, so the host stores it once; a changed message gets a new id, which
+    /// the host requires.
+    private var unsent: UnsentMessage?
+    /// The composer is being filled from what is saved, so there is nothing to save.
+    @ObservationIgnored private var isComposing = false
     /// The newest sequence the last newest page held. A sent message shows before any page holds
     /// it, so it never counts towards whether a page reaches back to the loaded history.
     @ObservationIgnored private var newestPaged: Int64?
@@ -117,6 +164,7 @@ final class ProjectChat {
         self.host = host
         self.projectID = projectID
         self.pageSize = pageSize
+        restore()
     }
 
     var overview: ProjectOverview? { host.snapshot?.overview(of: projectID) }
@@ -133,7 +181,41 @@ final class ProjectChat {
     }
 
     var canSend: Bool {
-        (!body.isEmpty || !photos.isEmpty) && converting == 0 && !isSending && coordinator != nil
+        hasSomethingToSend && converting == 0 && !isSending && sendBlock == nil && separateUnsent == nil
+    }
+
+    var hasSomethingToSend: Bool { !body.isEmpty || !photos.isEmpty }
+
+    /// Whether a tap on Retry, or on an unsent message's Send, sends it.
+    var canRetry: Bool { separateUnsent == nil ? canSend : !isSending && sendBlock == nil }
+
+    /// Why nothing can be sent now.
+    var sendBlock: String? {
+        if host.level == .viewOnly { return host.level.explanation }
+        if !host.isConnected { return "Not connected to \(host.name)." }
+        if coordinator == nil { return "Waiting for \(host.name) to say what it's working on." }
+        if hasUnreadDraft { return "An earlier draft can't be read until this iPhone is unlocked." }
+        if strandedUnsent != nil {
+            return "This message may already have arrived, and its coordinator is gone, so it can't be sent again. Discard it to send another."
+        }
+        return nil
+    }
+
+    /// An unsent message that may have arrived at a coordinator the project no longer has. The host
+    /// refuses it there, and sending it to the new one could post it twice.
+    var strandedUnsent: UnsentMessage? {
+        guard let unsent, unsent.mayBeStored, !isSending, let coordinator, unsent.recipient != coordinator.id else { return nil }
+        return unsent
+    }
+
+    /// The unsent message that is no longer in the composer, which holds the next one. The next
+    /// one waits until it is sent or discarded.
+    var separateUnsent: UnsentMessage? { unsent.flatMap { $0.isSeparate ? $0 : nil } }
+
+    /// The photos of the message in the composer.
+    var composerPhotos: [ComposerPhoto] {
+        guard let separateUnsent else { return photos }
+        return photos.filter { !separateUnsent.uploads.contains($0.upload.id) }
     }
 
     /// Whether the host takes photos from this iPhone: it offers uploads and lets it make changes.
@@ -143,6 +225,7 @@ final class ProjectChat {
 
     /// How much of the photos the host holds while sending them, from 0 to 1.
     var uploadProgress: Double? {
+        let photos = photos.filter { unsent?.uploads.contains($0.upload.id) == true }
         guard isSending, !photos.isEmpty else { return nil }
         let total = photos.reduce(0) { $0 + $1.upload.data.count }
         let stored = photos.reduce(0) { $0 + $1.upload.stored }
@@ -163,11 +246,13 @@ final class ProjectChat {
     func attach(_ photo: Photo) {
         photosNamed += 1
         photos.append(ComposerPhoto(upload: Upload(name: "Photo \(photosNamed).jpg", data: photo.jpeg), thumbnail: photo.thumbnail))
+        save()
     }
 
-    func remove(_ photoID: String) {
+    func remove(_ photoID: UUID) {
         guard !isSending else { return }
         photos.removeAll { $0.id == photoID }
+        save()
     }
 
     /// Loads the conversation, then follows the host's events until the task is cancelled.
@@ -189,55 +274,330 @@ final class ProjectChat {
     }
 
     /// Puts a question in the composer, unsent, after what is already typed there, unless the
-    /// draft's last block already asks it.
+    /// draft's last block already asks it. A message there that may have arrived is kept apart, so
+    /// it doesn't go again with the question.
     func addToDraft(_ question: String) {
         if body.isEmpty {
-            draft = question
+            rewrite(question)
         } else if body.components(separatedBy: "\n\n").last?.contains(question) != true {
-            draft += "\n\n\(question)"
+            if !isSending, var message = unsent, message.mayBeStored, isInComposer(message) {
+                message.isSeparate = true
+                unsent = message
+                rewrite(question)
+            } else {
+                rewrite("\(draft)\n\n\(question)")
+            }
         }
     }
 
     /// Uploads the photos the host does not hold yet, then sends the draft naming them. The
     /// message shows as soon as the host stores it; the reply follows with the turn it starts.
-    /// After a failure, sending again resumes where it stopped.
+    /// After a failure, sending again resumes where it stopped. A message whose place in the
+    /// composer the next one has taken goes by itself. Called only for a tap.
     func send() async {
-        guard canSend, let coordinator else { return }
+        guard canRetry, let coordinator else { return }
         isSending = true
         defer { isSending = false }
         sendFailure = nil
-        let uploader = Uploader(connection: host.connection)
-        for photo in photos where !photo.upload.isComplete {
-            do {
-                let uploaded = try await uploader.send(photo.upload) { @MainActor upload in self.update(upload) }
-                update(uploaded)
-            } catch {
-                sendFailure = "Couldn't upload \(photo.upload.name): \(host.failureText(error))"
-                return
-            }
-        }
-        let uploads = photos.map(\.upload.id)
-        let retried = unsent.flatMap { $0.recipient == coordinator.id && $0.body == body && $0.uploads == uploads ? $0.id : nil }
-        let command = SendCommand(id: retried ?? UUID().uuidString, recipient: coordinator.id, body: body, uploads: uploads)
-        let sending = draft
+        isRestoredUnsent = false
         do {
-            let sent = try await host.connection.request(command)
-            for (photo, attachment) in zip(photos, sent.attachments) { keep(photo.thumbnail, of: attachment.path) }
-            removeFromDraft(sending)
-            photos = []
-            photosNamed = 0
-            unsent = nil
-            if !messages.contains(where: { $0.id == sent.id }) { messages.append(sent) }
+            let message = prepareMessage(to: coordinator)
+            do {
+                try await deliver(message)
+            } catch let error as ConnectionError where error.isUploadGone {
+                try await deliver(startOver(message, to: coordinator))
+            }
         } catch {
-            unsent = command
-            sendFailure = host.failureText(error)
+            if settleIfStored() { return }
+            sendFailure = (error as? SendProblem)?.text ?? host.failureText(error)
+            let left = ifNotSent()
+            unsent = left.unsent
+            rewrite(left.text)
+            save()
         }
     }
 
-    /// Takes the sent text out of the composer, leaving what was added while it was on its way.
-    private func removeFromDraft(_ sent: String) {
-        guard draft.hasPrefix(sent) else { return }
-        draft = String(draft.dropFirst(sent.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+    /// The unsent message and the composer's text should the send not succeed. Emptied while the
+    /// message was on its way, the composer takes the words back; holding more, it keeps that as
+    /// the next message.
+    private func ifNotSent() -> (unsent: UnsentMessage?, text: String) {
+        guard var message = unsent, !message.isSeparate else { return (unsent, draft) }
+        let hasMorePhotos = photos.contains { !message.uploads.contains($0.upload.id) }
+        if hasMorePhotos || (!body.isEmpty && body != message.body) {
+            message.isSeparate = true
+            return (message, draft(without: message))
+        }
+        return (message, body.isEmpty ? message.body : draft)
+    }
+
+    /// Asks whether to discard the unsent message, which is the only way to send another while it
+    /// is separate or stranded.
+    func askToDiscard() {
+        discarding = separateUnsent ?? strandedUnsent
+    }
+
+    func keepUnsent() {
+        discarding = nil
+    }
+
+    /// Drops the unsent message the person was asked about. One edited since in the composer stays
+    /// there, as a message of its own.
+    func confirmDiscard() {
+        guard let message = discarding, message.id == unsent?.id, !isSending else { return }
+        discarding = nil
+        if message.isSeparate || isInComposer(message) {
+            if !message.isSeparate { rewrite("") }
+            photos.removeAll { message.uploads.contains($0.upload.id) }
+        } else {
+            renewUploads(message.uploads)
+        }
+        unsent = nil
+        sendFailure = nil
+        isRestoredUnsent = false
+        save()
+        Task { try? await persist() }
+    }
+
+    /// A failure to send in words that say more than the error.
+    private struct SendProblem: Error {
+        let text: String
+    }
+
+    /// The unsent message when it is separate or the composer still holds it, under the same id
+    /// unless it certainly did not arrive and the coordinator changed. Else a new one.
+    private func prepareMessage(to coordinator: Session) -> UnsentMessage {
+        if let unsent {
+            if isInComposer(unsent), unsent.mayBeStored || unsent.recipient == coordinator.id { return unsent }
+            if unsent.isSeparate {
+                if unsent.mayBeStored || unsent.recipient == coordinator.id { return unsent }
+                let message = UnsentMessage(recipient: coordinator.id, body: unsent.body, uploads: unsent.uploads, isSeparate: true)
+                self.unsent = message
+                return message
+            }
+            // Uploads belong to the message that used them, so an edited one cannot name them.
+            if unsent.mayBeStored { renewUploads(unsent.uploads) }
+        }
+        let message = UnsentMessage(recipient: coordinator.id, body: body, uploads: photos.map(\.upload.id))
+        unsent = message
+        return message
+    }
+
+    private func isInComposer(_ message: UnsentMessage) -> Bool {
+        message.body == body && message.uploads == photos.map(\.upload.id)
+    }
+
+    /// The same message under a new id with new uploads, once the host has said it does not hold
+    /// the uploads and so not the message either.
+    private func startOver(_ message: UnsentMessage, to coordinator: Session) -> UnsentMessage {
+        let renewed = renewUploads(message.uploads)
+        let message = UnsentMessage(
+            recipient: coordinator.id, body: message.body, uploads: message.uploads.compactMap { renewed[$0] },
+            isSeparate: message.isSeparate
+        )
+        unsent = message
+        return message
+    }
+
+    /// Starts the uploads again under new ids, and answers each one's new id.
+    @discardableResult
+    private func renewUploads(_ ids: [String]) -> [String: String] {
+        var renewed: [String: String] = [:]
+        for index in photos.indices where ids.contains(photos[index].upload.id) {
+            let old = photos[index].upload
+            photos[index].upload = Upload(name: old.name, data: old.data)
+            renewed[old.id] = photos[index].upload.id
+        }
+        return renewed
+    }
+
+    /// Writes the message down before anything of it goes out, and again before the command does,
+    /// so a retry after iOS ended the app knows that the host may hold it. One that may have
+    /// arrived goes again unchanged: its photos were all uploaded. Only its first send can show
+    /// that it did not arrive, since a later one says nothing of those before it.
+    private func deliver(_ message: UnsentMessage) async throws {
+        try await persist()
+        if message.mayBeStored {
+            settle(try await host.connection.request(message.command))
+            return
+        }
+        try await uploadPhotos(of: message)
+        unsent?.mayBeStored = true
+        do {
+            try await persist()
+            settle(try await host.connection.request(message.command))
+        } catch {
+            if (error as? ConnectionError)?.mayHaveArrived != true { unsent?.mayBeStored = false }
+            throw error
+        }
+    }
+
+    private func uploadPhotos(of message: UnsentMessage) async throws {
+        let uploader = Uploader(connection: host.connection)
+        for photo in photos where message.uploads.contains(photo.upload.id) && !photo.upload.isComplete {
+            do {
+                let uploaded = try await uploader.send(photo.upload) { @MainActor upload in self.update(upload) }
+                update(uploaded)
+            } catch let error as ConnectionError where error.isUploadGone {
+                throw error
+            } catch {
+                throw SendProblem(text: "Couldn't upload \(photo.upload.name): \(host.failureText(error))")
+            }
+        }
+    }
+
+    /// The host holds the unsent message: shows it and takes it out of the composer, leaving what
+    /// was typed or attached since.
+    private func settle(_ sent: Message) {
+        guard let message = unsent else { return }
+        let sentPhotos = message.uploads.compactMap { id in photos.first { $0.upload.id == id } }
+        // One not decoded yet is fetched from the host instead.
+        for case let (thumbnail?, attachment) in zip(sentPhotos.map(\.thumbnail), sent.attachments) { keep(thumbnail, of: attachment.path) }
+        // One edited since it failed is a message of its own, and stays whole.
+        if !message.isSeparate, isSending || body == message.body { rewrite(draft(without: message)) }
+        photos.removeAll { message.uploads.contains($0.upload.id) }
+        if photos.isEmpty { photosNamed = 0 }
+        unsent = nil
+        sendFailure = nil
+        isRestoredUnsent = false
+        if !messages.contains(where: { $0.id == sent.id }) { messages.append(sent) }
+        save()
+        Task { try? await persist() }
+    }
+
+    /// Settles the unsent message when the conversation shows it, its reply having been lost.
+    @discardableResult
+    private func settleIfStored() -> Bool {
+        guard let unsent, let stored = messages.first(where: { $0.id == unsent.id }) else { return false }
+        settle(stored)
+        return true
+    }
+
+    // MARK: - Saving
+
+    private var draftKey: DraftKey? {
+        host.paired.map { DraftKey(host: $0.id, projectID: projectID) }
+    }
+
+    /// Keeps what the composer holds, to be written shortly. An emptied composer drops the unsent
+    /// message from disk, unless it is separate. While a message is on its way, what is written is
+    /// what to find should it not arrive.
+    private func save() {
+        guard !isComposing else { return }
+        let isEmptied = body.isEmpty && photos.isEmpty && !isSending && separateUnsent == nil && strandedUnsent == nil
+        if isEmptied {
+            sendFailure = nil
+            isRestoredUnsent = false
+        }
+        guard let drafts = host.drafts, let draftKey else { return }
+        let left = isSending ? ifNotSent() : (unsent: unsent, text: draft)
+        let saved = SavedDraft(
+            text: left.text, photos: photos.map(\.saved), photosNamed: photosNamed,
+            unsent: isEmptied ? nil : left.unsent, removedPhotos: removedPhotos, lostPhotos: lostPhotos
+        )
+        drafts.update(saved, of: draftKey, photos: Dictionary(photos.map { ($0.id, $0.upload.data) }) { first, _ in first })
+    }
+
+    /// Writes what the composer holds now. A message not on disk must not be sent, since a retry
+    /// after iOS ended the app could post it twice.
+    private func persist() async throws {
+        guard !host.isStopped else { throw ConnectionError.closed }
+        guard let drafts = host.drafts, let draftKey else { return }
+        save()
+        guard await drafts.save(draftKey) else {
+            throw SendProblem(text: "Couldn't save the message on this iPhone, so it wasn't sent.")
+        }
+    }
+
+    /// Puts back what a previous launch left in the composer, sending nothing.
+    private func restore() {
+        guard let drafts = host.drafts, let draftKey else { return }
+        compose(drafts.draft(of: draftKey), from: drafts, of: draftKey)
+        drafts.observe(draftKey, onRemoved: { [weak self] photo in self?.removed(photo) }, onMerged: { [weak self] in self?.merged() })
+    }
+
+    /// Shows what is saved, sending nothing and saving only what turned out to be lost.
+    private func compose(_ saved: SavedDraft, from drafts: DraftStore, of key: DraftKey) {
+        isComposing = true
+        defer { isComposing = false }
+        hasUnreadDraft = drafts.hasUnread(key)
+        hasLostDraft = drafts.hasRemovedAside(of: key)
+        removedPhotos = saved.removedPhotos
+        lostPhotos = saved.lostPhotos
+        photosNamed = saved.photosNamed
+        let shown = Dictionary(photos.map { ($0.id, $0) }) { first, _ in first }
+        photos = saved.photos.compactMap { photo in
+            guard let data = shown[photo.id]?.upload.data ?? drafts.photo(photo.id, of: key) else {
+                lostPhotos.append(photo.name)
+                return nil
+            }
+            let upload = Upload(id: photo.uploadID, name: photo.name, data: data, stored: photo.stored)
+            return ComposerPhoto(id: photo.id, addedAt: photo.addedAt, upload: upload, thumbnail: shown[photo.id]?.thumbnail)
+        }
+        unsent = saved.unsent
+        draft = saved.text
+        // Without one of its photos the composer no longer holds the message, which must still go
+        // again unchanged.
+        if var message = unsent, !message.isSeparate, message.body == body, photos.count < saved.photos.count,
+           message.uploads == saved.photos.map(\.uploadID) {
+            message.isSeparate = true
+            unsent = message
+            draft = ""
+        }
+        isRestoredUnsent = unsent.map { $0.isSeparate || isInComposer($0) } ?? false
+        Task { await decodeThumbnails() }
+    }
+
+    /// An earlier draft that could not be read before can be now, or nothing was there.
+    private func merged() {
+        guard let drafts = host.drafts, let draftKey else { return }
+        rewrites += 1
+        compose(drafts.draft(of: draftKey), from: drafts, of: draftKey)
+    }
+
+    private func removed(_ photo: SavedDraft.Photo) {
+        photos.removeAll { $0.id == photo.id }
+        removedPhotos.append(photo.name)
+    }
+
+    /// What was lost of the draft and why, until the person dismisses it.
+    var losses: [String] {
+        var losses: [String] = []
+        if !removedPhotos.isEmpty {
+            losses.append("Removed to make room for newer unsent photos: \(removedPhotos.formatted(.list(type: .and)))")
+        }
+        if !lostPhotos.isEmpty { losses.append("Couldn't read \(lostPhotos.formatted(.list(type: .and)))") }
+        if hasLostDraft { losses.append("Removed to make room: an earlier draft this version couldn't read") }
+        return losses
+    }
+
+    func dismissLosses() {
+        removedPhotos = []
+        lostPhotos = []
+        hasLostDraft = false
+        if let draftKey { host.drafts?.forgetRemovedAside(of: draftKey) }
+        save()
+    }
+
+    private func decodeThumbnails() async {
+        for photo in photos where photo.thumbnail == nil {
+            let data = photo.upload.data
+            let thumbnail = await Task.detached { Photo.thumbnail(of: data) }.value
+            if let thumbnail, let index = photos.firstIndex(where: { $0.id == photo.id }) { photos[index].thumbnail = thumbnail }
+        }
+    }
+
+    /// What was added to the composer while the message was on its way: all of it when the message
+    /// is no longer at its start.
+    private func draft(without message: UnsentMessage) -> String {
+        guard !message.body.isEmpty, body.hasPrefix(message.body) else { return draft }
+        return body.dropFirst(message.body.count).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Changes the composer's text other than by typing.
+    private func rewrite(_ text: String) {
+        guard text != draft else { return }
+        rewrites += 1
+        draft = text
     }
 
     /// Fetches the thumbnail of an image on the host, a sent attachment or a linked file, from a
@@ -351,8 +711,9 @@ final class ProjectChat {
     }
 
     private func update(_ upload: Upload) {
-        guard let index = photos.firstIndex(where: { $0.id == upload.id }) else { return }
+        guard let index = photos.firstIndex(where: { $0.upload.id == upload.id }) else { return }
         photos[index].upload = upload
+        save()
     }
 
     /// The page of messages before the oldest loaded one, added above it.
@@ -406,6 +767,7 @@ final class ProjectChat {
             hasEarlier = page.count == pageSize
         }
         newestPaged = page.last?.sequence
+        if !isSending { settleIfStored() }
     }
 
     /// Only the steps changed since the turn last read, merged into it. A failed read waits for

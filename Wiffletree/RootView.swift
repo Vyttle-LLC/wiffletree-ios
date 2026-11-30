@@ -31,7 +31,10 @@ struct RootView: View {
             terminals.connected(to: ids)
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { app.returnedToForeground() }
+            if phase == .active { app.returnedToForeground() } else { app.leftForeground() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+            app.protectedDataBecameAvailable()
         }
     }
 }

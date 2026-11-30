@@ -18,6 +18,11 @@ final class LiveHost: Identifiable {
     private(set) var snapshotAt: Date?
     /// When this iPhone last had a connection to the host.
     private(set) var lastSeen: Date?
+    /// Where what is written for the host is kept; nil for the demo, which keeps it in memory, and
+    /// once the host is stopped, so nothing is written for a host that was removed.
+    @ObservationIgnored private(set) var drafts: DraftStore?
+    /// `stop()` ended the connection for good: nothing more is sent to the host.
+    @ObservationIgnored private(set) var isStopped = false
     /// Why the last try failed, until a try connects.
     private(set) var lastFailure: ConnectionError?
 
@@ -42,6 +47,7 @@ final class LiveHost: Identifiable {
         id: HostID,
         paired: PairedHost?,
         lastSeen: Date?,
+        drafts: DraftStore? = nil,
         connect: @escaping () throws -> any HostConnection,
         reload: @escaping () -> PairedHost? = { nil },
         now: @escaping () -> Date = Date.init,
@@ -51,6 +57,7 @@ final class LiveHost: Identifiable {
         self.id = id
         self.paired = paired
         self.lastSeen = lastSeen
+        self.drafts = drafts
         self.connect = connect
         self.reload = reload
         self.now = now
@@ -146,6 +153,9 @@ final class LiveHost: Identifiable {
         disconnect()
         // Each conversation holds its host, so the host lets them go.
         chats = [:]
+        isStopped = true
+        if let paired { drafts?.stopObserving(paired.id) }
+        drafts = nil
     }
 
     private func disconnect() {

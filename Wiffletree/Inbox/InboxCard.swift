@@ -6,8 +6,11 @@ import WiffletreeDesignSystem
 struct InboxCard: View {
     let item: InboxItem
     let model: InboxModel
-    @State private var ownWords = ""
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var ownWords: Binding<String> {
+        Binding(get: { model.ownWords(for: item) }, set: { model.setOwnWords($0, for: item) })
+    }
 
     private var isSending: Bool { model.sending.contains(item.id) }
 
@@ -48,6 +51,25 @@ struct InboxCard: View {
                 .foregroundStyle(Tidal.subtle)
                 .padding(.top, 8)
             }
+            if let answer = model.unsentAnswer(to: item) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("Not sent: \(title(of: answer))")
+                        .foregroundStyle(Tidal.subtle)
+                    Spacer(minLength: 8)
+                    Button("Send") { Task { await model.sendUnsent(item) } }
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Tidal.accent)
+                        .buttonStyle(.borderless)
+                        .disabled(model.unsentBlock != nil)
+                }
+                .font(.footnote)
+                .padding(.top, 8)
+                if let block = model.unsentBlock {
+                    Text(block)
+                        .font(.footnote)
+                        .foregroundStyle(Tidal.subtle)
+                }
+            }
             if let error = model.errors[item.id] {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .labelStyle(.tight)
@@ -60,6 +82,12 @@ struct InboxCard: View {
         // and cuts those whose share is too small, and the row then shrinks to what is left.
         .fixedSize(horizontal: false, vertical: true)
         .card()
+    }
+
+    /// An answer in the words of the button that sent it, or else as it is.
+    private func title(of answer: String) -> String {
+        if item.isQuestion { return answer }
+        return answer == InboxModel.approved ? item.approveTitle : "Deny"
     }
 
     @ViewBuilder
@@ -101,7 +129,7 @@ struct InboxCard: View {
         HStack(spacing: 8) {
             TextField(
                 "Answer in your own words",
-                text: $ownWords,
+                text: ownWords,
                 prompt: Text("Answer in your own words…").foregroundStyle(Tidal.accent),
                 axis: .vertical
             )
@@ -109,7 +137,7 @@ struct InboxCard: View {
                 .foregroundStyle(Tidal.text)
                 // The prompt wraps only into the lines the empty field has.
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3... : 1...)
-            if !ownWords.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if !ownWords.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Button("Send", systemImage: "arrow.up.circle.fill", action: sendOwnWords)
                     .labelStyle(.iconOnly)
                     .font(.title2)
@@ -122,7 +150,7 @@ struct InboxCard: View {
     }
 
     private func sendOwnWords() {
-        let words = ownWords
+        let words = ownWords.wrappedValue
         Task { await model.answer(item, with: words) }
     }
 }

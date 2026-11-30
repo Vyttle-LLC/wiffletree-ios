@@ -277,16 +277,14 @@ final class ProjectChat {
     /// draft's last block already asks it. A message there that may have arrived is kept apart, so
     /// it doesn't go again with the question.
     func addToDraft(_ question: String) {
-        if body.isEmpty {
+        guard body.components(separatedBy: "\n\n").last?.contains(question) != true else { return }
+        // Its words may be none, when it is only photos.
+        if !isSending, var message = unsent, message.mayBeStored, isInComposer(message) {
+            message.isSeparate = true
+            unsent = message
             rewrite(question)
-        } else if body.components(separatedBy: "\n\n").last?.contains(question) != true {
-            if !isSending, var message = unsent, message.mayBeStored, isInComposer(message) {
-                message.isSeparate = true
-                unsent = message
-                rewrite(question)
-            } else {
-                rewrite("\(draft)\n\n\(question)")
-            }
+        } else {
+            rewrite(body.isEmpty ? question : "\(draft)\n\n\(question)")
         }
     }
 

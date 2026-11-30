@@ -834,23 +834,80 @@ struct DraftTests {
         #expect(mac.posted == ["Sent", question], "each once, and neither within the other")
     }
 
-    @Test(arguments: [false, true])
-    func aQuestionAddedBesideAMessageThatMayHaveArrivedGoesByItself(relaunches: Bool) async throws {
-        mac.failSend(.replyLost)
+    struct Sent: Sendable {
+        let text: String
+        let photos: Int
+    }
+
+    /// What happens before the question is added.
+    enum Meanwhile: CaseIterable {
+        case nothing, relaunch
+    }
+
+    private nonisolated static let sentMessages: [Sent] = [Sent(text: "Sent", photos: 0), Sent(text: "", photos: 2), Sent(text: "Sent", photos: 1)]
+
+    /// Sends the message, losing the reply, and adds the question beside it.
+    private func askBeside(_ sent: Sent, after meanwhile: Meanwhile, fault: MessageHost.Fault = .replyLost) async throws -> ProjectChat {
+        mac.failSend(fault)
         var chat = try await phone.launch().chat(of: "p")
-        chat.draft = "Sent"
+        chat.draft = sent.text
+        for _ in 0..<sent.photos { chat.attach(try photo(side: 50)) }
         await chat.send()
         mac.fail(nil)
-        if relaunches { chat = try await phone.relaunch().chat(of: "p") }
+        if meanwhile == .relaunch { chat = try await phone.leaveAndRelaunch().chat(of: "p") }
         chat.addToDraft(question)
-        #expect(chat.separateUnsent?.body == "Sent")
+        return chat
+    }
+
+    @Test(arguments: sentMessages, Meanwhile.allCases)
+    func aQuestionAddedBesideAMessageThatMayHaveArrivedGoesByItself(sent: Sent, meanwhile: Meanwhile) async throws {
+        var chat = try await askBeside(sent, after: meanwhile)
+        #expect(chat.separateUnsent?.body == sent.text)
+        #expect(chat.separateUnsent?.uploads.count == sent.photos)
         #expect(chat.draft == question)
+        #expect(chat.composerPhotos.isEmpty)
         #expect(mac.sends.count == 1)
         chat = try await phone.leaveAndRelaunch().chat(of: "p")
         #expect(chat.draft == question)
         await chat.send()
+        #expect(chat.draft == question && chat.photos.isEmpty)
         await chat.send()
-        #expect(mac.posted == ["Sent", question])
+        #expect(mac.posted == [sent.text, question])
+        #expect(mac.sends.last?.uploads == [])
+        #expect(Set(mac.sends.flatMap(\.uploads)).count == sent.photos, "each photo once")
+    }
+
+    /// Opening the chat, as Ask does, loads the page that shows the message.
+    @Test(arguments: sentMessages, Meanwhile.allCases)
+    func aQuestionBesideAMessageThatTurnsOutStoredIsAllThatIsLeft(sent: Sent, meanwhile: Meanwhile) async throws {
+        let chat = try await askBeside(sent, after: meanwhile)
+        await chat.reloadAll()
+        #expect(chat.separateUnsent == nil)
+        #expect(chat.draft == question)
+        #expect(chat.photos.isEmpty)
+        await chat.send()
+        #expect(mac.posted == [sent.text, question])
+        #expect(mac.sends.last?.uploads == [])
+        #expect(Set(mac.sends.flatMap(\.uploads)).count == sent.photos)
+    }
+
+    @Test func aQuestionAddedToPhotosThatCertainlyDidNotArriveGoesWithThem() async throws {
+        let chat = try await askBeside(Sent(text: "", photos: 1), after: .nothing, fault: .notSent)
+        #expect(chat.separateUnsent == nil)
+        #expect(chat.draft == question && chat.composerPhotos.count == 1)
+        await chat.send()
+        #expect(mac.posted == [question])
+        #expect(mac.sends.last?.uploads.count == 1)
+    }
+
+    @Test func aQuestionAddedToPhotosNeverSentGoesWithThem() async throws {
+        let chat = try await phone.launch().chat(of: "p")
+        chat.attach(try photo(side: 50))
+        chat.addToDraft(question)
+        #expect(chat.separateUnsent == nil)
+        await chat.send()
+        #expect(mac.posted == [question])
+        #expect(mac.sends.last?.uploads.count == 1)
     }
 
     @Test func aQuestionAddedAfterASendThatCertainlyDidNotArriveJoinsIt() async throws {

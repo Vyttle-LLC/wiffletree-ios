@@ -8,7 +8,6 @@
 .group-head { padding: 14px 20px 6px; display: flex; align-items: baseline; gap: 8px; font-size: 17px; font-weight: 600; }
 .group-head:first-child { padding-top: 4px; }
 .group-head .n { color: var(--subtle); font-weight: 400; font-size: 15px; }
-.group-note { margin: -2px 20px 8px; font-size: 13px; line-height: 1.4; color: var(--subtle); }
 
 /* The list's own line, and the way to what it leaves out. */
 .list-line { margin: 10px 20px 0; font-size: 13px; line-height: 1.4; color: var(--subtle); }

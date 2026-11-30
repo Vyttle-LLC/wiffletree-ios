@@ -59,7 +59,8 @@ final class HumanMerges {
         let now = now()
         return HumanMergeList.Input(
             snapshot: host.snapshot, asOf: host.snapshotAt, hostName: host.name, isConnected: host.isConnected,
-            hasControl: host.level == .control, now: now, time: Self.time(now: now)
+            isStopped: host.connectionNotice?.isRetrying == false, hasControl: host.level == .control, now: now,
+            time: Self.time(now: now)
         )
     }
 

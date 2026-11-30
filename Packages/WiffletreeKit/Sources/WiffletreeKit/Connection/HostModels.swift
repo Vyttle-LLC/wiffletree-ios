@@ -116,10 +116,8 @@ public struct MeFacts: Decodable, Sendable {
 /// An open pull request only the human can merge.
 public struct HumanMerge: Decodable, Sendable {
     public let ticketID: String
-    public let number: Int
-    public let base: String
 
-    private enum CodingKeys: String, CodingKey { case ticketID = "ticketId", number, base }
+    private enum CodingKeys: String, CodingKey { case ticketID = "ticketId" }
 }
 
 /// A repository's latest check on GitHub. The host sets it before it saves any pull request, so
@@ -473,10 +471,8 @@ public struct Ticket: Decodable, Identifiable, Sendable {
 
 /// The PR keeper's record of a ticket's branch, in part.
 public struct Keeper: Decodable, Sendable {
-    /// Commits it took from GitHub that no review has checked.
-    public struct Unreviewed: Decodable, Sendable {
-        public let commits: Int
-    }
+    /// There when it took commits from GitHub that no review has checked.
+    public struct Unreviewed: Decodable, Sendable {}
 
     /// A try at a conflict or failed checks.
     public struct Try: Decodable, Sendable {

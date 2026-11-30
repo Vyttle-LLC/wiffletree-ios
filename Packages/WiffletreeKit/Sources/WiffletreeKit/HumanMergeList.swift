@@ -13,6 +13,9 @@ public struct HumanMergeList: Equatable, Sendable {
         public var asOf: Date?
         public var hostName: String
         public var isConnected: Bool
+        /// The connection stopped for good, which the Inbox's banner says as "Not connected"
+        /// before the first snapshot.
+        public var isStopped: Bool
         /// Whether the host lets this iPhone send messages.
         public var hasControl: Bool
         public var now: Date
@@ -20,13 +23,14 @@ public struct HumanMergeList: Equatable, Sendable {
         public var time: @Sendable (Date) -> String
 
         public init(
-            snapshot: Snapshot?, asOf: Date?, hostName: String, isConnected: Bool, hasControl: Bool, now: Date,
-            time: @escaping @Sendable (Date) -> String
+            snapshot: Snapshot?, asOf: Date?, hostName: String, isConnected: Bool, isStopped: Bool = false, hasControl: Bool,
+            now: Date, time: @escaping @Sendable (Date) -> String
         ) {
             self.snapshot = snapshot
             self.asOf = asOf
             self.hostName = hostName
             self.isConnected = isConnected
+            self.isStopped = isStopped
             self.hasControl = hasControl
             self.now = now
             self.time = time
@@ -72,7 +76,7 @@ public struct HumanMergeList: Equatable, Sendable {
         guard let snapshot = input.snapshot else {
             let line = "Pull requests not known until \(input.hostName) answers."
             rows = []
-            note = line
+            note = input.isStopped ? nil : line
             home = line
             // An empty snapshot gives the sheet's words with no count or name.
             leftOut = [
@@ -153,11 +157,15 @@ enum RepositoryFreshness: Equatable {
 
     /// A check older than this says that its repository's pull requests are old.
     static let limit: TimeInterval = 10 * 60
+    /// How far ahead of this iPhone's clock a check still counts as just now.
+    static let clockTolerance: TimeInterval = 60
 
     init(of repositoryID: String, in snapshot: Snapshot, at now: Date) {
         guard let checks = snapshot.pullRequestChecks else { self = .notSaid; return }
         guard let check = checks.first(where: { $0.repositoryID == repositoryID }) else { self = .notChecked; return }
-        let checkedAt = check.checkedAt.map(Date.init(milliseconds:))
+        let checkedAt = check.checkedAt.map(Date.init(milliseconds:)).map { date in
+            date.timeIntervalSince(now) <= Self.clockTolerance ? min(date, now) : date
+        }
         if !check.watched {
             self = .notOnGitHub
         } else if let error = check.error {

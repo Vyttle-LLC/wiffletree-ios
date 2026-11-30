@@ -415,13 +415,23 @@ struct HumanMergeListUncheckedTests {
         #expect(list.reasons == ["Studio Mac hasn't checked tidepool since it started."])
     }
 
-    @Test func aClockAheadOfThePhoneHidesItsRows() throws {
+    /// Two clocks are rarely the same to the second; further apart, they say nothing.
+    @Test(arguments: [(59.0, true), (60.0, true), (61.0, false)] as [(Double, Bool)])
+    func aCheckUpToAMinuteAheadOfThePhoneWasJustNow(seconds: Double, counts: Bool) throws {
         var world = World(tickets: one)
-        world.checks = [World.check("tidepool", minutesAgo: -1)]
+        world.checks = [World.check("tidepool", minutesAgo: -seconds / 60)]
         let list = try world.list()
-        #expect(list.rows.isEmpty)
-        #expect(list.note == "Pull requests not checked.")
-        #expect(list.reasons == ["Studio Mac's clock is ahead of this iPhone's, so when it checked tidepool isn't known."])
+        #expect(list.rows.map(\.number) == (counts ? [221] : []))
+        #expect(list.note == (counts ? nil : "Pull requests not checked."))
+        #expect(list.reasons == (counts ? [] : ["Studio Mac's clock is ahead of this iPhone's, so when it checked tidepool isn't known."]))
+    }
+
+    @Test func aFailedChecksLastGoodOneJustAheadWasJustNowToo() throws {
+        var world = World(tickets: one)
+        world.checks = [World.check("tidepool", minutesAgo: -0.5, error: "no")]
+        let list = try world.list()
+        #expect(list.note == "Pull requests not checked since 9:41.")
+        #expect(list.reasons.contains("It last worked at 9:41 (less than 1 min ago)."))
     }
 
     /// A host from before these fields: the snapshot has none of them.
@@ -554,7 +564,17 @@ struct HumanMergeListUncheckedTests {
         ])
     }
 
-    @Test(arguments: [(59.0, "less than 1 min ago"), (60, "1 min ago"), (3599, "59 min ago"), (3600, "1 h ago"), (172_799, "47 h ago"), (172_800, "2 days ago")] as [(Double, String)])
+    /// The Inbox's banner says "Not connected" then, so the list's line would say it again.
+    @Test func beforeASnapshotAStoppedConnectionLeavesTheLineToTheBanner() throws {
+        var input = try World(tickets: one).input(snapshot: false)
+        let waiting = HumanMergeList(input)
+        input.isStopped = true
+        let stopped = HumanMergeList(input)
+        #expect(stopped.note == nil)
+        #expect(stopped.leftOut == waiting.leftOut)
+    }
+
+    @Test(arguments: [(59.0, "less than 1 min ago"),(60, "1 min ago"), (3599, "59 min ago"), (3600, "1 h ago"), (172_799, "47 h ago"), (172_800, "2 days ago")] as [(Double, String)])
     func agesAreInWholeUnits(seconds: Double, words: String) {
         #expect(HumanMergeList.age(of: World.now.addingTimeInterval(-seconds), at: World.now) == words)
     }

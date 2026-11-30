@@ -556,9 +556,76 @@ struct AskCoordinatorTests {
     }
 }
 
+/// What a window's pixels read.
+@MainActor
+private func text(in window: UIWindow) throws -> String {
+    let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+        window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+    }
+    let request = VNRecognizeTextRequest()
+    request.usesLanguageCorrection = false
+    try VNImageRequestHandler(cgImage: try #require(image.cgImage)).perform([request])
+    return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+}
+
+/// A check ages while nothing the screen observes changes. It waits for the row's own half minute.
+@MainActor
+@Suite(.timeLimit(.minutes(2)))
+struct HomeRowFollowsTimeTests {
+    @MainActor
+    private final class Later {
+        var minutes = 0.0
+    }
+
+    @Test func homeStopsCountingAPullRequestOnceItsCheckIsOld() async throws {
+        let setup = try Setup()
+        try await setup.connect()
+        let later = Later()
+        let merges = HumanMerges(host: setup.host, now: { Date().addingTimeInterval(later.minutes * 60) })
+        let app = AppModel(.init(
+            store: InMemoryPairedHostStore([]), preferences: Preferences(UserDefaults(suiteName: "tests.\(UUID())")!),
+            connect: { _ in FakeConnection() }, demo: { DemoHostConnection() }, pair: { _ in .fake("Studio Mac") },
+            deviceName: "Test iPhone"
+        ))
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(
+            rootView: ProjectsTab(terminals: Terminals(deviceID: { nil }), path: .constant([]))
+                .environment(app).environment(setup.host).environment(merges))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(try text(in: window).contains("1 only you can merge"))
+
+        let snapshots = setup.connection.snapshots
+        later.minutes = 11
+        var shown = try text(in: window)
+        for _ in 0..<40 where shown.contains("only you can merge") {
+            try await Task.sleep(for: .seconds(1))
+            shown = try text(in: window)
+        }
+        #expect(!shown.contains("only you can merge"))
+        #expect(shown.contains("not checked since"))
+        // Nothing arrived from the host to cause it.
+        #expect(setup.connection.snapshots == snapshots)
+    }
+}
+
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct QuietRowTests {
+    /// Before a first snapshot, the Inbox's banner says "Not connected" once the connection has
+    /// stopped, so the list says nothing of its own then.
+    @Test(arguments: [true, false])
+    func theBannersNotConnectedIsNotSaidAgain(hasStopped: Bool) async throws {
+        let setup = try Setup()
+        setup.connection.yield(hasStopped ? .failed(.closed) : .waiting(attempt: 1, error: .closed))
+        try await eventually { setup.host.lastFailure != nil }
+        #expect(setup.host.snapshot == nil)
+        #expect(setup.host.connectionNotice?.text.hasPrefix("Not connected") == hasStopped)
+        #expect(setup.merges.list.note == (hasStopped ? nil : "Pull requests not known until Demo Mac answers."))
+    }
+
     @Test func pullRequestsAddToNoBadgeAndNoCard() async throws {
         let setup = try Setup()
         try await setup.connect()

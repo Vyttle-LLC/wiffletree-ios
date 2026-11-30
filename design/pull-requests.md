@@ -53,13 +53,13 @@ The time is the oldest of their last checks that worked. When any of them has no
 | The check failed | As above | That it failed, when it last worked and tries again, and its answer |
 | Over 10 minutes old without an error, such as a GitHub rate limit | As above | When it was last checked |
 | No check since the host started | No time | That it hasn't checked since it started |
-| The Mac's clock seems to be ahead of the phone's | No time | That the clock is ahead |
+| The check is more than a minute ahead of the phone's clock | No time | That the clock is ahead |
 | A host too old to say | No time | That its version doesn't say |
 | Not on GitHub | None: it is never checked | That it isn't on GitHub |
 | The phone is disconnected | The Inbox's "Not connected" notice; on Home, "Pull requests not checked: not connected." | That it isn't connected |
-| No snapshot yet | "Pull requests not known until Studio Mac answers." | That it hasn't answered |
+| No snapshot yet | "Pull requests not known until Studio Mac answers."; none once the Inbox's banner says "Not connected" | That it hasn't answered |
 
-**The check time is the repository's.** It never stands on a row and never makes anything ready. A fresh check doesn't prove a fresh read, and the sheet says so. Times compare the host's clock with the phone's.
+**The check time is the repository's.** It never stands on a row and never makes anything ready. A fresh check doesn't prove a fresh read, and the sheet says so. Times compare the host's clock with the phone's, and two clocks are rarely the same to the second, so a check up to a minute ahead counts as just now.
 
 In part B, ready is taken away, with Merge and its place in the Inbox and the badge, whenever a pull request's own read isn't fresh.
 

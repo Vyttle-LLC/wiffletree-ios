@@ -449,12 +449,17 @@ final class ProjectChat {
     /// was typed or attached since.
     private func settle(_ sent: Message) {
         guard let message = unsent else { return }
-        let sentPhotos = message.uploads.compactMap { id in photos.first { $0.upload.id == id } }
-        // One not decoded yet is fetched from the host instead.
-        for case let (thumbnail?, attachment) in zip(sentPhotos.map(\.thumbnail), sent.attachments) { keep(thumbnail, of: attachment.path) }
-        // One edited since it failed is a message of its own, and stays whole.
-        if !message.isSeparate, isSending || body == message.body { rewrite(draft(without: message)) }
-        photos.removeAll { message.uploads.contains($0.upload.id) }
+        let thumbnails = message.uploads.map { id in photos.first { $0.upload.id == id }?.thumbnail }
+        // One not decoded yet, or removed since, is fetched from the host instead.
+        for case let (thumbnail?, attachment) in zip(thumbnails, sent.attachments) { keep(thumbnail, of: attachment.path) }
+        if message.isSeparate || isSending || isInComposer(message) {
+            if !message.isSeparate { rewrite(draft(without: message)) }
+            photos.removeAll { message.uploads.contains($0.upload.id) }
+        } else {
+            // One edited since it failed is a message of its own, and stays whole. The host has used
+            // up the uploads its photos had.
+            renewUploads(message.uploads)
+        }
         if photos.isEmpty { photosNamed = 0 }
         unsent = nil
         sendFailure = nil

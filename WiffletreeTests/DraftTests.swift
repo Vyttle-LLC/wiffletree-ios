@@ -876,6 +876,66 @@ struct DraftTests {
         #expect(chat.draft == "Ship it tomorrow")
     }
 
+    enum Edit: CaseIterable {
+        case text, photoAdded, firstPhotoRemoved, lastPhotoRemoved, textRemoved
+    }
+
+    @Test(arguments: Edit.allCases, [false, true])
+    func anEditedMessageKeepsItsPhotosWhenTheSentOneTurnsOutStored(edit: Edit, relaunches: Bool) async throws {
+        mac.failSend(.replyLost)
+        var chat = try await phone.launch().chat(of: "p")
+        let attached: [Photo] = try (0..<3).map { _ in try photo(side: 50) }
+        chat.draft = "Look"
+        chat.attach(attached[0])
+        chat.attach(attached[1])
+        await chat.send()
+        mac.fail(nil)
+        let ids = chat.photos.map(\.id)
+        switch edit {
+        case .text: chat.draft = "Look at the left one"
+        case .photoAdded: chat.attach(attached[2])
+        case .firstPhotoRemoved: chat.remove(ids[0])
+        case .lastPhotoRemoved: chat.remove(ids[1])
+        case .textRemoved: chat.draft = ""
+        }
+        let (text, photos) = (chat.draft, chat.photos.map(\.upload.data))
+        if relaunches {
+            chat = try await phone.leaveAndRelaunch().chat(of: "p")
+            try await eventually { chat.photos.allSatisfy { $0.thumbnail != nil } }
+        }
+        await chat.reloadAll()
+        #expect(mac.posted == ["Look"])
+        #expect(chat.draft == text)
+        #expect(chat.photos.map(\.upload.data) == photos)
+        #expect(chat.separateUnsent == nil && !chat.isRestoredUnsent && chat.sendFailure == nil)
+        let shown = try #require(chat.messages.last?.attachments.map { chat.thumbnails[$0.path] != nil })
+        #expect(shown == [edit != .firstPhotoRemoved, edit != .lastPhotoRemoved], "each photo under its own attachment")
+
+        // It is still there after another relaunch, and goes as a message of its own.
+        let later = try await phone.leaveAndRelaunch().chat(of: "p")
+        #expect(later.draft == text)
+        #expect(later.photos.map(\.upload.data) == photos)
+        #expect(later.losses.isEmpty)
+        await later.send()
+        #expect(later.sendFailure == nil)
+        #expect(mac.posted == ["Look", text])
+        #expect(mac.sends.last?.uploads.count == photos.count)
+        #expect(Set(mac.sends.flatMap(\.uploads)).count == 2 + photos.count, "under uploads of their own")
+        #expect(mac.sends.count == 2)
+    }
+
+    @Test func anUneditedMessageGoesWithItsPhotosWhenItTurnsOutStored() async throws {
+        mac.failSend(.replyLost)
+        let chat = try await phone.launch().chat(of: "p")
+        chat.draft = "Look"
+        chat.attach(try photo(side: 50))
+        await chat.send()
+        mac.fail(nil)
+        await chat.reloadAll()
+        #expect(chat.draft.isEmpty && chat.photos.isEmpty)
+        try await eventually { phone.files.isEmpty }
+    }
+
     @Test func aNextMessageThatBeginsLikeTheOneSentStaysWhole() async throws {
         let chat = try await sendPhotoThenType()
         chat.draft = ""

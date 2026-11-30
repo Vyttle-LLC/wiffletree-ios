@@ -15,7 +15,7 @@ Ship in this order:
 ## Rules for the words
 
 - **Host's words** are fixed sentences chosen by a stored fact, all listed [below](#every-fixed-sentence). They may contain numbers, owners, repositories and branches, shown as data. A publish, merge or retarget always names its repository, and whether it's public, outside Details. A push says how many commits it sends, from the host's own count, so the wrong size below must be fixed first. Nothing is worked out by reading a prompt, a title or a brief.
-- **Agents' words** are ticket and pull request titles, descriptions, waivers, findings, reasons for a repository, notes, questions with their choices, and a permission's tool name and input. Each is plain text in the marked block, with who wrote it where that is stored: a title or description by `request.caller`'s role, a repository's reason, a question with its choices and a permission by the item's session. A ticket's title, a finding, a waiver and a parent's note say "an agent's words": their writer isn't stored, or only a verifier's name is. They have control and bidirectional characters removed as for device names. The ask never contains a title.
+- **Agents' words** are ticket and pull request titles, descriptions, waivers, findings, reasons for a repository with its name, path and origin, notes with the parent project's name, questions with their choices, and a permission's tool name and input. Each is plain text in the marked block, with who wrote it where that is stored: a title or description by `request.caller`'s role, a repository's reason, a question with its choices and a permission by the item's session. A ticket's title, a finding, a waiver and a parent's note say "an agent's words": their writer isn't stored, or only a verifier's name is. They have control and bidirectional characters removed as for device names. The ask never contains a title.
 - **No stored sentence says in plain words what a change does.** The ticket has a title and a long brief, the request a title and a description. The card quotes the two titles. Taking the brief's first sentence would be parsing prose.
 - Deny's button says what it refuses, and the answer sent is still `denied`. After a publish, merge or repository request is denied the agent is told not to do it another way, and a new call asks again; the card only says the second part. A retarget says only that nothing changed. Nothing stops an agent from asking again at once.
 
@@ -129,8 +129,8 @@ A sentence is shown only while its facts are known and true; otherwise it is lef
 | `Merge #{n} into {base}?` | merge; otherwise |
 | `Only you can merge #{n} now` | merge; `ProtectedBranches` protects its base |
 | `Answer an {role}’s request for permission?` | a permission; the session's role |
-| `Add {name} to this project?` | `repository_request` with a `repository_id` |
-| `Add {path} to the workspace and this project?` | the same without one |
+| `Add a repository to this project?` | `repository_request` with a `repository_id`. Its name is in a marked block: it can come from a folder |
+| `Add a folder to the workspace and this project?` | the same without one. The path and origin are in a marked block: an agent can make and name the folder |
 | `Allow UI evaluators in this project?` | an evaluation allow card |
 | `Let an evaluator use your screen now?` | an evaluation start card |
 | `The coordinator asks you a question` | `ask_user`; the session is a coordinator |
@@ -153,7 +153,7 @@ A sentence is shown only while its facts are known and true; otherwise it is lef
 | `Wiffletree asks before it opens another for the same ticket.` | EndedPullRequest |
 | `The review ended blocked.` | a merge; the outcome is blocked. In `body` for any publish whose reason isn't the review |
 | `A merge then needs you even when it’s waived.` | the same; `coordinator_waiver` isn't empty |
-| `It has {n} commits no review checked.` | a merge; `unreviewed` isn't empty |
+| `It has {n} commits no review checked.` | a merge that isn't blocked; `unreviewed` isn't empty. In `body` for a blocked merge, and for a publish with a blocked review and any reason, when `request.waived.commits` isn't empty |
 | `{base} is protected, and Wiffletree never merges into a protected branch.` | m3 |
 | `{base} is protected: it’s this repository’s base.` | a retarget's `asks`, the host's own sentence, for this and its other causes |
 | `It asked Wiffletree for your permission.` | a permission |
@@ -162,7 +162,7 @@ A sentence is shown only while its facts are known and true; otherwise it is lef
 | `The coordinator wants to start one, on {provider}.` | a run waits for the answer. Several: "some" and no provider |
 | `This project has no answer yet.` | `evaluator_permission` is unset |
 | `A full-desktop run is next in line, and nothing touches your screen until you say so.` | the run holds the screen and has no session |
-| `Its parent project {name} sent it on to you.` | `route` is escalated |
+| `Its parent project sent it on to you.` | `route` is escalated. The project's name is in the note's marked block: a coordinator can name a project |
 | `A provider process from an interrupted turn still runs on your Mac.` | the record is the provider's and hasn't ended. Other process: "A process from its work still runs on your Mac." |
 | `The agent starts no turn while it runs.` | the record is the provider's |
 | `Wiffletree tells you every {n} turns.` | `checkin_human_turns` |
@@ -180,7 +180,8 @@ A sentence is shown only while its facts are known and true; otherwise it is lef
 | `Anyone can read {repo}.` | facts say public |
 | `{repo} is private.` | facts say it isn't public. No facts: "Whether {repo} is public isn't known." |
 | `First push by Wiffletree for this ticket.` | `pushed` and `pull_request` are empty. An agent may have pushed the branch itself, so it doesn't say the branch isn't there |
-| `{base} is protected, so afterwards only you can merge #{n}.` | a move; `ProtectedBranches` protects the new base |
+| `{base} is protected, so afterwards only you can merge #{n}.` | a retarget, or any publish with `request.retargets`, blocked review or not; `ProtectedBranches` protects the new base |
+| `It moves #{n} from {base} to {base}.` | a publish with `request.retargets` whose ask doesn't name both bases: an edit of words too, or a blocked review. `pull_request.base` and `request.base` |
 | `Not known: why #{n} went there, or whether {base} already has this change.` | EndedPullRequest; merged elsewhere; nothing stores either |
 | `Not known: whether {base} already has this change.` | merged into the same base |
 | `Not known: who closed #{n}, or why.` | closed |
@@ -193,7 +194,6 @@ A sentence is shown only while its facts are known and true; otherwise it is lef
 | `This project’s agents can use it at once.` | a repository request; always true of adding one |
 | `No Space lists it.` | no Space's list names its identity; else "{Space} lists it." |
 | `It wasn’t in Wiffletree when it was asked for.` | no `repository_id` |
-| `Its origin is {repo}.` | `identity` is set |
 | `Kept until you change it or close the project.` | evaluators; always true |
 | `A coordinator can’t change it.` | evaluators; always true |
 | `It may use {app}, {reason}.` | `sensitive_app` of one of `run.apps`, one line each, in the host's words |
@@ -220,7 +220,9 @@ A sentence is shown only while its facts are known and true; otherwise it is lef
 | `pushes {n} commits, {n} files since its base and opens a pull request into {base}, without asking again.` | BlockedReview; `title` is set and no open pull request |
 | `opens one from the branch on GitHub.` | step is open |
 | `posts the title and description.` | step is open |
-| `replaces both on GitHub.` | an edit of both; "it" for one |
+| `replaces the {fields} on GitHub.` | an edit of words; the title, the description or both, by which are set |
+| `#{n} opens into {base} from then on.` | the same cases as "It moves #{n}" |
+| `leaves #{n}’s words and base alone.` | an edit of words and base |
 | `opens #{n} into {base} from then on.` | a move |
 | `Its reviews then compare with {base}.` | a retarget, which also sets the ticket's base |
 | `Nothing is merged.` | every publish and retarget; the host merges only in a merge |

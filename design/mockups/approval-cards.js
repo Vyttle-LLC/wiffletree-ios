@@ -83,8 +83,18 @@ const ITEMS = {
     card: {
       revision: '1', kind: 'publish', ask: 'Change the title and description of #221 in harbor-labs/tidepool?', why: NOT_ALLOWED,
       body: [ticket('Store alert thresholds per station'), prTitle('implementer', 'New title'), PUBLIC, PASSED],
-      choices: [deny('Don’t change', 'leaves #221’s words alone. The branch on GitHub already has this commit. It can be asked again.'), approve('Update', 'replaces both on GitHub. Nothing is merged.')],
+      choices: [deny('Don’t change', 'leaves #221’s words alone. The branch on GitHub already has this commit. It can be asked again.'), approve('Update', 'replaces the title and description on GitHub. Nothing is merged.')],
       read: reading('implementer', 'New description'), details: COMMIT,
+    },
+  },
+  editWordsAndBase: {
+    id: 'p13-edit-title-and-base', name: 'Edit of the title and the base · owner not allowed', project: 'Tide alerts', publishing: THRESHOLDS,
+    stored: 'request.ask is NotAllowed; request.title and retargets; pull_request.base and request.base; the protected branches',
+    card: {
+      revision: '1', kind: 'publish', ask: 'Change the title and base of #221 in harbor-labs/tidepool?', why: NOT_ALLOWED,
+      body: [ticket('Store alert thresholds per station'), prTitle('implementer', 'New title'), fact('caution', 'It moves #221 from tide-client to main. main is protected, so afterwards only you can merge #221.'), PUBLIC, PASSED],
+      choices: [deny('Don’t change', 'leaves #221’s words and base alone. The branch on GitHub already has this commit. It can be asked again.'), approve('Update', 'replaces the title on GitHub. #221 opens into main from then on. Nothing is merged.')],
+      details: COMMIT,
     },
   },
   pushAlways: {
@@ -149,21 +159,21 @@ const ITEMS = {
   },
   blockedEdit: {
     id: 'p10-blocked-edit', name: 'Blocked review · update to an open pull request', project: 'Tide alerts', publishing: THRESHOLDS,
-    stored: 'request.ask is BlockedReview; request.edits',
+    stored: 'request.ask is BlockedReview; request.edits and retargets; pull_request.base and request.base; the protected branches',
     card: {
       revision: '1', kind: 'publish', ask: 'Update #221 in harbor-labs/tidepool although the review ended blocked?', why: 'The review ended blocked and nothing waives it.',
-      body: [ticket('Store alert thresholds per station'), prTitle('implementer', 'New title'), fact('danger', '1 problem still open.'), DOUBLE, PUBLIC],
-      choices: [deny('Don’t update', 'sends nothing. #221 stays as it is. It can be asked again.'), approve('Update anyway', 'updates #221 to this commit: 2 commits, 3 files since the last push, and changes its title and description, without asking again. Nothing is merged.')],
+      body: [ticket('Store alert thresholds per station'), prTitle('implementer', 'New title'), fact('danger', '1 problem still open.'), DOUBLE, fact('caution', 'It moves #221 from tide-client to main. main is protected, so afterwards only you can merge #221.'), PUBLIC],
+      choices: [deny('Don’t update', 'sends nothing. #221 stays as it is. It can be asked again.'), approve('Update anyway', 'updates #221 to this commit: 2 commits, 3 files since the last push, and changes its title, description and base, without asking again. #221 opens into main from then on. Nothing is merged.')],
       read: reading('implementer', 'New description'), details: COMMIT,
     },
   },
   notAllowedBlocked: {
     id: 'p11-push-not-allowed-blocked', name: 'Owner not allowed, and the review ended blocked', project: 'Tide alerts', publishing: THRESHOLDS,
-    stored: 'request.ask is NotAllowed, which comes before the review; request.outcome is blocked',
+    stored: 'request.ask is NotAllowed, which comes before the review; request.outcome is blocked; request.waived and its commits',
     note: 'The reason is the owner, so each step still asks. The blocked review and its findings are risks here, and the same under Always ask first.',
     card: {
       revision: '1', kind: 'publish', ask: 'Push this ticket’s branch to harbor-labs/tidepool?', why: NOT_ALLOWED,
-      body: [ticket('Store alert thresholds per station'), fact('danger', 'The review ended blocked. 1 problem still open.'), DOUBLE, fact('caution', 'First push by Wiffletree for this ticket.'), PUBLIC],
+      body: [ticket('Store alert thresholds per station'), fact('danger', 'The review ended blocked. 1 problem still open. It has 2 commits no review checked.'), DOUBLE, words('agent', 'Waiver', 'Comments only: 1f09b2d, 7c31e0a.'), fact('caution', 'First push by Wiffletree for this ticket.'), PUBLIC],
       choices: [deny('Don’t push', 'sends nothing. It can be asked again.'), approve('Push once', 'puts the branch on GitHub at this commit: 12 commits, 9 files since its base. You’re asked again before a pull request opens.')],
       read: reading('implementer', 'Title and description to come'), details: COMMIT,
     },
@@ -236,8 +246,8 @@ const ITEMS = {
     id: 'o2-repository', name: 'Repository · already in the workspace', project: 'Station map',
     stored: 'repository_request; the Spaces’ lists; the item’s session',
     card: {
-      revision: '1', kind: 'repository', ask: 'Add lantern-co/tiles to this project?', why: 'This project’s coordinator asked for it.',
-      body: [words('coordinator', 'Reason', 'The map needs the tile server’s new route.'), fact('caution', 'This project’s agents can use it at once.'), fact('info', 'No Space lists it.')],
+      revision: '1', kind: 'repository', ask: 'Add a repository to this project?', why: 'This project’s coordinator asked for it.',
+      body: [words('coordinator', 'Repository it picked', 'lantern-co/tiles'), words('coordinator', 'Reason', 'The map needs the tile server’s new route.'), fact('caution', 'This project’s agents can use it at once.'), fact('info', 'No Space lists it.')],
       choices: [deny('Don’t add', 'changes nothing. It can be asked again.'), approve('Add', 'adds it to this project only. No Space’s list changes.')],
     },
   },
@@ -245,8 +255,8 @@ const ITEMS = {
     id: 'o3-repository-folder', name: 'Repository · a folder new to Wiffletree', project: 'Station map',
     stored: 'repository_request without a repository_id; its path and identity',
     card: {
-      revision: '1', kind: 'repository', ask: 'Add ~/code/tiles to the workspace and this project?', why: 'This project’s coordinator asked for it.',
-      body: [words('coordinator', 'Reason', 'The map needs the tile server’s new route.'), fact('caution', 'It wasn’t in Wiffletree when it was asked for. Its origin is lantern-co/tiles.'), fact('caution', 'This project’s agents can use it at once.')],
+      revision: '1', kind: 'repository', ask: 'Add a folder to the workspace and this project?', why: 'This project’s coordinator asked for it.',
+      body: [words('coordinator', 'Folder and origin it picked', '~/code/tiles\nlantern-co/tiles'), words('coordinator', 'Reason', 'The map needs the tile server’s new route.'), fact('caution', 'It wasn’t in Wiffletree when it was asked for.'), fact('caution', 'This project’s agents can use it at once.')],
       choices: [deny('Don’t add', 'changes nothing. It can be asked again.'), approve('Add', 'adds the folder to the workspace and to this project. No Space’s list changes.')],
     },
   },
@@ -296,8 +306,8 @@ const ITEMS = {
     prompt: 'Should an offline map be a paid feature?', options: ['Yes', 'No'],
     stored: 'route: the parent and its note; the note’s writer isn’t stored',
     card: {
-      revision: '1', kind: 'question', ask: 'The coordinator asks you a question', why: 'Its parent project Harbor sent it on to you.',
-      body: [words('agent', 'Note from Harbor', 'I can’t decide this one. It changes the price.'), { by: 'coordinator', label: 'Question', from: 'prompt' }, { by: 'coordinator', label: 'Choices', from: 'options' }, fact('info', 'Your answer goes to it at once.')],
+      revision: '1', kind: 'question', ask: 'The coordinator asks you a question', why: 'Its parent project sent it on to you.',
+      body: [words('agent', 'Note from Harbor, the parent project', 'I can’t decide this one. It changes the price.'), { by: 'coordinator', label: 'Question', from: 'prompt' }, { by: 'coordinator', label: 'Choices', from: 'options' }, fact('info', 'Your answer goes to it at once.')],
       choices: [{ label: 'Dismiss', does: 'clears this and answers nothing.', dismiss: true }], own_words: true,
     },
   },

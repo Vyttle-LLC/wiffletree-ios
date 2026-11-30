@@ -22,7 +22,7 @@ public final class DemoHostConnection: HostConnection {
     public static let address = HostAddress(host: "demo.invalid")
     public static let notAvailable = ConnectionError.commandFailed("Not available in the demo.")
     /// The optional commands the demo answers.
-    public static let capabilities: Set<String> = ["events", "files", "uploads"]
+    public static let capabilities: Set<String> = ["events", "files", "folders", "uploads"]
 
     public let events: AsyncStream<HostEvent>
     public let states: AsyncStream<ConnectionState>
@@ -140,6 +140,9 @@ public final class DemoHostConnection: HostConnection {
                 return resolvePaths(command, in: shared)
             case let command as ReadFileCommand:
                 return try readFile(command, in: shared)
+            case let command as ListFolderCommand:
+                // The demo Mac has no symlinks.
+                return FolderListing(path: command.path)
             case let command as UsageCommand:
                 return usage(command, in: workspace)
             case is QuotasCommand:

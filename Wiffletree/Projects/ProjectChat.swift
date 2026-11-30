@@ -323,11 +323,27 @@ final class ProjectChat {
         let contents = try await host.connection.request(ReadFileCommand(path: path, maxBytes: Upload.sizeLimit))
         try Task.checkCancellation()
         guard let bytes = contents.bytes else { throw ConnectionError.unexpectedMessage("the contents of \(path)") }
+        return try copy(of: path, holding: bytes)
+    }
+
+    /// A temporary copy of the file at `path` holding `bytes`, which goes with `removeCopy(_:)`.
+    func copy(of path: String, holding bytes: Data) throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appending(path: "Opened/\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let copy = folder.appending(path: (path as NSString).lastPathComponent)
         try bytes.write(to: copy, options: .completeFileProtection)
         return copy
+    }
+
+    /// A reader of the web page at `path` and the files it links to, for one viewer. Every project
+    /// home and agent's folder on the host bounds it, so a page stays within whichever holds it.
+    func pageReader(opening path: String) -> HostPageReader {
+        let homes = host.snapshot?.projects.map(\.home) ?? []
+        let folders = host.snapshot?.runtimes.flatMap { [$0.workdir, $0.directory] } ?? []
+        let scope = HostPage.Scope(opening: path, bases: (homes + folders).compactMap(\.self))
+        return HostPageReader(scope: scope, maxBytes: Upload.sizeLimit) { [host] in
+            try await host.connectionForPages
+        }
     }
 
     func removeCopy(_ copy: URL) {

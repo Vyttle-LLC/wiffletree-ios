@@ -3,18 +3,23 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// The files on the demo's Mac that its conversations link to: Station map's layout mockup and a
-/// screenshot of the map's first pass.
+/// The files on the demo's Mac that its conversations link to: Station map's layout mockup, the
+/// stylesheet and alerts page it links to, and a screenshot of the map's first pass.
 enum DemoFiles {
     /// The demo Mac's home folder, where `~/` references resolve.
     static let home = "/Users/demo"
     /// The tidepool checkout the Station map coordinator works in.
     static let tidepool = "/Users/demo/dev/tidepool"
     static let mockup = "\(tidepool)/design/station-page.html"
+    static let mockupStyles = "\(tidepool)/design/station.css"
+    static let alertsMockup = "\(tidepool)/design/station-alerts.html"
     static let screenshot = "\(tidepool)/design/station-map.png"
 
     static var all: [String: Data] {
-        [mockup: Data(mockupHTML.utf8), screenshot: screenshotPNG]
+        [
+            mockup: Data(mockupHTML.utf8), mockupStyles: Data(mockupCSS.utf8),
+            alertsMockup: Data(alertsHTML.utf8), screenshot: screenshotPNG,
+        ]
     }
 
     private static let mockupHTML = """
@@ -24,15 +29,7 @@ enum DemoFiles {
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Station page</title>
-        <style>
-          body { font: 16px -apple-system, system-ui, sans-serif; margin: 0; color: #12303a; background: #f4f8f9; }
-          header { padding: 20px; background: #0e6f8a; color: white; }
-          h1 { margin: 0; font-size: 22px; }
-          .map { height: 220px; margin: 16px; border-radius: 14px; background: #bfe3ec; position: relative; }
-          .pin { position: absolute; width: 14px; height: 14px; border-radius: 50%; background: #e4572e; border: 2px solid white; }
-          table { margin: 0 16px; width: calc(100% - 32px); border-collapse: collapse; }
-          td, th { text-align: left; padding: 10px 4px; border-bottom: 1px solid #d5e4e8; }
-        </style>
+        <link rel="stylesheet" href="station.css">
         </head>
         <body>
         <header><h1>Boston Harbor</h1><div>Station 8443970</div></header>
@@ -45,8 +42,41 @@ enum DemoFiles {
           <tr><th>Threshold</th><td>3.2 m</td></tr>
           <tr><th>Last alert</th><td>Tuesday, 06:12</td></tr>
         </table>
+        <a class="more" href="station-alerts.html">Alert history</a>
         </body>
         </html>
+        """
+
+    private static let alertsHTML = """
+        <!doctype html>
+        <html lang="en">
+        <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Alert history</title>
+        <link rel="stylesheet" href="./station.css">
+        </head>
+        <body>
+        <header><h1>Alert history</h1><div>Boston Harbor · Station 8443970</div></header>
+        <table>
+          <tr><th>Tuesday, 06:12</th><td>3.4 m</td></tr>
+          <tr><th>Sunday, 17:48</th><td>3.3 m</td></tr>
+          <tr><th>Nov 12, 05:30</th><td>3.2 m</td></tr>
+        </table>
+        <a class="more" href="station-page.html">Back to the station</a>
+        </body>
+        </html>
+        """
+
+    private static let mockupCSS = """
+        body { font: 16px -apple-system, system-ui, sans-serif; margin: 0; color: #12303a; background: #f4f8f9; }
+        header { padding: 20px; background: #0e6f8a; color: white; }
+        h1 { margin: 0; font-size: 22px; }
+        .map { height: 220px; margin: 16px; border-radius: 14px; background: #bfe3ec; position: relative; }
+        .pin { position: absolute; width: 14px; height: 14px; border-radius: 50%; background: #e4572e; border: 2px solid white; }
+        table { margin: 16px 16px 0; width: calc(100% - 32px); border-collapse: collapse; }
+        td, th { text-align: left; padding: 10px 4px; border-bottom: 1px solid #d5e4e8; }
+        .more { display: block; margin: 20px 16px; color: #0e6f8a; font-weight: 600; text-decoration: none; }
         """
 
     /// A drawn screenshot: sea, a coastline and the stations' pins.

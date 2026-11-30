@@ -39,11 +39,12 @@ actor HostSession {
         host: PairedHost,
         deviceKey: DeviceKey,
         appVersion: String,
+        listsControl: Bool = false,
         onEvent: @escaping @Sendable (HostEvent) -> Void
     ) async throws(ConnectionError) -> HostSession {
         do throws(ConnectionError) {
             let level = try await answerChallenge(on: channel, host: host, deviceKey: deviceKey)
-            try await channel.send(json: HelloLine(appVersion: appVersion), using: HostJSON.encoder)
+            try await channel.send(json: HelloLine(appVersion: appVersion, listsControl: listsControl), using: HostJSON.encoder)
             let answer = try await channel.receive(json: HelloAnswer.self, within: handshakeStepLimit, using: HostJSON.decoder)
             guard let welcome = answer.welcome else {
                 throw .incompatible(hostVersion: answer.refused?.hostVersion ?? "unknown")
@@ -72,12 +73,26 @@ actor HostSession {
         }
     }
 
-    /// Sends `command` and waits for the response with its id. Refuses a terminal's command,
-    /// whatever type it is written as: only `terminalRequest` sends those.
+    /// Whether the host offers this device Face ID for Control. Without it nothing about Face ID is
+    /// asked, prompted or said.
+    nonisolated var offersControlCheck: Bool { level == .control && welcome.capabilities.contains("control-check") }
+
+    /// Sends `command` and waits for the response with its id. Refuses a command of a terminal or of
+    /// Face ID, whatever type it is written as: only `terminalRequest` and `controlRequest` send those.
     func request<Command: HostCommand>(_ command: Command) async throws(ConnectionError) -> Command.Reply {
         let line = requestLine(command)
         guard !line.type.hasPrefix("terminal_") else { throw .terminalNotOffered }
+        guard !line.type.hasPrefix("control_") else { throw .controlNotOffered }
         return try await send(line)
+    }
+
+    /// Sends a command of Face ID for Control, only to a host that offers it. With a `limit`, closes
+    /// the connection if the host takes longer to answer.
+    func controlRequest<Command: ControlCommand>(_ command: Command, within limit: Duration? = nil) async throws(ConnectionError) -> Command.Reply {
+        guard offersControlCheck else { throw .controlNotOffered }
+        let line = requestLine(command)
+        guard let limit else { return try await send(line) }
+        return try await answered(within: limit) { () async throws(ConnectionError) in try await self.send(line) }
     }
 
     /// Sends a terminal's command, only to a host that offers terminals. `inbox` is told where
@@ -130,6 +145,10 @@ actor HostSession {
 
     /// `request`, closing the connection if the host takes longer than `limit` to answer.
     func request<Command: HostCommand>(_ command: Command, within limit: Duration) async throws(ConnectionError) -> Command.Reply {
+        try await answered(within: limit) { () async throws(ConnectionError) in try await self.request(command) }
+    }
+
+    private func answered<Reply>(within limit: Duration, _ send: () async throws(ConnectionError) -> Reply) async throws(ConnectionError) -> Reply {
         let timedOut = Latch()
         let timer = Task { [channel] in
             try await Task.sleep(for: limit)
@@ -138,7 +157,7 @@ actor HostSession {
         }
         defer { timer.cancel() }
         do {
-            return try await request(command)
+            return try await send()
         } catch {
             throw timedOut.isSet ? .timedOut : error
         }
@@ -195,8 +214,14 @@ actor HostSession {
         } else if let message = frame.terminalMessage {
             for inbox in terminalInboxes.values { inbox.deliver(message) }
         } else if let id = frame.id {
-            resolve(id, with: frame.error.map { .failure(ConnectionError.commandFailed($0)) } ?? .success(Data(text.utf8)))
+            resolve(id, with: frame.error.map { .failure(refusal($0, frame.code?.known)) } ?? .success(Data(text.utf8)))
         }
+    }
+
+    /// A code means something only from a host that offers this device the check.
+    private func refusal(_ words: String, _ code: RefusalCode?) -> ConnectionError {
+        guard offersControlCheck, let code else { return .commandFailed(words) }
+        return .refused(words, code)
     }
 
     private func resolve(_ id: String, with result: Result<Data, ConnectionError>) {

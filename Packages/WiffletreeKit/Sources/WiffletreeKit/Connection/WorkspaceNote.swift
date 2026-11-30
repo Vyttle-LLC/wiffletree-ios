@@ -5,22 +5,29 @@ import Foundation
 public enum WorkspaceNote: Decodable, Equatable, Sendable {
     /// Something happened to a device's terminals, or to what may use them.
     case terminal(TerminalNote)
+    /// Something happened to Face ID for Control.
+    case control(ControlNote)
     /// A kind this client does not know, or one oddly told.
     case unknown(String)
 
-    /// The most notes about terminals held of a snapshot, and the most of any other.
+    /// The most notes held of a snapshot about terminals, about Face ID, and of any other.
     static let limit = 100
 
-    /// Counted apart, so no number of other notes takes the place of one about a terminal.
+    /// Counted apart, so no number of other notes takes the place of one about a terminal or Face ID.
     static func limited(_ notes: [WorkspaceNote]) -> [WorkspaceNote] {
-        var (terminals, others) = (0, 0)
+        var (terminals, controls, others) = (0, 0, 0)
         return notes.filter { note in
-            if case .terminal = note {
+            switch note {
+            case .terminal:
                 terminals += 1
                 return terminals <= limit
+            case .control:
+                controls += 1
+                return controls <= limit
+            case .unknown:
+                others += 1
+                return others <= limit
             }
-            others += 1
-            return others <= limit
         }
     }
 
@@ -31,6 +38,8 @@ public enum WorkspaceNote: Decodable, Equatable, Sendable {
         let kind = (try? container?.decode(String.self, forKey: .note)) ?? ""
         if kind == "terminal", let note = try? TerminalNote(from: decoder) {
             self = .terminal(note)
+        } else if kind == "control", let note = try? ControlNote(from: decoder) {
+            self = .control(note)
         } else {
             self = .unknown(kind.shortened)
         }

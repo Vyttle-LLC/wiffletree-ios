@@ -1,0 +1,721 @@
+import Foundation
+import Synchronization
+import Testing
+@testable import WiffletreeKit
+
+private let faceIDNeeded = "\"face_id_needed\""
+private let refusedForFaceID = ConnectionError.refused(FakeControl.words, .faceIDNeeded)
+
+/// The check: prompted for a tap alone, once, and the change sent once more.
+@Suite(.timeLimit(.minutes(1)))
+struct ControlCheckTests {
+    private let bench = ControlBench()
+
+    private func send(_ connection: RemoteHostConnection, id: String = "m1", tap: ControlTap = ControlTap()) async throws -> Message {
+        try await connection.request(SendCommand(id: id, recipient: "c1", body: "Hi"), from: tap)
+    }
+
+    // MARK: - Once, and as it was
+
+    @Test func aTappedChangeIsCheckedAndSentOnceMoreAsItWas() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        #expect(try await send(connection).id == "m1")
+        let sends = await bench.received("send")
+        #expect(sends.count == 2 && Set(sends).count == 1)
+        #expect(bench.prompts == 1)
+        #expect(await bench.host.control.ran == ["send"])
+        #expect(await bench.host.control.messages == ["m1": "Hi"])
+        // Covered by the same check: no prompt, and one send.
+        _ = try await send(connection, id: "m2")
+        #expect(bench.prompts == 1)
+        #expect(await bench.count("send") == 3)
+    }
+
+    @Test func whileTheSwitchIsOffNothingPrompts() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        await bench.host.turnSwitch(false)
+        _ = try await send(connection)
+        #expect(bench.prompts == 0)
+        #expect(await bench.count("send") == 1)
+    }
+
+    @Test func aSecondRefusalIsAnErrorAndNothingPromptsAgain() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        await bench.host.fault("send", .refuse(FakeControl.words, code: faceIDNeeded), .refuse(FakeControl.words, code: faceIDNeeded))
+        let tap = ControlTap()
+        await #expect(throws: refusedForFaceID) { try await send(connection, tap: tap) }
+        #expect(bench.prompts == 1)
+        #expect(await bench.count("send") == 2)
+        #expect(await bench.host.control.ran.isEmpty)
+    }
+
+    @Test func aTapThatPromptedDoesNotPromptAgain() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        let tap = ControlTap()
+        _ = try await send(connection, tap: tap)
+        await bench.host.setControl { $0.now += FakeControl.life }
+        await #expect(throws: refusedForFaceID) { try await send(connection, id: "m2", tap: tap) }
+        #expect(bench.prompts == 1)
+        // Another tap does.
+        _ = try await send(connection, id: "m2")
+        #expect(bench.prompts == 2)
+    }
+
+    // MARK: - No prompt
+
+    @Test func anUntappedRequestNeverPrompts() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        await #expect(throws: refusedForFaceID) { try await connection.request(SendCommand(id: "m1", recipient: "c1", body: "Hi")) }
+        #expect(bench.prompts == 0)
+        #expect(await bench.count("send") == 1)
+        #expect(await bench.count("control_nonce") == 0)
+    }
+
+    /// A read is not a `ChangeCommand`, so none can be sent with a tap.
+    @Test func noReadPromptsWhateverTheHostAnswers() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        let refusal = FakeControl.Fault.refuse(FakeControl.words, code: faceIDNeeded)
+        await bench.host.fault("list_folder", refusal)
+        await bench.host.fault("snapshot", refusal)
+        await #expect(throws: refusedForFaceID) { try await connection.request(ListFolderCommand(path: "/Users/x")) }
+        await #expect(throws: refusedForFaceID) { try await connection.request(SnapshotCommand()) }
+        let reads: [any HostCommand] = [ListFolderCommand(path: "/"), SnapshotCommand(), PingCommand(), QuotasCommand(), UsageCommand(days: 7)]
+        #expect(!reads.contains { $0 is any ChangeCommand })
+        #expect(bench.prompts == 0)
+        #expect(await bench.count("list_folder") == 1)
+    }
+
+    @Test func aDeviceThatIsNotSetUpIsNotPrompted() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        await bench.host.setControl { $0.key = nil }
+        await #expect(throws: ConnectionError.refused(FakeControl.notSetUpWords, .faceIDNotSetUp)) { try await send(connection) }
+        #expect(bench.prompts == 0)
+        #expect(await bench.count("send") == 1)
+    }
+
+    /// Acted on by the code alone: the words say Face ID is needed in each.
+    @Test(arguments: [nil, "null", "\"from_the_future\"", "\"FACE_ID_NEEDED\"", "\"\"", "7", "{}", "[\"face_id_needed\"]"] as [String?])
+    func anyOtherCodeIsAPlainError(_ code: String?) async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        await bench.host.fault("send", .refuse(FakeControl.words, code: code))
+        await #expect(throws: ConnectionError.commandFailed(FakeControl.words)) { try await send(connection) }
+        #expect(bench.prompts == 0)
+        #expect(await bench.count("send") == 1)
+    }
+
+    /// And the code alone is enough, whatever the words.
+    @Test func theCodePromptsWhateverTheWords() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        await bench.host.fault("send", .refuse("Something else", code: faceIDNeeded))
+        _ = try await send(connection)
+        #expect(bench.prompts == 1)
+    }
+
+    @Test func aHostThatDoesNotOfferTheCheckIsNeverPromptedFor() async throws {
+        let connection = await bench.connect(capabilities: ["events"])
+        defer { connection.close() }
+        await bench.host.setControl { $0.required = true; $0.key = Data(count: 65) }
+        await #expect(throws: ConnectionError.commandFailed(FakeControl.words)) { try await send(connection) }
+        #expect(bench.prompts == 0)
+        // Nor is anything of Face ID sent: no status, setup, recovery or forgetting.
+        let code = await bench.host.openControlSetup(for: bench.device.id)
+        await #expect(throws: ConnectionError.controlNotOffered) { _ = try await bench.access.status() }
+        await #expect(throws: ConnectionError.controlNotOffered) { _ = try await bench.access.setUp(scanned: code) }
+        await #expect(throws: ConnectionError.controlNotOffered) { _ = try await bench.access.recover(typed: "TMTP-N2N9-FJVY-0BMF-XDKP-ME9Y-YR") }
+        await #expect(throws: ConnectionError.controlNotOffered) { try await bench.access.forget(from: ControlTap()) }
+        await #expect(throws: ConnectionError.controlNotOffered) { try await connection.controlLink().controlRequest(ControlNonceCommand()) }
+        #expect(await !bench.host.commands.contains { $0.hasPrefix("control_") })
+        #expect(bench.keyring.made.isEmpty)
+    }
+
+    /// Even one that says it offers the check, and answers the code.
+    @Test func aViewOnlyDeviceIsNeverPrompted() async throws {
+        let connection = await bench.connect(level: .viewOnly)
+        defer { connection.close() }
+        await #expect(throws: ConnectionError.commandFailed("View only: Studio Mac refuses changes from this device")) { try await send(connection) }
+        await bench.host.fault("send", .refuse(FakeControl.words, code: faceIDNeeded))
+        await #expect(throws: ConnectionError.commandFailed(FakeControl.words)) { try await send(connection) }
+        #expect(bench.prompts == 0)
+        #expect(await !bench.host.commands.contains { $0.hasPrefix("control_") })
+    }
+
+    @Test func theDemoNeverPromptsNorOffersTheCheck() async throws {
+        let demo = DemoHostConnection()
+        defer { demo.close() }
+        #expect(!DemoHostConnection.capabilities.contains("control-check"))
+        let tap = ControlTap()
+        let command = SendCommand(id: "m", recipient: DemoID.tideCoordinator, body: "Hi")
+        let connection: any HostConnection = demo
+        #expect(try await connection.request(command, from: tap).id == "m")
+        await #expect(throws: DemoHostConnection.notAvailable) { try await connection.request(AnyChange(), from: tap) }
+        #expect(tap.prompts(), "It was spent")
+    }
+
+    @Test func anInactiveAppIsNotPrompted() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        bench.keyring.setActive(false)
+        let tap = ControlTap()
+        await #expect(throws: refusedForFaceID) { try await send(connection, tap: tap) }
+        #expect(bench.prompts == 0)
+        #expect(await bench.count("send") == 1)
+        // The tap is not spent: it may prompt once the app is active.
+        bench.keyring.setActive(true)
+        _ = try await send(connection, tap: tap)
+        #expect(bench.prompts == 1)
+    }
+
+    @Test func aCancelledPromptFailsTheRequestOnceAndChangesNothing() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        bench.keyring.cancel(true)
+        await #expect(throws: SoftwareKeyring.Cancelled.self) { try await send(connection) }
+        #expect(bench.prompts == 1)
+        #expect(await bench.count("send") == 1)
+        #expect(await bench.count("control_check") == 0)
+        #expect(await bench.host.control.ran.isEmpty)
+        // The person's next tap sends the same message.
+        bench.keyring.cancel(false)
+        #expect(try await send(connection).id == "m1")
+        #expect(await Set(bench.received("send")).count == 1)
+        #expect(await bench.host.control.messages.count == 1)
+    }
+
+    @Test func aRefusedCheckFailsTheRequestAndSendsNothingAgain() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        await bench.host.fault("control_check", .answer(#"{"face_id_needed": {}}"#))
+        await #expect(throws: refusedForFaceID) { try await send(connection) }
+        #expect(await bench.count("send") == 1)
+        #expect(bench.prompts == 1)
+    }
+
+    /// The phone's key is not the one in force, so a face would prove nothing.
+    @Test func aKeyThatIsNotHereIsNotPromptedFor() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        await bench.host.setControl { $0.key = DeviceKey().publicKey }
+        await #expect(throws: ControlError.keyNotHere) { try await send(connection) }
+        #expect(bench.prompts == 0)
+        #expect(await bench.count("send") == 1)
+    }
+
+    @Test func aStatusThatFailsPromptsForNothing() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        await bench.host.fault("control_status", .refuse("The store could not be read", code: nil))
+        await #expect(throws: ConnectionError.commandFailed("The store could not be read")) { try await send(connection) }
+        #expect(bench.prompts == 0)
+    }
+
+    /// The key in force signs: the old one while the new one waits, and the new once it is allowed.
+    @Test func duringAReplacementTheKeyInForceSigns() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        let old = bench.keyring.made[0]
+        let setup = try await bench.access.setUp(scanned: await bench.host.openControlSetup(for: bench.device.id))
+        _ = try await send(connection)
+        #expect(bench.keyring.promptedKeys == [old])
+        await bench.host.allowPendingControl()
+        _ = try await send(connection, id: "m2")
+        #expect(bench.keyring.promptedKeys == [old, setup.keyID])
+    }
+
+    // MARK: - One prompt for one connection
+
+    @Test func changesRefusedTogetherShareOnePrompt() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        bench.keyring.whileAsking { [bench] in
+            try? await eventually { await bench.count("send") >= 2 && bench.prompts == 1 }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        async let first = send(connection, id: "m1")
+        async let second = send(connection, id: "m2")
+        _ = try await (first, second)
+        #expect(bench.prompts == 1)
+        #expect(await bench.count("send") == 4)
+        #expect(await bench.host.control.ran == ["send", "send"])
+    }
+
+    /// Refused before another tap's check, and told only after it.
+    @Test func aChangeRefusedBeforeTheCheckIsNotPromptedForAfterIt() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        let (gate, hold) = AsyncStream<Void>.makeStream()
+        await bench.host.fault("a_change", .late(gate))
+        async let held = connection.request(AnyChange(), from: ControlTap())
+        try await eventually { await bench.count("a_change") == 1 }
+        defer { hold.finish() }
+        _ = try await send(connection)
+        hold.finish()
+        _ = try await held
+        #expect(bench.prompts == 1)
+        #expect(await bench.count("a_change") == 2)
+        #expect(await bench.host.control.ran == ["send", "a_change"])
+    }
+
+    /// The mark is one connection's, so another's check covers nothing here.
+    @Test func aCheckOfAnotherConnectionCoversNothing() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        let other = bench.open()
+        defer { other.close() }
+        try await bench.afterReconnect(other)
+        let (gate, hold) = AsyncStream<Void>.makeStream()
+        await bench.host.fault("a_change", .late(gate))
+        async let held = connection.request(AnyChange(), from: ControlTap())
+        defer { hold.finish() }
+        try await eventually { await bench.count("a_change") == 1 }
+        _ = try await send(other)
+        hold.finish()
+        _ = try await held
+        #expect(bench.prompts == 2)
+        #expect(await bench.host.control.ran == ["send", "a_change"])
+    }
+
+    // MARK: - Only its own way
+
+    @Test func noOtherWaySendsAFaceIDCommand() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        struct Disguised: HostCommand {
+            typealias Reply = NoReply
+            static let type = "control_nonce"
+        }
+        await #expect(throws: ConnectionError.controlNotOffered) { try await connection.request(Disguised()) }
+        #expect(await bench.count("control_nonce") == 0)
+    }
+
+    @Test func aConnectionWithoutAccessIsAsBefore() async throws {
+        await bench.host.pairDevice(bench.device)
+        await bench.host.setCapabilities(["events", "control-check"])
+        await bench.host.setControl { $0.required = true; $0.key = DeviceKey().publicKey }
+        let paired = PairedHost(name: "S", publicKey: bench.host.publicKey, addresses: [HostAddress(host: "studio.local")], level: .control)
+        let connection = RemoteHostConnection(
+            host: paired, deviceKey: bench.device, store: InMemoryPairedHostStore([paired]), appVersion: "1.0",
+            dialer: FakeDialer(["studio.local": .answer], host: bench.host))
+        defer { connection.close() }
+        await #expect(throws: refusedForFaceID) { try await send(connection) }
+        #expect(refusedForFaceID.errorDescription == FakeControl.words && !refusedForFaceID.mayHaveArrived)
+        #expect(await bench.host.control.hellos == [["terminal"]])
+        #expect(await !bench.host.commands.contains { $0.hasPrefix("control_") })
+    }
+
+    @Test func theHelloListsTheCheckOnlyWithAccess() async throws {
+        let connection = await bench.connect()
+        defer { connection.close() }
+        try await bench.afterReconnect(connection)
+        #expect(await bench.host.control.hellos == [["terminal", "control-check"]])
+    }
+}
+
+/// A reply that was lost is no refusal: the change may have been made.
+@Suite(.timeLimit(.minutes(1)))
+struct ControlLostReplyTests {
+    private let bench = ControlBench()
+
+    private func settle(_ connection: RemoteHostConnection) async throws {
+        try await bench.afterReconnect(connection)
+        // Long enough for anything that would be sent again.
+        try await Task.sleep(for: .milliseconds(30))
+    }
+
+    /// Every change, checked already, whose reply is lost: nothing is sent again by itself.
+    @Test(arguments: ["send", "send_to_assistant", "create_ticket", "resolve_attention", "dismiss_attention", "a_change"])
+    func nothingIsSentAgain(_ type: String) async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        let changes: [String: any ChangeCommand] = [
+            "send": SendCommand(id: "m1", recipient: "c1", body: "Hi"), "send_to_assistant": AssistantCommand(), "create_ticket": TicketCommand(),
+            "resolve_attention": ResolveAttentionCommand(id: "a1", answer: "Yes"), "dismiss_attention": DismissAttentionCommand(id: "a1"),
+            "a_change": AnyChange()
+        ]
+        let before = await bench.count(type)
+        await bench.host.fault(type, .dropAfter)
+        let error = await #expect(throws: ConnectionError.self) { try await perform(changes[type]!, on: connection) }
+        #expect(error?.mayHaveArrived == true)
+        try await settle(connection)
+        #expect(await bench.count(type) == before + 1)
+        #expect(bench.prompts == 1)
+    }
+
+    /// The same after a prompt: the one resend is the last.
+    @Test(arguments: ["send_to_assistant", "create_ticket", "send"])
+    func nothingIsSentAThirdTime(_ type: String) async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        await bench.host.fault(type, .refuse(FakeControl.words, code: faceIDNeeded), .dropAfter)
+        let changes: [String: any ChangeCommand] = [
+            "send_to_assistant": AssistantCommand(), "create_ticket": TicketCommand(), "send": SendCommand(id: "m1", recipient: "c1", body: "Hi")
+        ]
+        let error = await #expect(throws: ConnectionError.self) { try await perform(changes[type]!, on: connection) }
+        #expect(error?.mayHaveArrived == true)
+        try await settle(connection)
+        #expect(await bench.count(type) == 2)
+        #expect(await bench.host.control.ran == [type])
+        #expect(bench.prompts == 1)
+    }
+
+    private func perform(_ change: some ChangeCommand, on connection: RemoteHostConnection) async throws {
+        _ = try await connection.request(change, from: ControlTap())
+    }
+
+    /// The person's retry with the same id is stored once.
+    @Test func theSameMessageAgainIsOneMessage() async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        let command = SendCommand(id: "m1", recipient: "c1", body: "Hi")
+        await bench.host.fault("send", .dropAfter)
+        await #expect(throws: ConnectionError.self) { try await connection.request(command, from: ControlTap()) }
+        try await settle(connection)
+        #expect(try await connection.request(command, from: ControlTap()).id == "m1")
+        #expect(await bench.host.control.messages == ["m1": "Hi"])
+        #expect(await Set(bench.received("send")).count == 1)
+        #expect(bench.prompts == 1)
+    }
+
+    /// A second answer is refused as already resolved, which is how the app shows it answered.
+    @Test func anAnswerWhoseReplyWasLostShowsAsAnswered() async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        await bench.host.fault("resolve_attention", .dropAfter)
+        await #expect(throws: ConnectionError.self) {
+            try await connection.request(ResolveAttentionCommand(id: "a1", answer: "Yes"), from: ControlTap())
+        }
+        try await settle(connection)
+        #expect(await bench.host.control.answers == ["a1": "Yes"])
+        let error = await #expect(throws: ConnectionError.self) {
+            try await connection.request(ResolveAttentionCommand(id: "a1", answer: "No"), from: ControlTap())
+        }
+        #expect(error?.isAlreadyResolved == true)
+        #expect(await bench.host.control.answers == ["a1": "Yes"])
+    }
+
+    /// Refused, and the connection drops during the prompt: nothing ran, so nothing may have arrived.
+    @Test func aConnectionDroppedDuringThePromptSendsNothingAgain() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        bench.keyring.whileAsking { [bench] in
+            await bench.host.dropConnections()
+            try? await eventually { (try? await connection.request(SnapshotCommand())) != nil }
+        }
+        await #expect(throws: ConnectionError.notConnected) {
+            try await connection.request(SendCommand(id: "m1", recipient: "c1", body: "Hi"), from: ControlTap())
+        }
+        #expect(!ConnectionError.notConnected.mayHaveArrived)
+        try await settle(connection)
+        #expect(await bench.count("send") == 1)
+        #expect(bench.prompts == 1)
+        #expect(await bench.host.control.ran.isEmpty)
+    }
+
+    @Test(arguments: ["control_status", "control_nonce", "control_check"])
+    func aLostReplyOfTheCheckSendsNothingAgain(_ type: String) async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        await bench.host.fault(type, .dropAfter)
+        await #expect(throws: ConnectionError.notConnected) {
+            try await connection.request(SendCommand(id: "m1", recipient: "c1", body: "Hi"), from: ControlTap())
+        }
+        try await settle(connection)
+        #expect(await bench.count("send") == 1)
+        #expect(await bench.host.control.ran.isEmpty)
+    }
+
+    /// An answer no one can read says nothing of the change, which was refused before it.
+    @Test(arguments: ["control_status", "control_nonce", "control_check"])
+    func anUnreadableCheckIsTheRefusal(_ type: String) async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        await bench.host.fault(type, .garble)
+        await #expect(throws: refusedForFaceID) {
+            try await connection.request(SendCommand(id: "m1", recipient: "c1", body: "Hi"), from: ControlTap())
+        }
+        #expect(await bench.count("send") == 1)
+    }
+
+    // MARK: - Uploads
+
+    private func upload(_ pieces: Int) -> Upload {
+        Upload(id: "u1", name: "Photo 1.jpg", data: Data((0..<(pieces * Upload.pieceLimit)).map { UInt8(truncatingIfNeeded: $0 * 7) }))
+    }
+
+    @Test func anUploadWhoseCheckEndsBetweenPiecesPromptsOnceAndGoesOn() async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        let upload = upload(4)
+        let uploader = Uploader(connection: connection, tap: ControlTap(), sleep: { _ in })
+        let sent = try await uploader.send(upload) { [bench] progress in
+            if progress.stored == 2 * Upload.pieceLimit { await bench.host.setControl { $0.now += FakeControl.life } }
+        }
+        #expect(sent.isComplete)
+        #expect(await bench.host.control.uploads["u1"] == upload.data)
+        #expect(bench.prompts == 2)
+        // Four pieces, and the third once more after its refusal.
+        let offsets = await bench.received("upload_attachment")
+        #expect(offsets.count == 5 && Set(offsets).count == 4 && offsets[2] == offsets[3])
+    }
+
+    @Test func anUploadPromptsForItsTapOnlyOnce() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        let uploader = Uploader(connection: connection, tap: ControlTap(), sleep: { _ in })
+        await #expect(throws: refusedForFaceID) {
+            try await uploader.send(upload(3)) { [bench] _ in await bench.host.setControl { $0.now += FakeControl.life } }
+        }
+        #expect(bench.prompts == 1)
+        #expect(await bench.host.control.uploads["u1"]?.count == Upload.pieceLimit)
+    }
+
+    @Test func aPieceWhoseReplyIsLostGoesAgainAndPromptsForNothing() async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        await bench.host.fault("upload_attachment", .dropAfter)
+        let upload = upload(2)
+        let uploader = Uploader(connection: connection, tap: ControlTap(), sleep: { _ in try await Task.sleep(for: .milliseconds(5)) })
+        #expect(try await uploader.send(upload).isComplete)
+        #expect(await bench.host.control.uploads["u1"] == upload.data)
+        #expect(bench.prompts == 1)
+    }
+
+    @Test func anUploadWithoutATapNeverPrompts() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        await #expect(throws: refusedForFaceID) { try await Uploader(connection: connection, sleep: { _ in }).send(upload(1)) }
+        #expect(bench.prompts == 0)
+    }
+}
+
+/// The resume token: before anything else on a new connection, and in memory only.
+@Suite(.timeLimit(.minutes(1)))
+struct ControlResumeTests {
+    private let bench = ControlBench()
+
+    private func change(_ connection: RemoteHostConnection) async throws {
+        _ = try await connection.request(AnyChange(), from: ControlTap())
+    }
+
+    private var commandsSinceTheCheck: [String] {
+        get async {
+            let commands = await bench.host.commands
+            return Array(commands[(commands.lastIndex(of: "control_check")! + 2)...])
+        }
+    }
+
+    @Test func aNewConnectionResumesBeforeAnythingElse() async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        try await bench.reconnect(connection)
+        #expect(await commandsSinceTheCheck.prefix(2) == ["control_resume", "subscribe"])
+        try await change(connection)
+        #expect(bench.prompts == 1)
+        // Then the status, asked on every new connection.
+        #expect(await bench.count("control_status") == 3)
+    }
+
+    @Test func withoutATokenNothingIsResumed() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        try await bench.reconnect(connection)
+        #expect(await bench.count("control_resume") == 0)
+    }
+
+    @Test func aRefusedResumeIsSilentAndDropsTheToken() async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        await bench.host.setControl { $0.mark = nil; $0.token = nil }
+        let hellos = await bench.host.control.hellos.count
+        try await bench.reconnect(connection)
+        #expect(await bench.count("control_resume") == 1)
+        // The connection stayed, and no one was asked.
+        #expect(await bench.host.control.hellos.count == hellos + 1)
+        #expect(bench.prompts == 1)
+        try await bench.reconnect(connection)
+        #expect(await bench.count("control_resume") == 1)
+    }
+
+    @Test(arguments: [FakeControl.Fault.refuse("The connection closed", code: nil), .garble, .answer("{}")])
+    func aResumeThatGoesWrongCostsTheConnectionNothing(_ fault: FakeControl.Fault) async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        let hellos = await bench.host.control.hellos.count
+        await bench.host.fault("control_resume", fault)
+        try await bench.reconnect(connection)
+        #expect(await bench.host.control.hellos.count == hellos + 1)
+        #expect(bench.prompts == 1)
+    }
+
+    @Test func aResumeWhoseReplyIsLostIsTriedOnTheNextConnection() async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        await bench.host.fault("control_resume", .dropAfter)
+        try await bench.reconnect(connection)
+        #expect(await bench.count("control_resume") == 2)
+        try await change(connection)
+        #expect(bench.prompts == 1)
+    }
+
+    /// However often it is resumed, it ends with the 5 minutes of the check.
+    @Test func aResumeExtendsNothing() async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        bench.clock.advance(.seconds(200))
+        // A host that answers a whole check again moves nothing here.
+        try await bench.reconnect(connection)
+        #expect(await bench.count("control_resume") == 1)
+        bench.clock.advance(.seconds(101))
+        try await bench.reconnect(connection)
+        #expect(await bench.count("control_resume") == 1)
+        // And what was dropped stays dropped.
+        bench.clock.advance(.seconds(-200))
+        try await bench.reconnect(connection)
+        #expect(await bench.count("control_resume") == 1)
+    }
+
+    @Test func aResumeMayShortenTheTokensLife() async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        await bench.host.setControl { $0.now += .seconds(290) }
+        try await bench.reconnect(connection)
+        bench.clock.advance(.seconds(11))
+        try await bench.reconnect(connection)
+        #expect(await bench.count("control_resume") == 1)
+    }
+
+    @Test(arguments: ["9000000000000", "-5", "300000"])
+    func noHostMakesACheckLonger(_ milliseconds: String) async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        let token = Data(count: 32).base64EncodedString()
+        await bench.host.fault("control_check", .answer(#"{"checked": {"resume_token": "\#(token)", "ends_in_ms": \#(milliseconds)}}"#))
+        await bench.host.turnSwitch(true)
+        _ = try? await connection.request(AnyChange(), from: ControlTap())
+        bench.clock.advance(.seconds(300))
+        try await bench.reconnect(connection)
+        #expect(await bench.count("control_resume") == 0)
+    }
+
+    @Test func aNewCheckReplacesTheToken() async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        await bench.host.setControl { $0.now += FakeControl.life }
+        try await change(connection)
+        try await bench.reconnect(connection)
+        let tokens = await bench.host.control.tokens
+        #expect(tokens.count == 2)
+        let resumed = try #require(await bench.received("control_resume").first)
+        #expect(resumed.replacingOccurrences(of: "\\/", with: "/").contains(tokens[1].base64EncodedString()))
+    }
+
+    /// Another host's connection is never sent the token, even made with the same access.
+    @Test func theTokenGoesToNoOtherHost() async throws {
+        let connection = try await bench.checked()
+        connection.close()
+        let other = FakeHost()
+        await other.pairDevice(bench.device)
+        await other.setCapabilities(["control-check"])
+        let paired = PairedHost(name: "Other", publicKey: other.publicKey, addresses: [HostAddress(host: "other.local")], level: .control)
+        let second = RemoteHostConnection(
+            host: paired, deviceKey: bench.device, store: InMemoryPairedHostStore([paired]), appVersion: "1.0",
+            dialer: FakeDialer(["other.local": .answer], host: other), control: bench.access)
+        defer { second.close() }
+        _ = try await second.request(SnapshotCommand())
+        #expect(await !other.commands.contains("control_resume"))
+    }
+
+    /// The Mac updated back to one without the check.
+    @Test func aHostThatStoppedOfferingTheCheckIsSentNoToken() async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        await bench.host.setCapabilities(["events"])
+        try await bench.reconnect(connection)
+        #expect(await bench.count("control_resume") == 0)
+    }
+
+    // MARK: - In memory only
+
+    /// No description of anything that holds a secret shows it.
+    @Test func noDescriptionShowsASecret() async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        let token = try #require(await bench.host.control.token)
+        let nonce = try #require(await bench.host.control.sentNonces.last)
+        let secret = Data((0..<32).map { UInt8($0 + 65) })
+        let bytes = TerminalBytes(secret)
+        let code = try ControlRecoveryCode(typed: "TMTP-N2N9-FJVY-0BMF-XDKP-ME9Y-YR")
+        let setup = try ControlSetupCode(scanned: await bench.host.openControlSetup(for: bench.device.id))
+        let setupSecret = try #require(await bench.host.control.setupSecret)
+        // Not the connection: its dialer leads to the fake host, which keeps all it was sent.
+        let values: [Any] = [
+            bench.access, ControlResumeCommand(resumeToken: bytes), ControlCheckCommand(nonce: bytes, signature: bytes),
+            ControlRecoverCommand(code: code.bytes, publicKey: bytes), ControlChecked.checked(token: bytes, endsIn: .zero), code, setup
+        ]
+        var described = ""
+        for value in values {
+            described += String(describing: value) + String(reflecting: value)
+            dump(value, to: &described)
+        }
+        for hidden in [token, nonce, secret, code.bytes.data, setupSecret] {
+            for form in [hidden.base64EncodedString(), hidden.hex, "\(Array(hidden))", String(decoding: hidden, as: UTF8.self)] {
+                #expect(!described.contains(form) && !described.contains(form.replacingOccurrences(of: "/", with: "\\/")))
+            }
+        }
+    }
+
+    /// Nothing of a refusal quotes what was sent, and nothing kept holds it.
+    @Test func noErrorOrRecordHoldsTheToken() async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        let token = try #require(await bench.host.control.token).base64EncodedString()
+        await bench.host.fault("control_resume", .garble)
+        try await bench.reconnect(connection)
+        let record = try #require(bench.records.kept(of: bench.hostID))
+        #expect(!String(decoding: try JSONEncoder().encode(record), as: UTF8.self).contains(token))
+        #expect(record.change != token)
+    }
+
+    /// What Face ID's code may not name, so that no secret reaches a file, a default or a log.
+    @Test func noneOfItsCodeWritesOrLogsAnything() throws {
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Sources/WiffletreeKit/Control")
+        let files = try FileManager.default.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil)
+        #expect(files.count >= 5)
+        let banned = [
+            "FileManager", "FileHandle", "UserDefaults", "URL(", ".write(", "fopen", "NSLog", "Logger", "os_log", "OSLog", "import OSLog", "import os",
+            "print(", "dump(", "SecItem", "NSUbiquitous", "UIPasteboard", "NotificationCenter", "withUnsafeBytes"
+        ]
+        for file in files {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for name in banned { #expect(!text.contains(name), "\(file.lastPathComponent): \(name)") }
+        }
+    }
+
+    @Test(arguments: [0, 16, 31, 33, 64])
+    func aTokenOrNonceOfAnotherLengthIsNotTaken(_ count: Int) {
+        let text = Data(count: count).base64EncodedString()
+        let checked = #"{"checked": {"resume_token": "\#(text)", "ends_in_ms": 1}}"#
+        #expect(throws: (any Error).self) { try HostJSON.decoder.decode(ControlChecked.self, from: Data(checked.utf8)) }
+        #expect(throws: (any Error).self) {
+            try HostJSON.decoder.decode(ControlNonceCommand.Reply.self, from: Data(#"{"nonce": "\#(text)"}"#.utf8))
+        }
+    }
+
+    @Test func aReplyThatSaysBothIsNotAChecked() throws {
+        let text = Data(count: 32).base64EncodedString()
+        let both = #"{"checked": {"resume_token": "\#(text)", "ends_in_ms": 1}, "face_id_needed": {}}"#
+        guard case .faceIDNeeded = try HostJSON.decoder.decode(ControlChecked.self, from: Data(both.utf8)) else {
+            Issue.record("taken as checked")
+            return
+        }
+    }
+}

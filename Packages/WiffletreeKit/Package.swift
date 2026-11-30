@@ -14,7 +14,8 @@ let package = Package(
             name: "WiffletreeKitTests",
             dependencies: ["WiffletreeKit"],
             resources: [
-                .copy("Fixtures/pairing_vectors.json"), .copy("Fixtures/terminal_vectors.json"), .copy("Fixtures/host_certificate.der")
+                .copy("Fixtures/pairing_vectors.json"), .copy("Fixtures/terminal_vectors.json"),
+                .copy("Fixtures/control_vectors.json"), .copy("Fixtures/host_certificate.der")
             ]
         )
     ]

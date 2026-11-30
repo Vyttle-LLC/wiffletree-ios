@@ -2,6 +2,9 @@ import Foundation
 
 // The commands the first screens send, as `docs/host-protocol.md` lists them.
 
+/// A command that changes something, so a host may need Face ID for it. Only these can prompt.
+public protocol ChangeCommand: HostCommand {}
+
 /// The live workspace: projects, agents, the Inbox and tickets.
 public struct SnapshotCommand: HostCommand {
     public typealias Reply = Snapshot
@@ -29,7 +32,7 @@ public struct MessagesCommand: HostCommand {
 
 /// A message from the human to an agent, usually its project's coordinator. Sent again with the
 /// same `id`, it is stored once, so a retry after a drop is safe.
-public struct SendCommand: HostCommand {
+public struct SendCommand: ChangeCommand {
     public typealias Reply = Message
     public static let type = "send"
     public let id: String
@@ -59,7 +62,7 @@ public struct SendCommand: HostCommand {
 
 /// One piece of a file the device attaches, at most `Upload.pieceLimit` bytes. The host keeps a
 /// piece only where the upload ends, so one sent again changes nothing. Needs `uploads`.
-public struct UploadAttachmentCommand: HostCommand, Equatable {
+public struct UploadAttachmentCommand: ChangeCommand, Equatable {
     public typealias Reply = Uploaded
     public static let type = "upload_attachment"
     public let uploadID: String
@@ -120,7 +123,7 @@ public struct ResolvePathsCommand: HostCommand {
 
 /// Answers an Inbox item: a question with its answer, an approval with `approved` or anything
 /// else as denied.
-public struct ResolveAttentionCommand: HostCommand {
+public struct ResolveAttentionCommand: ChangeCommand {
     public typealias Reply = Attention
     public static let type = "resolve_attention"
     public let id: String
@@ -133,7 +136,7 @@ public struct ResolveAttentionCommand: HostCommand {
 }
 
 /// Clears an Inbox question without answering it or waking its asker.
-public struct DismissAttentionCommand: HostCommand {
+public struct DismissAttentionCommand: ChangeCommand {
     public typealias Reply = Attention
     public static let type = "dismiss_attention"
     public let id: String

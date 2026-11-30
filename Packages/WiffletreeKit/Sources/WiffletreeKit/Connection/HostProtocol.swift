@@ -33,13 +33,14 @@ struct HelloLine: Encodable {
     }
     let hello: Hello
 
-    init(appVersion: String) {
+    /// - Parameter listsControl: Asks for the notes about Face ID for Control too.
+    init(appVersion: String, listsControl: Bool = false) {
         hello = Hello(
             protocols: [hostProtocolVersion, hostProtocolVersion],
             appVersion: appVersion,
             client: .init(name: "Wiffletree for iPhone", kind: "iphone"),
             // Asks for the notes about terminals, which an older client could not read.
-            capabilities: ["terminal"]
+            capabilities: listsControl ? ["terminal", "control-check"] : ["terminal"]
         )
     }
 }
@@ -161,7 +162,17 @@ struct RequestLine<Command: HostCommand>: Encodable {
 /// What a frame from the host is: a response by `id`, an event, or a terminal's message.
 struct InboundFrame: Decodable {
     let id: String?
+    /// A refusal's code, read leniently: one oddly told must not cost the reply.
+    struct Code: Decodable {
+        let known: RefusalCode?
+
+        init(from decoder: any Decoder) throws {
+            known = (try? decoder.singleValueContainer().decode(String.self)).flatMap(RefusalCode.init)
+        }
+    }
+
     let error: String?
+    var code: Code?
     let event: HostEvent?
     let terminalOutput: TerminalOutputMessage?
     let terminalClosed: TerminalClosedMessage?

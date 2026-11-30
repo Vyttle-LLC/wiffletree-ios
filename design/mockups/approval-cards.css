@@ -39,7 +39,8 @@
 .ap .words .by { display: block; font-size: var(--small); color: var(--magenta); }
 .ap .words.code > span:last-child { font-family: var(--mono); font-size: 0.86em; white-space: pre-wrap; }
 .ap .does { margin: 8px 0; padding-top: 8px; border-top: 0.5px solid var(--edge); display: flex; flex-direction: column; gap: 6px; }
-.ap .more { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; border-top: 0.5px solid var(--edge); color: var(--accent); }
+.ap .more { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; border-top: 0.5px solid var(--edge); color: var(--accent); }
+.ap .more span { display: flex; align-items: center; gap: 4px; min-height: 44px; }
 .ap .more .i { flex: none; color: var(--muted); stroke-width: 2.2; }
 .ap .rows { font-size: var(--small); color: var(--subtle); padding-bottom: 8px; display: flex; flex-direction: column; gap: 4px; }
 .ap .rows b { color: var(--text); font-weight: 500; }
@@ -48,10 +49,15 @@
 .ap .btns span { flex: 1 1 0; min-height: 44px; padding: 6px 12px; border-radius: 22px; display: grid; place-items: center; text-align: center; font-weight: 600; line-height: 1.15; background: var(--overlay); color: var(--text); }
 .ap .btns.stack span, .ax5 .ap .btns span { flex: none; }
 .ap .btns .go { background: var(--accent); color: var(--on-accent); }
-.ap .opt { padding: 10px 12px; margin-bottom: 8px; border-radius: 10px; background: var(--tint-accent); color: var(--accent); font-weight: 600; }
-.ap .opt small { display: block; font-size: var(--small); font-weight: 400; color: var(--text); }
+.ap .opt { padding: 10px 12px; margin: 6px 0 2px; border-radius: 10px; background: var(--tint-accent); color: var(--accent); font-weight: 600; }
 .ap .own { color: var(--accent); min-height: 34px; display: flex; align-items: center; }
-.ap .mono { font-size: 0.9em; }
+.ap .words { white-space: pre-line; }
+
+/* The four cards as JSON. */
+.json { margin: 0; width: 620px; }
+.json figcaption { font-size: 13px; color: var(--subtle); }
+.json figcaption b { display: block; color: var(--text); font-size: 14px; }
+.json pre { margin: 8px 0 0; padding: 14px; border-radius: 10px; background: var(--surface); font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Largest text (iOS AX5): callout 51, subheadline 49, footnote 44. Labels and buttons stack. */
 .ax5 .ap { --q: 51px; --body: 49px; --small: 44px; margin: 0 8px 12px; padding: 16px 14px; line-height: 1.18; }
@@ -64,7 +70,7 @@
 .ax5 .ap .does { gap: 20px; padding-top: 18px; }
 .ax5 .ap .btns { flex-direction: column; }
 .ax5 .ap .btns span { border-radius: 32px; padding: 12px; overflow-wrap: anywhere; }
-.ax5 .ap .more { padding: 12px 0; }
+.ax5 .ap .more { padding: 12px 0; flex-direction: column; align-items: flex-start; }
 .ax5 .large-title { font-size: 60px; }
 .ax5 .seg { font-size: 22px; }
 

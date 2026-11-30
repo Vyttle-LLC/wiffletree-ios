@@ -101,8 +101,8 @@ Approved by Michael. Part A is built, part B is not; the reasons are in [pull-re
 
 Proposed, in [approval-cards.md](approval-cards.md). They replace page 5's publish and merge cards.
 
-30. **A card reads in one order: the ask, why you're asked, what it's for, what could go wrong, what each button does, the description, details, the buttons.** At the default text size the ask and the reason are on the first screen at both widths. At the largest the ask is, and the rest scrolls.
-31. **The host writes the reason and the consequences, when it asks,** in a field the phone and the Mac both draw. An agent's words are only ever in a marked block. The phone never works out a reason.
+30. **A card reads in one order: the ask, why you're asked, what it's for, what could go wrong, what each button does, the description, details, the buttons.** At the default text size the ask and the reason are on the first screen at both widths. At the largest the whole ask is on the first screen at 393 points; at 375 by 667 some asks run past it, and the rest scrolls at both.
+31. **The host writes the reason and the consequences,** in a field the phone and the Mac both draw. A sentence shows only while its stored facts are true, and an answer names the card that was read, so one that changed is refused and shown again. An agent's words are only ever in a marked block, with who wrote them only where that is stored. The phone never works out a reason.
 32. **The buttons say what they do,** such as "Don't open" and "Open pull request" (it replaces Deny and Approve in page 5). At accessibility sizes they stack, with the acting button last.
 33. **Nothing a decision needs is only in Details.** Public, first time, unreviewed, blocked, checks and open findings are above.
 34. **A permission too long to show has no Allow.**

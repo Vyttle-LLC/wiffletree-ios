@@ -54,7 +54,7 @@ public enum PlainName {
         }
     }
 
-    private static func isRightToLeft(_ scalar: Unicode.Scalar) -> Bool {
+    static func isRightToLeft(_ scalar: Unicode.Scalar) -> Bool {
         switch scalar {
         case "\u{590}"..."\u{8ff}", "\u{fb1d}"..."\u{fdff}", "\u{fe70}"..."\u{fefc}",
             "\u{10800}"..."\u{10fff}", "\u{1e800}"..."\u{1efff}":

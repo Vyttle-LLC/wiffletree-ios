@@ -632,9 +632,9 @@ struct QuietRowTests {
         #expect(setup.merges.list.rows.count == 1)
         #expect(setup.host.openAttentionCount == 0)
         #expect(setup.host.inboxCount == 0)
-        #expect(setup.host.snapshot?.needsYouSummary == "")
-        #expect(setup.host.snapshot?.overview(of: "p")?.openItems.isEmpty == true)
-        #expect(setup.host.snapshot?.ticketTable(of: "s").needingYou.isEmpty == true)
+        #expect(setup.host.snapshot?.needsYouSummary(ready: setup.host.ready) == "")
+        #expect(setup.host.snapshot?.overview(of: "p", ready: setup.host.ready)?.openItems.isEmpty == true)
+        #expect(setup.host.snapshot?.ticketTable(of: "s", ready: setup.host.ready).needingYou.isEmpty == true)
     }
 
     @Test func theInboxOffersNothingToApproveWhileDisconnected() async throws {

@@ -121,19 +121,19 @@ struct HomeTests {
     @Test func eachProjectsBadgeCountsItsOpenInboxItems() async throws {
         let host = try await demoHost()
         let snapshot = try #require(host.snapshot)
-        let overviews = snapshot.projectGroups.flatMap(\.projects)
+        let overviews = snapshot.projectGroups(ready: .none).flatMap(\.projects)
         #expect(overviews.map(\.openItems.count) == [1, 1, 1])
         #expect(overviews.map(\.openItems.count).reduce(0, +) == host.openAttentionCount)
 
         let question = try #require(snapshot.attention.first { $0.projectID == Seed.stationMap && $0.answer == nil })
         _ = try await host.connection.request(ResolveAttentionCommand(id: question.id, answer: "Apple Maps"))
-        try await eventually { host.snapshot?.overview(of: Seed.stationMap)?.openItems.isEmpty == true }
+        try await eventually { host.snapshot?.overview(of: Seed.stationMap, ready: .none)?.openItems.isEmpty == true }
         #expect(host.openAttentionCount == 2)
     }
 
     @Test func projectsAreGroupedBySpaceWithTheirStateInWords() async throws {
         let snapshot = try #require(try await demoHost().snapshot)
-        let groups = snapshot.projectGroups
+        let groups = snapshot.projectGroups(ready: .none)
         #expect(groups.map(\.space?.name) == ["Sample Space"])
         #expect(groups[0].projects.map(\.summary) == [
             "Implementing · 1 of 3 tickets accepted",
@@ -146,7 +146,7 @@ struct HomeTests {
         let host = try await demoHost()
         let snapshot = try #require(host.snapshot)
         #expect(snapshot.projects.map(\.name) == ["Tide alerts", "Station map", "Flaky sync test"])
-        #expect(snapshot.projectGroups.flatMap(\.projects).map(\.project.name) == ["Tide alerts", "Station map", "Flaky sync test"])
+        #expect(snapshot.projectGroups(ready: .none).flatMap(\.projects).map(\.project.name) == ["Tide alerts", "Station map", "Flaky sync test"])
         #expect(!snapshot.sessions.contains { $0.projectID == Seed.legacyImporter })
         #expect(snapshot.workingAgents.count == 4)
         #expect(host.openAttentionCount == 3)
@@ -154,7 +154,7 @@ struct HomeTests {
 
     @Test func theNeedYouCardNamesTheQuestionAndTheApprovals() async throws {
         let snapshot = try #require(try await demoHost().snapshot)
-        #expect(snapshot.needsYouSummary == "Station map asks “Which map tiles should the station page use?”, and a merge and a publish wait for your approval.")
+        #expect(snapshot.needsYouSummary(ready: .none) == "Station map asks “Which map tiles should the station page use?”, and a merge and a publish wait for your approval.")
     }
 
     @Test func theAgentsSheetListsWhoIsWorkingThenTheCoordinator() async throws {

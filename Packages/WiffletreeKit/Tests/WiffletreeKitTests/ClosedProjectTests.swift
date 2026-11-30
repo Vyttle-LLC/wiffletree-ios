@@ -39,6 +39,6 @@ struct ClosedProjectTests {
     @Test func doneTicketsOnlyInTheArchiveStillCount() {
         let open = snapshot.withoutClosedProjects()
         #expect(open.ticketsOwned == ["c-open": 4])
-        #expect(open.ticketTable(of: "c-open").summary == "4 done")
+        #expect(open.ticketTable(of: "c-open", ready: .none).summary == "4 done")
     }
 }

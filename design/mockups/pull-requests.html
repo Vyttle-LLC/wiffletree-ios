@@ -10,7 +10,7 @@
 </head>
 <body>
 <header class="page-header">
-  <h1>12 · Pull requests waiting for you (part A built)</h1>
+  <h1>12 · Pull requests waiting for you (built)</h1>
   <nav class="crumbs"><a href="inbox.html">← Inbox</a><a href="index.html">All screens</a></nav>
   <span class="spacer"></span>
   <div class="appearance"></div>
@@ -20,7 +20,7 @@
 </div>
 
 <section class="part">
-  <h2>Part A · Builds today, no host change</h2>
+  <h2>Part A · With a host that sends no answers</h2>
   <p>The phone shows only the pull requests only you can merge that pass everything it knows. Nothing is called ready, nothing is green, the button says GitHub rather than Merge, and nothing here adds to the Inbox badge. What fails, or can't be known, isn't shown: it stays on its project's tickets.</p>
 </section>
 <main class="gallery">
@@ -274,10 +274,9 @@
 </main>
 
 <section class="part">
-  <h2>Part B · Needs the coordinator's word, a new host field</h2>
-  <p>The host adds one fact per pull request: the coordinator's “ready”, or “held” with why and what lifts it, for one commit and one base. When either moves, or a lift happens, the mark says “Look again”. The host works out the answer once for the phone and the desktop. No word means not ready. The host also records when each pull request was itself read and saved, which every time below is; without it, nothing is ready.</p>
+  <h2>Part B · With a host that sends its answers</h2>
+  <p>The coordinator says “ready”, or “held” with why and what lifts it, for one commit and one base. When either moves, or a lift happens, the mark says “Look again”. The host works out one answer for the phone and the desktop, and the Inbox shows only what it answers ready, with a read of the pull request itself less than 10 minutes old. Everything else stays on its project's tickets.</p>
   <p class="wrong">A ready mark can still be wrong: see “Still wrong” in <code>design/pull-requests.md</code>. GitHub's own page is the last look before you merge.</p>
-  <p class="wrong">Drawn before part A changed to show only what passes. The Inbox will show only what the host answers ready: its “Don't merge yet” and “Can't tell now” lists in B2, B7 and B8 won't be built.</p>
 </section>
 <div class="gallery">
 
@@ -294,21 +293,21 @@
             <div class="btn-row" style="margin-top:10px"><button class="btn gray small" style="flex:1">Deny</button><button class="btn filled small" style="flex:1">Approve</button></div>
           </div>
           <div class="group-head">Ready to merge<span class="n">2</span></div>
-          <div class="checked"><svg class="i"><use href="#i-clock"/></svg>Each read from GitHub within 1 min</div>
           <div class="pr-item">
             <div class="title">Show thresholds on the station page</div>
             <div class="where">Tide alerts · tidepool #221 into main</div>
-            <div class="facts green"><svg class="i"><use href="#i-check"/></svg><span>Passed · checks green</span></div>
+            <div class="facts green"><svg class="i"><use href="#i-check"/></svg><span>Review passed, checks passed.</span></div>
             <div class="facts"><svg class="i"><use href="#i-chat"/></svg><span>Coordinator said ready at 9:20</span></div>
-            <div class="btn-row"><button class="btn filled small">Merge on GitHub<svg class="i"><use href="#i-external"/></svg></button></div>
+            <div class="btn-row"><button class="btn filled small">Open on GitHub<svg class="i"><use href="#i-external"/></svg></button></div>
           </div>
           <div class="pr-item">
             <div class="title">Draw stations on the map</div>
             <div class="where">Station map · shoreline #88 into main</div>
-            <div class="facts yellow"><svg class="i"><use href="#i-warn"/></svg><span>Review waived · checks green. “Old tiles flash once; filed for later.”</span></div>
+            <div class="facts yellow"><svg class="i"><use href="#i-warn"/></svg><span>Review waived with 1 open finding, checks passed. “Old tiles flash once; filed for later.”</span></div>
             <div class="facts"><svg class="i"><use href="#i-chat"/></svg><span>Coordinator said ready at 9:31</span></div>
-            <div class="btn-row"><button class="btn filled small">Merge on GitHub<svg class="i"><use href="#i-external"/></svg></button></div>
+            <div class="btn-row"><button class="btn filled small">Open on GitHub<svg class="i"><use href="#i-external"/></svg></button></div>
           </div>
+          <div class="left-out-link">What this list leaves out</div>
         </div>
         <div class="tabbar">
           <div class="tab"><svg class="i"><use href="#i-grid"/></svg>Projects</div>
@@ -318,51 +317,7 @@
         </div>
       </div>
     </div>
-    <figcaption><b>B1 · Ready to merge</b>Only with the coordinator's word for this commit, and counted in the badge. Merge on GitHub opens the pull request's page; nothing merges from the app. A waiver is shown, not hidden behind “Passed”; a blocked review you approved publishing reads “Review blocked · published with your approval”.</figcaption>
-  </figure>
-
-  <figure class="shot" id="b2-held">
-    <div class="phones">
-      <div class="phone">
-        <div class="nav bordered"><div class="lead"></div><div class="title">Inbox</div><div class="trail"></div></div>
-        <div class="content" style="padding-top:8px">
-          <div class="group-head">Don't merge yet<span class="n">4</span></div>
-          <div class="checked"><svg class="i"><use href="#i-clock"/></svg>Each read from GitHub within 1 min</div>
-          <div class="pr-item">
-            <div class="title">Show sync errors in plain words</div>
-            <div class="where">Flaky sync test · tidepool #218 into main</div>
-            <div class="facts yellow"><svg class="i"><use href="#i-lock"/></svg><span><b>Held: waiting for #221.</b> Both change the sync lock.</span></div>
-            <div class="facts"><svg class="i"><use href="#i-chat"/></svg><span>Lifts when #221 merges · coordinator, 8:52</span></div>
-          </div>
-          <div class="pr-item">
-            <div class="title">Read tide tables from the new feed</div>
-            <div class="where">Tide alerts · tidepool #224 into main</div>
-            <div class="facts yellow"><svg class="i"><use href="#i-warn"/></svg><span><b>Look again: new commit at 9:26.</b></span></div>
-            <div class="facts"><svg class="i"><use href="#i-clock"/></svg><span>Was: ready, 9:20, for an earlier commit</span></div>
-            <div class="btn-row"><button class="btn gray small">Ask coordinator</button></div>
-          </div>
-          <div class="pr-item">
-            <div class="title">Cache the station list</div>
-            <div class="where">Station map · shoreline #90 into main</div>
-            <div class="facts red"><svg class="i"><use href="#i-warn"/></svg><span><b>Checks failed.</b></span></div>
-            <div class="btn-row"><button class="btn gray small">Ask coordinator</button></div>
-          </div>
-          <div class="pr-item">
-            <div class="title">Export the log as CSV</div>
-            <div class="where">Garden log · trellis #34 into main</div>
-            <div class="facts red"><svg class="i"><use href="#i-warn"/></svg><span><b>Conflicts with main.</b> Its ticket is accepted.</span></div>
-            <div class="btn-row"><button class="btn gray small">Ask coordinator</button></div>
-          </div>
-        </div>
-        <div class="tabbar">
-          <div class="tab"><svg class="i"><use href="#i-grid"/></svg>Projects</div>
-          <div class="tab on"><svg class="i"><use href="#i-tray"/></svg><span class="badge">3</span>Inbox</div>
-          <div class="tab"><svg class="i"><use href="#i-gauge"/></svg>Usage</div>
-          <div class="tab"><svg class="i"><use href="#i-gear"/></svg>Settings</div>
-        </div>
-      </div>
-    </div>
-    <figcaption><b>B2 · Don't merge yet, with the reason</b>Under Ready to merge, never in the badge, with no Merge button. Held is green on GitHub and still held. Each hold says why and what lifts it. A mark whose commit moved says “Look again” first and shows its old words only as “Was”.</figcaption>
+    <figcaption><b>B1 · Ready to merge</b>Only with the coordinator's word for this commit, and counted in the badge. Open on GitHub opens the pull request's page; nothing merges from the app. A waiver is shown, not hidden behind “passed”; a blocked review you approved publishing reads “Review blocked with 2 open findings · published with your approval”. Held, look again, not said and not yet have no row, section or count here.</figcaption>
   </figure>
 
   <figure class="shot" id="b3-opened">
@@ -373,22 +328,22 @@
         <div class="seg"><span class="on">Needs you · 2</span><span>Answered</span></div>
         <div class="content" style="padding-top:12px">
           <div class="group-head">Ready to merge<span class="n">2</span></div>
-          <div class="checked"><svg class="i"><use href="#i-clock"/></svg>Each read from GitHub within 1 min</div>
           <div class="pr-item">
             <div class="title">Show thresholds on the station page</div>
             <div class="where">Tide alerts · tidepool #221 into main</div>
-            <div class="facts green"><svg class="i"><use href="#i-check"/></svg><span>Passed · checks green</span></div>
+            <div class="facts green"><svg class="i"><use href="#i-check"/></svg><span>Review passed, checks passed.</span></div>
             <div class="facts"><svg class="i"><use href="#i-chat"/></svg><span>Coordinator said ready at 9:20</span></div>
             <div class="facts"><svg class="i"><use href="#i-clock"/></svg><span>Opened 9:38</span></div>
-            <div class="btn-row"><button class="btn filled small">Merge on GitHub<svg class="i"><use href="#i-external"/></svg></button></div>
+            <div class="btn-row"><button class="btn filled small">Open on GitHub<svg class="i"><use href="#i-external"/></svg></button></div>
           </div>
           <div class="pr-item">
             <div class="title">Draw stations on the map</div>
             <div class="where">Station map · shoreline #88 into main</div>
-            <div class="facts yellow"><svg class="i"><use href="#i-warn"/></svg><span>Review waived · checks green. “Old tiles flash once; filed for later.”</span></div>
+            <div class="facts yellow"><svg class="i"><use href="#i-warn"/></svg><span>Review waived with 1 open finding, checks passed. “Old tiles flash once; filed for later.”</span></div>
             <div class="facts"><svg class="i"><use href="#i-chat"/></svg><span>Coordinator said ready at 9:31</span></div>
-            <div class="btn-row"><button class="btn filled small">Merge on GitHub<svg class="i"><use href="#i-external"/></svg></button></div>
+            <div class="btn-row"><button class="btn filled small">Open on GitHub<svg class="i"><use href="#i-external"/></svg></button></div>
           </div>
+          <div class="left-out-link">What this list leaves out</div>
         </div>
         <div class="tabbar">
           <div class="tab"><svg class="i"><use href="#i-grid"/></svg>Projects</div>
@@ -398,7 +353,7 @@
         </div>
       </div>
     </div>
-    <figcaption><b>B3 · Back from GitHub</b>After the publish was approved. Having opened #221 is only noted: it stays here and in the badge until GitHub says merged or closed. Coming back asks the Mac to check that repository now (a second, small host change; without it, the next check is up to 1 or 5 minutes away).</figcaption>
+    <figcaption><b>B3 · Back from GitHub</b>After the publish was approved. Having opened #221 is only noted: it stays here and in the badge until GitHub says merged or closed. Coming back takes the snapshot again.</figcaption>
   </figure>
 
   <figure class="shot" id="b4-home">
@@ -410,12 +365,12 @@
         <div class="content">
           <div class="needs-you">
             <div class="count">3</div>
-            <div class="main"><b>Need you</b><span>Two pull requests are ready to merge, and a publish waits for your approval.</span><span>4 more aren't ready · read within 1 min</span></div>
+            <div class="main"><b>Need you</b><span>2 pull requests are ready to merge, and a publish waits for your approval.</span></div>
             <svg class="i chev" style="margin-top:4px;color:var(--muted)"><use href="#i-chev"/></svg>
           </div>
           <div class="section-head">Vyttle</div>
           <div class="list">
-            <div class="row proj"><div class="main"><span class="name">Tide alerts<span class="badge">2</span></span><span class="sub">Implementing · 1 of 4 tickets accepted</span><div class="progress"><span class="green" style="width:25%"></span><span style="width:45%"></span></div></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+            <div class="row proj"><div class="main"><span class="name">Tide alerts<span class="badge">2</span></span><span class="sub">Ready to merge · #221</span><div class="progress"><span class="green" style="width:25%"></span><span style="width:45%"></span></div></div><svg class="i chev"><use href="#i-chev"/></svg></div>
             <div class="row proj"><div class="main"><span class="name">Station map<span class="badge">1</span></span><span class="sub">Ready to merge · #88</span><div class="progress"><span class="green" style="width:60%"></span><span style="width:40%"></span></div></div><svg class="i chev"><use href="#i-chev"/></svg></div>
             <div class="row proj"><div class="main"><span class="name">Flaky sync test</span><span class="sub">Verifying · 3 of 7 tickets accepted</span><div class="progress"><span class="green" style="width:43%"></span><span style="width:43%"></span></div></div><svg class="i chev"><use href="#i-chev"/></svg></div>
           </div>
@@ -428,7 +383,7 @@
         </div>
       </div>
     </div>
-    <figcaption><b>B4 · Home</b>The card, the Inbox badge and each project's badge count ready pull requests, with the same number everywhere. A pull request whose own read is stale or unknown leaves the count, and the card says “#221 not read since 9:24”.</figcaption>
+    <figcaption><b>B4 · Home</b>The card, the Inbox badge and each project's badge count ready pull requests, with the same number everywhere, and nothing else of this list. One whose own read is stale or unknown leaves every count; the quiet row of A3 then has the line of what can't be checked.</figcaption>
   </figure>
 
   <figure class="shot" id="b5-line">
@@ -454,8 +409,8 @@
           <div class="grabber"></div>
           <div class="tickets-head stacked"><b>Tickets</b>1 in progress, 1 in review, 3 done</div>
           <div class="list">
-            <div class="row tk-row"><div class="main"><span class="title"><span>Draw stations on the map</span><span class="needs"><svg class="i"><use href="#i-question"/></svg>Needs you</span></span><span class="cols"><span class="status-word focus">In review</span><span class="pr"><span class="pr-link">#88 open<span class="arrow">↗</span></span></span></span><span class="sub">Ready to merge · waived</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
-            <div class="row tk-row"><div class="main"><span class="title"><span>Cache the station list</span></span><span class="cols"><span class="status-word green">Passed</span><span class="pr"><span class="pr-link">#90 open<span class="arrow">↗</span></span></span></span><span class="sub">Don't merge yet · checks failed</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+            <div class="row tk-row"><div class="main"><span class="title"><span>Draw stations on the map</span><span class="needs"><svg class="i"><use href="#i-question"/></svg>Needs you</span></span><span class="cols"><span class="status-word focus">In review</span><span class="pr"><span class="pr-link">#88 open<span class="arrow">↗</span></span></span></span><span class="sub" style="color:var(--yellow)">Ready to merge · waived</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+            <div class="row tk-row"><div class="main"><span class="title"><span>Cache the station list</span></span><span class="cols"><span class="status-word green">Passed</span><span class="pr"><span class="pr-link">#90 open<span class="arrow">↗</span></span></span></span><span class="sub">Not yet</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
             <div class="row done-toggle"><svg class="i"><use href="#i-chev"/></svg>3 done</div>
           </div>
         </div>
@@ -479,28 +434,19 @@
             </div>
             <div class="card">
               <div style="display:flex;align-items:center;gap:8px"><svg class="i" style="font-size:20px"><use href="#i-pr"/></svg><h3>#218 open</h3><span class="chip yellow" style="margin-left:auto"><svg class="i"><use href="#i-lock"/></svg>Held</span></div>
-              <div style="margin-top:8px;font-size:15px;line-height:1.4"><b>Waiting for #221.</b> Both change the sync lock.</div>
+              <div style="margin-top:8px;font-size:15px;line-height:1.4">Waiting for #221: both change the sync lock.</div>
               <div class="meta" style="margin-top:4px">Coordinator, 8:52, for commit <span class="mono">4be19c0</span></div>
-              <div class="btn-row" style="margin-top:12px"><button class="btn gray small" style="flex:1">Ask coordinator</button><button class="btn tinted small" style="flex:1">GitHub<svg class="i"><use href="#i-external"/></svg></button></div>
+              <div class="btn-row" style="margin-top:12px"><button class="btn tinted small" style="flex:1">Open in GitHub<svg class="i"><use href="#i-external"/></svg></button></div>
             </div>
             <div class="section-head">What lifts it</div>
             <div class="list">
-              <div class="row"><div class="main">#221 merges</div><span class="state subtle">Open</span></div>
+              <div class="row"><div class="main">tidepool#221 merges</div></div>
             </div>
-            <div class="section-head">What is known</div>
-            <div class="list">
-              <div class="row"><div class="main">Coordinator's word</div><span class="state yellow"><svg class="i"><use href="#i-lock"/></svg>Held</span></div>
-              <div class="row"><div class="main">Review</div><span class="state green"><svg class="i"><use href="#i-check"/></svg>Passed this commit</span></div>
-              <div class="row"><div class="main">Checks</div><span class="state green"><svg class="i"><use href="#i-check"/></svg>Passed</span></div>
-              <div class="row"><div class="main">Conflicts with main</div><span class="state subtle">None known</span></div>
-              <div class="row"><div class="main">Unresolved threads</div><span class="state subtle">0</span></div>
-            </div>
-            <div class="section-foot">This pull request was read from GitHub 1 min ago. GitHub shows it green; the hold is Wiffletree's.</div>
           </div>
         </div>
       </div>
     </div>
-    <figcaption><b>B6 · A held ticket</b>Why, who said it and for which commit, then every fact the rule used. Nobody is stopped from merging on GitHub: the hold is advice, and the button says GitHub, not Merge.</figcaption>
+    <figcaption><b>B6 · A held ticket</b>Why, who said it and for which commit, then what lifts it. Look again has what changed and “Was: …”; not said and not yet only say so. Nobody is stopped from merging on GitHub: the hold is advice, and the button says GitHub.</figcaption>
   </figure>
 
   <figure class="shot" id="b7-stale">
@@ -510,22 +456,16 @@
         <div class="large-title">Inbox</div>
         <div class="seg"><span class="on">Needs you · 1</span><span>Answered</span></div>
         <div class="content" style="padding-top:12px">
+          <div class="list-line">Pull requests in tidepool not checked since 9:24.</div>
           <div class="group-head">Ready to merge<span class="n">1</span></div>
-          <div class="checked"><svg class="i"><use href="#i-clock"/></svg>#88 read from GitHub 1 min ago</div>
           <div class="pr-item">
             <div class="title">Draw stations on the map</div>
             <div class="where">Station map · shoreline #88 into main</div>
-            <div class="facts yellow"><svg class="i"><use href="#i-warn"/></svg><span>Review waived · checks green. “Old tiles flash once; filed for later.”</span></div>
-            <div class="btn-row"><button class="btn filled small">Merge on GitHub<svg class="i"><use href="#i-external"/></svg></button></div>
+            <div class="facts yellow"><svg class="i"><use href="#i-warn"/></svg><span>Review waived with 1 open finding, checks passed. “Old tiles flash once; filed for later.”</span></div>
+            <div class="facts"><svg class="i"><use href="#i-chat"/></svg><span>Coordinator said ready at 9:31</span></div>
+            <div class="btn-row"><button class="btn filled small">Open on GitHub<svg class="i"><use href="#i-external"/></svg></button></div>
           </div>
-          <div class="group-head">Can't tell now<span class="n">tidepool</span></div>
-          <div class="stale-box"><svg class="i"><use href="#i-warn"/></svg><div><b>#221 not read since 9:24</b>Studio Mac's last check of tidepool failed. It tries again at 10:00. Pull requests may be missing or already merged.</div></div>
-          <div class="pr-item">
-            <div class="title">Show thresholds on the station page</div>
-            <div class="where">Tide alerts · tidepool #221 into main</div>
-            <div class="facts yellow"><svg class="i"><use href="#i-clock"/></svg><span>Was ready at 9:24</span></div>
-            <div class="btn-row"><button class="btn tinted small">See on GitHub<svg class="i"><use href="#i-external"/></svg></button></div>
-          </div>
+          <div class="left-out-link">What this list leaves out</div>
         </div>
         <div class="tabbar">
           <div class="tab"><svg class="i"><use href="#i-grid"/></svg>Projects</div>
@@ -535,7 +475,7 @@
         </div>
       </div>
     </div>
-    <figcaption><b>B7 · Ready, then stale</b>After the publish was approved, tidepool's checks having failed since 9:25. A failed check, or a check that worked but didn't read and save this pull request, takes “ready” and Merge away and leaves what was known, with its time. The pull request leaves the badge, and the section stays so the gap is seen.</figcaption>
+    <figcaption><b>B7 · Ready, then stale</b>tidepool's checks have failed since 9:25. #221 leaves the list and every badge, and one line says what can't be checked. When the check works but one pull request wasn't itself read, it says “Some pull requests not checked since 9:24.”</figcaption>
   </figure>
 
   <figure class="shot" id="b8-look-again">
@@ -547,25 +487,18 @@
         <div class="content" style="padding-top:12px">
           <div class="ask">
             <div class="from"><svg class="i"><use href="#i-eye"/></svg>Station map · Hand check<span class="meta">5 min</span></div>
-            <div class="q">Try #90 by hand: does the list open offline?</div>
-            <div class="detail">Held for this. Its re-check passed at 9:58.</div>
-            <div class="btn-row"><button class="btn gray small" style="flex:1">A problem…</button><button class="btn filled small" style="flex:1">It works</button></div>
+            <div class="q">Try #90 by hand:</div>
+            <div class="detail" style="border-left:3px solid var(--magenta);padding-left:10px;color:var(--text)"><span style="color:var(--magenta)">The coordinator’s words</span><br>does the list open offline?</div>
+            <div class="detail">Held for this: shoreline #90 at 4be19c0, into main.</div>
+            <div class="detail" style="color:var(--accent);font-weight:600">Open on GitHub</div>
+            <div class="detail">Any answer makes its coordinator look again. It merges and approves nothing. Until you answer, it stays held.</div>
+            <div class="detail">Dismissing it makes its coordinator look again too, told that you didn't answer.</div>
+            <div class="btn-row"><button class="btn tinted small" style="flex:1">It works</button></div>
+            <div class="btn-row" style="margin-top:8px"><button class="btn tinted small" style="flex:1">A problem</button></div>
+            <div class="detail" style="color:var(--accent);margin:8px 0 0">Answer in your own words…</div>
           </div>
-          <div class="group-head">Don't merge yet<span class="n">2</span></div>
-          <div class="checked"><svg class="i"><use href="#i-clock"/></svg>Each read from GitHub within 1 min</div>
-          <div class="pr-item">
-            <div class="title">Show sync errors in plain words</div>
-            <div class="where">Flaky sync test · tidepool #218 into main</div>
-            <div class="facts yellow"><svg class="i"><use href="#i-warn"/></svg><span><b>Look again: #221 merged.</b> Seen at 10:01.</span></div>
-            <div class="facts"><svg class="i"><use href="#i-clock"/></svg><span>Was: held, waiting for #221</span></div>
-            <div class="btn-row"><button class="btn gray small">Ask coordinator</button></div>
-          </div>
-          <div class="pr-item">
-            <div class="title">Cache the station list</div>
-            <div class="where">Station map · shoreline #90 into main</div>
-            <div class="facts yellow"><svg class="i"><use href="#i-lock"/></svg><span><b>Held: needs your hand check.</b> CI can't turn the network off.</span></div>
-            <div class="facts"><svg class="i"><use href="#i-question"/></svg><span>Lifts with your answer, above</span></div>
-          </div>
+          <div class="list-line">No pull request to show.</div>
+          <div class="left-out-link">What this list leaves out</div>
         </div>
         <div class="tabbar">
           <div class="tab"><svg class="i"><use href="#i-grid"/></svg>Projects</div>
@@ -575,7 +508,7 @@
         </div>
       </div>
     </div>
-    <figcaption><b>B8 · Later, at 10:05: look again, and a hand check</b>#221 and #88 merged, and #34 and #224 were closed. #90's checks were fixed and its re-check passed at 9:58; the coordinator looked and held it for the hand check alone, so the question came at 10:00. The merge that lifts a hold doesn't make it ready; it asks the coordinator to look. A hand check is yours, so it is a question in the badge. Answering doesn't make #90 ready either: the coordinator says so next.</figcaption>
+    <figcaption><b>B8 · A hand check</b>Its text is the coordinator's, plain and in the marked block. It is yours, so it is a question in the badge. Answering doesn't make #90 ready: the coordinator looks again. View only shows it without the answers.</figcaption>
   </figure>
 
   <figure class="shot" id="b9-none">
@@ -585,10 +518,8 @@
         <div class="large-title">Inbox</div>
         <div class="seg"><span class="on">Needs you · 0</span><span>Answered</span></div>
         <div class="content" style="padding-top:12px">
-          <div class="group-head">Ready to merge<span class="n">none found</span></div>
-          <div class="checked"><svg class="i"><use href="#i-check"/></svg>No pull request into a protected branch is open on the 9 ticket branches Studio Mac checks. Each was read from GitHub within 1 min.</div>
-          <div class="checked"><svg class="i"><use href="#i-question"/></svg>Not checked: 2 finished tickets whose pull request was closed or never seen. One may be open.</div>
-          <div class="section-foot" style="padding:4px 20px 0">Pull requests of Wiffletree's tickets only. Ones you or others opened by hand, and those of closed projects, are not listed.</div>
+          <div class="list-line">No pull request to show.</div>
+          <div class="left-out-link">What this list leaves out</div>
         </div>
         <div class="tabbar">
           <div class="tab"><svg class="i"><use href="#i-grid"/></svg>Projects</div>
@@ -598,7 +529,7 @@
         </div>
       </div>
     </div>
-    <figcaption><b>B9 · None found, and what wasn't checked</b>On another morning. It needs a fresh read of every ticket branch watched now, and speaks only for those. The Mac stops checking a finished ticket unless its saved pull request is open, so those whose pull request isn't saved as merged are counted as not checked. No screen says that nothing waits.</figcaption>
+    <figcaption><b>B9 · None to show</b>It looks the same whether none waits or one is held: with “none found”, one that isn't ready would show by its absence. The sheet counts the finished tickets the Mac no longer checks.</figcaption>
   </figure>
 </div>
 <script src="mockup.js"></script>

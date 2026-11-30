@@ -65,8 +65,8 @@ struct ProjectsTab: View {
 
     @ViewBuilder
     private func content(_ snapshot: Snapshot) -> some View {
-        if host.openAttentionCount > 0 {
-            NeedsYouCard(count: host.openAttentionCount, summary: snapshot.needsYouSummary) { showSection(.inbox) }
+        if host.needYouCount > 0 {
+            NeedsYouCard(count: host.needYouCount, summary: snapshot.needsYouSummary(ready: host.ready)) { showSection(.inbox) }
                 .padding(.horizontal, 16)
         }
         // Together, as even an empty timeline would add a gap of its own.
@@ -92,7 +92,7 @@ struct ProjectsTab: View {
         if snapshot.projects.isEmpty {
             ContentUnavailableView("No projects", systemImage: "square.grid.2x2", description: Text("Start a project on your Mac."))
         }
-        ForEach(snapshot.projectGroups, id: \.space?.id) { group in
+        ForEach(snapshot.projectGroups(ready: host.ready), id: \.space?.id) { group in
             RowGroup(title: group.space?.name) {
                 ForEach(group.projects) { overview in
                     NavigationLink(value: ProjectRoute.chat(projectID: overview.id)) {
@@ -141,7 +141,7 @@ private struct NeedsYouCard: View {
 }
 
 /// The quiet row under the "Need you" card: how many the Inbox shows, else what can't be checked.
-/// It isn't in the count: the app doesn't know that it needs you.
+/// It isn't in the card's count, which has those known to be ready.
 struct HumanMergesRow: View {
     let text: String
 
@@ -163,7 +163,7 @@ private struct ProjectRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Text(overview.project.name).font(.body.weight(.medium)).foregroundStyle(Tidal.text)
-                if !overview.openItems.isEmpty { CountBadge(overview.openItems.count) }
+                if overview.needYouCount > 0 { CountBadge(overview.needYouCount) }
             }
             Text(overview.summary).font(.subheadline).foregroundStyle(Tidal.subtle)
             TicketProgressBar(overview: overview)

@@ -95,6 +95,14 @@ extension StringProtocol {
 extension String {
     fileprivate var uppercasingFirst: String { prefix(1).uppercased() + dropFirst() }
 
+    /// `plainWords` on one line.
+    var plainLine: String { plainWords.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+
+    /// The text, kept from reordering the sentence it is put in.
+    var isolated: String {
+        unicodeScalars.contains(where: PlainName.isRightToLeft) ? "\u{2068}\(self)\u{2069}" : self
+    }
+
     /// The text as a person is shown what an agent wrote: its lines and tabs, without the
     /// characters that hide, reorder or draw over what is around them. The rules are
     /// `PlainName`'s.

@@ -8,7 +8,15 @@
 .group-head { padding: 14px 20px 6px; display: flex; align-items: baseline; gap: 8px; font-size: 17px; font-weight: 600; }
 .group-head:first-child { padding-top: 4px; }
 .group-head .n { color: var(--subtle); font-weight: 400; font-size: 15px; }
-.group-note { margin: -2px 20px 8px; font-size: 13px; line-height: 1.4; color: var(--subtle); }
+
+/* The list's own line, and the way to what it leaves out. */
+.list-line { margin: 10px 20px 0; font-size: 13px; line-height: 1.4; color: var(--subtle); }
+.left-out-link { margin: 18px 20px 0; font-size: 13px; line-height: 1.4; color: var(--subtle); text-decoration: underline; text-underline-offset: 2px; }
+.sheet.left-out { padding: 6px 20px 24px; overflow-y: auto; }
+.sheet.left-out .done { text-align: right; font-size: 17px; font-weight: 600; color: var(--accent); }
+.sheet.left-out h3 { margin: 8px 0 0; font-size: 22px; }
+.sheet.left-out h4 { margin: 20px 0 8px; font-size: 17px; }
+.sheet.left-out p { margin: 0 0 8px; font-size: 14px; line-height: 1.35; }
 
 /* A pull request: its ticket's title, where it is, what is known, then what can be done. */
 .pr-item { margin: 0 16px 10px; padding: 12px 16px; border-radius: 14px; background: var(--surface); }

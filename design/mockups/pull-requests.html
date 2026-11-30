@@ -16,12 +16,12 @@
   <div class="appearance"></div>
 </header>
 <div class="intro">
-  <p>A pull request into a protected branch is yours to merge, on GitHub. These screens show the open ones of every project on the Mac. Being open, green and free of conflicts doesn't make one ready, so nothing says “ready” until its coordinator has said so for that exact commit. The rule, and where it is still wrong, is in <code>design/pull-requests.md</code>.</p>
+  <p>A pull request into a protected branch is yours to merge, on GitHub. These screens show them across every project on the Mac. Being open, green and free of conflicts doesn't make one ready, so nothing says “ready” until its coordinator has said so for that exact commit. The rule, and where it is still wrong, is in <code>design/pull-requests.md</code>.</p>
 </div>
 
 <section class="part">
   <h2>Part A · Builds today, no host change</h2>
-  <p>The phone lists what only you can merge, and what is known about each. Nothing is called ready, nothing is green, the button says GitHub rather than Merge, and nothing here adds to the Inbox badge.</p>
+  <p>The phone shows only the pull requests only you can merge that pass everything it knows. Nothing is called ready, nothing is green, the button says GitHub rather than Merge, and nothing here adds to the Inbox badge. What fails, or can't be known, isn't shown: it stays on its project's tickets.</p>
 </section>
 <main class="gallery">
 
@@ -37,21 +37,20 @@
             <div class="q">Publish “Store alert thresholds per station”?</div>
             <div class="btn-row" style="margin-top:10px"><button class="btn gray small" style="flex:1">Deny</button><button class="btn filled small" style="flex:1">Approve</button></div>
           </div>
-          <div class="group-head">Only you can merge<span class="n">6</span></div>
-          <div class="group-note">Wiffletree doesn't know which of these are ready. Ask before you merge.</div>
-          <div class="checked"><svg class="i"><use href="#i-clock"/></svg>Oldest check of these repositories: 1 min ago. When each row was read is unknown.</div>
+          <div class="group-head">Only you can merge<span class="n">2</span></div>
           <div class="pr-item">
             <div class="title">Show thresholds on the station page</div>
             <div class="where">Tide alerts · tidepool #221 into main</div>
-            <div class="facts"><svg class="i"><use href="#i-question"/></svg><span>Review passed, checks passed. Not said whether it's ready.</span></div>
+            <div class="facts"><svg class="i"><use href="#i-check"/></svg><span>Review passed, checks passed.</span></div>
             <div class="btn-row"><button class="btn gray small">Ask coordinator</button><button class="btn tinted small">GitHub<svg class="i"><use href="#i-external"/></svg></button></div>
           </div>
           <div class="pr-item">
             <div class="title">Draw stations on the map</div>
             <div class="where">Station map · shoreline #88 into main</div>
-            <div class="facts"><svg class="i"><use href="#i-question"/></svg><span>Review waived, checks passed. Not said whether it's ready.</span></div>
+            <div class="facts"><svg class="i"><use href="#i-check"/></svg><span>Review passed, checks passed.</span></div>
             <div class="btn-row"><button class="btn gray small">Ask coordinator</button><button class="btn tinted small">GitHub<svg class="i"><use href="#i-external"/></svg></button></div>
           </div>
+          <div class="left-out-link">What this list leaves out</div>
         </div>
         <div class="tabbar">
           <div class="tab"><svg class="i"><use href="#i-grid"/></svg>Projects</div>
@@ -61,40 +60,28 @@
         </div>
       </div>
     </div>
-    <figcaption><b>A1 · Inbox, first step</b>Every open pull request into a protected branch, across the Mac's projects. Ask coordinator opens the project's chat with “Is tidepool #221 ready for me to merge?” in the field, not sent.</figcaption>
+    <figcaption><b>A1 · Inbox, first step</b>Only open pull requests into protected branches, across the Mac's projects, whose latest review and checks passed, with nothing else known against them, in a repository the Mac has just checked. One its coordinator is holding can still show. Ask coordinator opens the project's chat with “Is tidepool #221 ready for me to merge?” in the field, not sent.</figcaption>
   </figure>
 
-  <figure class="shot" id="a2-not-yet">
+  <figure class="shot" id="a2-none">
     <div class="phones">
       <div class="phone">
-        <div class="nav bordered"><div class="lead"></div><div class="title">Inbox</div><div class="trail"></div></div>
-        <div class="content" style="padding-top:10px">
-          <div class="group-head">Only you can merge<span class="n">6</span></div>
-          <div class="checked"><svg class="i"><use href="#i-clock"/></svg>Oldest check of these repositories: 1 min ago. When each row was read is unknown.</div>
-          <div class="pr-item">
-            <div class="title">Cache the station list</div>
-            <div class="where">Station map · shoreline #90 into main</div>
-            <div class="facts"><svg class="i"><use href="#i-warn"/></svg><span>Checks failed.</span></div>
-            <div class="btn-row"><button class="btn gray small">Ask coordinator</button><button class="btn tinted small">GitHub<svg class="i"><use href="#i-external"/></svg></button></div>
-          </div>
-          <div class="pr-item">
-            <div class="title">Export the log as CSV</div>
-            <div class="where">Garden log · trellis #34 into main</div>
-            <div class="facts"><svg class="i"><use href="#i-warn"/></svg><span>Conflicts with main. Its ticket is accepted.</span></div>
-            <div class="btn-row"><button class="btn gray small">Ask coordinator</button><button class="btn tinted small">GitHub<svg class="i"><use href="#i-external"/></svg></button></div>
-          </div>
-          <div class="checked"><svg class="i"><use href="#i-question"/></svg>Not checked: 2 finished tickets whose pull request was closed or never seen. One may be open.</div>
-          <div class="section-foot" style="padding:4px 20px 0">Pull requests of Wiffletree's tickets only. Ones you or others opened by hand, and those of closed projects, are not listed.</div>
+        <div class="nav"><div class="lead"></div><div></div><div class="trail"></div></div>
+        <div class="large-title">Inbox</div>
+        <div class="seg"><span class="on">Needs you · 0</span><span>Answered</span></div>
+        <div class="content" style="padding-top:12px">
+          <div class="list-line">No pull request to show.</div>
+          <div class="left-out-link">What this list leaves out</div>
         </div>
         <div class="tabbar">
           <div class="tab"><svg class="i"><use href="#i-grid"/></svg>Projects</div>
-          <div class="tab on"><svg class="i"><use href="#i-tray"/></svg><span class="badge">1</span>Inbox</div>
+          <div class="tab on"><svg class="i"><use href="#i-tray"/></svg>Inbox</div>
           <div class="tab"><svg class="i"><use href="#i-gauge"/></svg>Usage</div>
           <div class="tab"><svg class="i"><use href="#i-gear"/></svg>Settings</div>
         </div>
       </div>
     </div>
-    <figcaption><b>A2 · Scrolled: known problems</b>Existing facts can say “not yet”, never “ready”. Failed checks and conflicts are the coordinator's to act on; the snapshot doesn't show who was told, so no row says, and each offers to ask. #218 and #224 are above. What the list leaves out is written under it.</figcaption>
+    <figcaption><b>A2 · None to show</b>An unfinished pull request isn't shown: it stays on its project's tickets. The words don't say that none waits.</figcaption>
   </figure>
 
   <figure class="shot" id="a3-home">
@@ -112,7 +99,7 @@
           <div class="list" style="margin-top:10px">
             <div class="row has-icon">
               <span class="icon-tile"><svg class="i"><use href="#i-merge"/></svg></span>
-              <div class="main">6 only you can merge<span class="sub">Not known which are ready or how current</span></div>
+              <div class="main">2 only you can merge</div>
               <svg class="i chev"><use href="#i-chev"/></svg>
             </div>
           </div>
@@ -130,7 +117,7 @@
         </div>
       </div>
     </div>
-    <figcaption><b>A3 · Home, first step</b>A quiet row under the Needs you card, so nothing waits unseen. It isn't in the count: the app doesn't know that it needs you.</figcaption>
+    <figcaption><b>A3 · Home, first step</b>A quiet row under the Needs you card. It counts only what the Inbox shows, and isn't in any badge: the app doesn't know that it needs you. With none to show it has A4's line when something can't be checked, and otherwise there is no row.</figcaption>
   </figure>
 
   <figure class="shot" id="a4-stale">
@@ -140,20 +127,15 @@
         <div class="large-title">Inbox</div>
         <div class="seg"><span class="on">Needs you · 0</span><span>Answered</span></div>
         <div class="content" style="padding-top:12px">
-          <div class="group-head">Only you can merge<span class="n">last known</span></div>
-          <div class="stale-box"><svg class="i"><use href="#i-warn"/></svg><div><b>Can't check tidepool on GitHub</b>Studio Mac's last check failed. It last worked at 9:24 (17 min ago) and tries again at 10:00. Its answer: “gh auth login needed”. Pull requests may be missing or already merged.</div></div>
-          <div class="pr-item">
-            <div class="title">Show thresholds on the station page</div>
-            <div class="where">Tide alerts · tidepool #221 into main</div>
-            <div class="facts yellow"><svg class="i"><use href="#i-clock"/></svg><span>Last saved: open, checks passed. When is unknown.</span></div>
-            <div class="btn-row"><button class="btn tinted small">See on GitHub<svg class="i"><use href="#i-external"/></svg></button></div>
-          </div>
-          <div class="checked"><svg class="i"><use href="#i-clock"/></svg>shoreline · as last saved on the Mac; when is unknown</div>
+          <div class="list-line">Pull requests in tidepool not checked since 9:24.</div>
+          <div class="group-head">Only you can merge<span class="n">1</span></div>
           <div class="pr-item">
             <div class="title">Draw stations on the map</div>
             <div class="where">Station map · shoreline #88 into main</div>
-            <div class="facts"><svg class="i"><use href="#i-question"/></svg><span>Review waived, checks passed. Not said whether it's ready.</span></div>
+            <div class="facts"><svg class="i"><use href="#i-check"/></svg><span>Review passed, checks passed.</span></div>
+            <div class="btn-row"><button class="btn gray small">Ask coordinator</button><button class="btn tinted small">GitHub<svg class="i"><use href="#i-external"/></svg></button></div>
           </div>
+          <div class="left-out-link">What this list leaves out</div>
         </div>
         <div class="tabbar">
           <div class="tab"><svg class="i"><use href="#i-grid"/></svg>Projects</div>
@@ -163,7 +145,7 @@
         </div>
       </div>
     </div>
-    <figcaption><b>A4 · The Mac can't check GitHub</b>After the publish was approved. The failed repository says since when, why and when it tries again. A failed check proves its rows are old; a check that worked doesn't prove any row was read, so shoreline's time is unknown too. The same box shows when a check is over 10 minutes old without an error.</figcaption>
+    <figcaption><b>A4 · The Mac can't check GitHub</b>tidepool's pull requests aren't shown, and one line says so, whether its check failed or is over 10 minutes old. It names the repository because only one of several can't be checked. When none can, it reads “Pull requests not checked since 9:24.”; when several of more can't, “Some pull requests not checked since 9:24.” Why is in A6's sheet.</figcaption>
   </figure>
 
   <figure class="shot" id="a5-disconnected">
@@ -179,13 +161,7 @@
             <div class="q">Publish “Store alert thresholds per station”?</div>
             <div class="detail" style="margin:0">Connect to answer.</div>
           </div>
-          <div class="group-head">Only you can merge<span class="n">as of 9:25</span></div>
-          <div class="pr-item">
-            <div class="title">Show thresholds on the station page</div>
-            <div class="where">Tide alerts · tidepool #221 into main</div>
-            <div class="facts yellow"><svg class="i"><use href="#i-clock"/></svg><span>Last saved: open, checks passed. When it was read is unknown.</span></div>
-            <div class="btn-row"><button class="btn tinted small">See on GitHub<svg class="i"><use href="#i-external"/></svg></button></div>
-          </div>
+          <div class="left-out-link">What this list leaves out</div>
         </div>
         <div class="tabbar">
           <div class="tab"><svg class="i"><use href="#i-grid"/></svg>Projects</div>
@@ -195,34 +171,46 @@
         </div>
       </div>
     </div>
-    <figcaption><b>A5 · Phone not connected</b>The last list stays, dated. Before a first snapshot there is no list to show, so it says “Not known until Studio Mac answers”, never “Nothing waiting”.</figcaption>
+    <figcaption><b>A5 · Phone not connected</b>No pull request is shown. The notice is the one line that says so; Home's row reads “Pull requests not checked: not connected.” Before a first snapshot the list says “Pull requests not known until Studio Mac answers.”, unless the banner above it already says “Not connected”.</figcaption>
   </figure>
 
-  <figure class="shot" id="a6-unknown-and-none">
+  <figure class="shot" id="a6-left-out">
     <div class="phones">
       <div class="phone">
-        <div class="nav"><div class="lead"></div><div></div><div class="trail"></div></div>
-        <div class="large-title">Inbox</div>
-        <div class="seg"><span class="on">Needs you · 0</span><span>Answered</span></div>
-        <div class="content" style="padding-top:12px">
-          <div class="group-head">Only you can merge<span class="n">not known</span></div>
-          <div class="stale-box"><svg class="i"><use href="#i-clock"/></svg><div><b>Not checked yet</b>Studio Mac hasn't read tidepool's pull requests since it started. Some may be waiting.</div></div>
-          <div class="section-foot" style="padding:0 20px 6px"><b>shoreline</b> · none saved, which doesn't mean none are waiting</div>
-          <div class="section-foot" style="padding:0 20px 6px"><b>boathouse</b> · not on GitHub, so never checked</div>
-          <div style="border-top:0.5px solid var(--edge);margin:16px 20px"></div>
-          <div class="group-note">And after a check that worked, with none saved:</div>
-          <div class="group-head">Only you can merge<span class="n">none saved</span></div>
-          <div class="checked"><svg class="i"><use href="#i-question"/></svg>Oldest check of the open tickets' repositories: 1 min ago. Studio Mac has saved no open pull request into a protected branch. It can't tell yet whether it missed one, and no longer checks 2 finished tickets.</div>
-        </div>
-        <div class="tabbar">
-          <div class="tab"><svg class="i"><use href="#i-grid"/></svg>Projects</div>
-          <div class="tab on"><svg class="i"><use href="#i-tray"/></svg>Inbox</div>
-          <div class="tab"><svg class="i"><use href="#i-gauge"/></svg>Usage</div>
-          <div class="tab"><svg class="i"><use href="#i-gear"/></svg>Settings</div>
+        <div class="scrim"></div>
+        <div class="sheet large left-out">
+          <div class="grabber"></div>
+          <div class="done">Done</div>
+          <h3>What this list leaves out</h3>
+          <h4>Not checked now</h4>
+          <p>Studio Mac's last check of tidepool failed.</p>
+          <p>It last worked at 9:24 (17 min ago).</p>
+          <p>It tries again at 10:00.</p>
+          <p>The check's answer: “gh auth login needed”</p>
+          <h4>What it shows</h4>
+          <p>Open pull requests into protected branches, only when all of the following is known.</p>
+          <p>The ticket's latest review passed. A blocked review doesn't count, even a waived one.</p>
+          <p>The checks passed. No checks, running checks and failed checks don't count.</p>
+          <p>It isn't a draft or in the merge queue, has no unresolved thread, and GitHub says it merges cleanly.</p>
+          <p>The PR keeper reports no unreviewed commits and no try running, and nothing it's stacked on is still open.</p>
+          <p>Its ticket isn't assigned, being verified or failed.</p>
+          <p>Studio Mac's last check of its repository worked, no more than 10 minutes ago.</p>
+          <p>This iPhone is connected.</p>
+          <p>One shown here may still have commits no review checked, as this iPhone doesn't compare it with the reviewed commit. One whose card says “with a waiver” does.</p>
+          <p>One its coordinator is holding can still show, because Studio Mac doesn't send that yet.</p>
+          <p>Studio Mac says when it checked a repository, not when it read each pull request. One shown here may have changed or merged.</p>
+          <h4>Left out, though some may be open</h4>
+          <p>Pull requests that don't pass all of the above. Their projects' tickets still show them.</p>
+          <p>This iPhone doesn't read 41 finished tickets. One may have an open pull request.</p>
+          <p>Studio Mac no longer checks 2 finished tickets whose pull request was closed or never seen. One may be open.</p>
+          <p>boathouse isn't on GitHub, so it's never checked.</p>
+          <p>Pull requests into a branch that may be protected, when Studio Mac couldn't read which branches are.</p>
+          <p>Pull requests that no Wiffletree ticket made, such as ones opened by hand.</p>
+          <p>Pull requests of closed projects.</p>
         </div>
       </div>
     </div>
-    <figcaption><b>A6 · Unknown, and none saved</b>Two states drawn on one screen, on another morning. A check that worked can still leave a pull request unsaved, so part A never says “none found”. The section never just vanishes. None found is B9.</figcaption>
+    <figcaption><b>A6 · What this list leaves out</b>The link under the list always opens it, and it scrolls. Counts and names show when they are known. It names no pull request as waiting. A failed check's answer is plain text, never markup.</figcaption>
   </figure>
 
   <figure class="shot" id="a7-sheet-header">
@@ -289,6 +277,7 @@
   <h2>Part B · Needs the coordinator's word, a new host field</h2>
   <p>The host adds one fact per pull request: the coordinator's “ready”, or “held” with why and what lifts it, for one commit and one base. When either moves, or a lift happens, the mark says “Look again”. The host works out the answer once for the phone and the desktop. No word means not ready. The host also records when each pull request was itself read and saved, which every time below is; without it, nothing is ready.</p>
   <p class="wrong">A ready mark can still be wrong: see “Still wrong” in <code>design/pull-requests.md</code>. GitHub's own page is the last look before you merge.</p>
+  <p class="wrong">Drawn before part A changed to show only what passes. The Inbox will show only what the host answers ready: its “Don't merge yet” and “Can't tell now” lists in B2, B7 and B8 won't be built.</p>
 </section>
 <div class="gallery">
 

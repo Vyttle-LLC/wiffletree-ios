@@ -2,19 +2,20 @@ import Foundation
 import Observation
 import WiffletreeKit
 
-/// The shown host's "Only you can merge", and fetching its snapshot again while the list shows. A
-/// check of GitHub that worked sends no event, so without that a fresh list would look old.
-/// Nothing is fetched while the app isn't in front.
+/// The shown host's "Only you can merge", and fetching its snapshot again while the list or Home's
+/// row shows. A check of GitHub that worked sends no event, so without that the pull requests
+/// would soon look unchecked. Nothing is fetched while the app isn't in front.
 @MainActor
 @Observable
 final class HumanMerges {
     var host: LiveHost
 
-    /// Whether the app is in front, the Inbox is the tab shown, and the list is the half of it
-    /// that is chosen.
+    /// Whether the app is in front, the Inbox is the tab shown, the list is the half of it that
+    /// is chosen, and Home is what shows.
     var isActive = false { didSet { if isActive != oldValue { visibilityChanged(opened: isActive) } } }
     var isInboxOpen = false { didSet { if isInboxOpen != oldValue { visibilityChanged(opened: isInboxOpen) } } }
     var isListChosen = false { didSet { if isListChosen != oldValue { visibilityChanged(opened: false) } } }
+    var isHomeOpen = false { didSet { if isHomeOpen != oldValue { visibilityChanged(opened: isHomeOpen) } } }
 
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
@@ -35,6 +36,7 @@ final class HumanMerges {
     func stop() {
         isActive = false
         isInboxOpen = false
+        isHomeOpen = false
     }
 
     var list: HumanMergeList { HumanMergeList(input) }
@@ -57,7 +59,8 @@ final class HumanMerges {
         let now = now()
         return HumanMergeList.Input(
             snapshot: host.snapshot, asOf: host.snapshotAt, hostName: host.name, isConnected: host.isConnected,
-            hasControl: host.level == .control, now: now, time: Self.time(now: now)
+            isStopped: host.connectionNotice?.isRetrying == false, hasControl: host.level == .control, now: now,
+            time: Self.time(now: now)
         )
     }
 
@@ -70,17 +73,18 @@ final class HumanMerges {
         }
     }
 
-    /// - Parameter opened: The app came to the front or the Inbox opened, which fetch at once.
+    /// - Parameter opened: The app came to the front, or the Inbox or Home opened, which fetch at
+    ///   once.
     private func visibilityChanged(opened: Bool) {
         if opened && isActive { host.refresh() }
-        let isListShown = isActive && isInboxOpen && isListChosen
-        if isListShown, refreshing == nil {
+        let isShown = isActive && (isHomeOpen || isInboxOpen && isListChosen)
+        if isShown, refreshing == nil {
             refreshing = Task { [weak self, sleep] in
                 while (try? await sleep(Self.refreshInterval)) != nil, !Task.isCancelled {
                     self?.host.refresh()
                 }
             }
-        } else if !isListShown {
+        } else if !isShown {
             refreshing?.cancel()
             refreshing = nil
         }

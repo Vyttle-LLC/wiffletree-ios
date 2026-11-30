@@ -11,8 +11,8 @@ import WiffletreeKit
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(2)))
 struct HumanMergeTextTests {
-    /// The narrowest iPhone that runs iOS 26.
-    nonisolated static let width: CGFloat = 375
+    /// The narrowest iPhone that runs iOS 26, and the 16 Pro.
+    nonisolated static let widths: [CGFloat] = [375, 402]
     nonisolated static let sizes: [DynamicTypeSize] = [.large, .xxLarge, .accessibility5]
 
     /// Long enough that a row sharing out its height would cut it, as a question's was.
@@ -23,75 +23,81 @@ struct HumanMergeTextTests {
         a station without a threshold says so rather than showing an empty line where its threshold would be.
         """
 
-    @Test(arguments: sizes)
-    func everyRowAndItsButtonsShowWhole(size: DynamicTypeSize) async throws {
-        let layouts = try await layouts(of: try snapshot(checkedMinutesAgo: 1), size: size)
-        // Two headings, the note, when rows were read, the not read, the not checked and the foot,
-        // then two rows of three texts and two buttons, and a number-only row without GitHub's.
-        #expect(layouts.count == 21)
+    /// The line that names a repository, two cards with both buttons, and the link.
+    @Test(arguments: widths, sizes)
+    func theLineEveryRowAndTheLinkShowWhole(width: CGFloat, size: DynamicTypeSize) async throws {
+        let list = try list(of: snapshot(checkedMinutesAgo: 17))
+        #expect(list.note == "Pull requests in another-repository-with-a-long-name not checked since 9:24.")
+        let layouts = try await layouts(of: list, width: width, size: size)
+        // The line, the heading, two rows of three texts and two buttons, and the link.
+        #expect(layouts.count == 13)
         #expect(layouts.filter(\.isTruncated).isEmpty)
     }
 
-    @Test(arguments: sizes)
-    func staleBoxesAndDisconnectedRowsShowWhole(size: DynamicTypeSize) async throws {
-        let stale = try await layouts(
-            of: try snapshot(checkedMinutesAgo: 17, error: "gh: To get started with GitHub CLI, please run gh auth login on the Mac"), size: size
-        )
-        // The box's two texts in place of the note and the line under it, and no Ask.
-        #expect(stale.count == 19)
-        #expect(stale.filter(\.isTruncated).isEmpty)
-        let disconnected = try await layouts(of: try snapshot(checkedMinutesAgo: 1), isConnected: false, size: size)
-        #expect(disconnected.count == 16)
+    @Test(arguments: widths, sizes)
+    func noRowsShowTheirLineAndTheLinkWhole(width: CGFloat, size: DynamicTypeSize) async throws {
+        let none = list(of: try decode([:]))
+        #expect(none.note == "No pull request to show.")
+        let empty = try await layouts(of: none, width: width, size: size)
+        #expect(empty.count == 2)
+        #expect(empty.filter(\.isTruncated).isEmpty)
+        // The "Not connected" notice says it, so only the link is the list's.
+        let disconnected = try await layouts(
+            of: list(of: try snapshot(checkedMinutesAgo: 1), isConnected: false), width: width, size: size)
+        #expect(disconnected.count == 1)
         #expect(disconnected.filter(\.isTruncated).isEmpty)
     }
 
     /// A list doesn't always offer a row too little height, which is what cut the question cards,
     /// so this offers it.
-    @Test(arguments: sizes)
-    func aRowOfferedTooLittleHeightShowsWhole(size: DynamicTypeSize) async throws {
+    @Test(arguments: widths, sizes)
+    func aRowOfferedTooLittleHeightShowsWhole(width: CGFloat, size: DynamicTypeSize) async throws {
+        let list = try list(of: snapshot(checkedMinutesAgo: 17))
+        let layouts = try await textLayouts(width: width, size: size) {
+            VStack(spacing: 0) { HumanMergeRows(list: list, ask: { _ in }, showLeftOut: {}) }
+                .frame(width: width, height: 100, alignment: .top)
+        }
+        #expect(layouts.count == 13)
+        #expect(layouts.filter(\.isTruncated).isEmpty)
+    }
+
+    @Test(arguments: widths, sizes)
+    func buttonTitlesBreakOnlyBetweenWords(width: CGFloat, size: DynamicTypeSize) async throws {
+        let list = try list(of: snapshot(checkedMinutesAgo: 1))
+        // A stack keeps the rows' order: above the first card comes the heading, and a card's
+        // buttons follow its three texts.
+        let layouts = try await textLayouts(width: width, size: size) {
+            VStack { HumanMergeRows(list: list, ask: { _ in }, showLeftOut: {}) }.padding(.horizontal, 16)
+        }
+        try #require(layouts.count == 17)
+        // At the larger sizes "Ask coordinator" wraps between its words.
+        #expect(layouts[4].count <= (size == .large ? 1 : 2))
+        #expect(layouts[5].count == 1)
+    }
+
+    @Test(arguments: widths, sizes)
+    func theSheetShowsWhole(width: CGFloat, size: DynamicTypeSize) async throws {
         let list = try list(of: snapshot(checkedMinutesAgo: 17, error: longTitle))
-        let layouts = try await textLayouts(size: size) {
-            VStack(spacing: 0) { HumanMergeRows(list: list) { _ in } }
-                .frame(width: Self.width, height: 100, alignment: .top)
-        }
-        #expect(layouts.count == 19)
+        #expect(list.leftOut.map(\.title) == ["Not checked now", "What it shows", "Left out, though some may be open"])
+        let layouts = try await textLayouts(width: width, size: size) { LeftOutSheet(sections: list.leftOut) }
+        // "Done", the sheet's title, then each section's title and lines.
+        #expect(layouts.count == 2 + list.leftOut.reduce(0) { $0 + 1 + $1.lines.count })
         #expect(layouts.filter(\.isTruncated).isEmpty)
     }
 
-    @Test(arguments: sizes)
-    func buttonTitlesBreakOnlyBetweenWords(size: DynamicTypeSize) async throws {
-        // Above the first card come the heading, the note and the line; a card's buttons follow
-        // its three texts.
-        let fresh = try await rowLayouts(of: try snapshot(checkedMinutesAgo: 1), size: size)
-        try #require(fresh.count == 21)
-        // At the larger sizes "Ask coordinator" and "See on GitHub" wrap between words.
-        let mostLines = size == .large ? 1 : 2
-        #expect(fresh[6].count <= mostLines)
-        #expect(fresh[7].count == 1)
-
-        // The box's two texts and the heading, then the same; an old row has one button.
-        let stale = try await rowLayouts(of: try snapshot(checkedMinutesAgo: 17), size: size)
-        try #require(stale.count == 19)
-        #expect(stale[6].count <= mostLines)
-    }
-
-    /// As `layouts`, but in a stack, which keeps the rows' order.
-    private func rowLayouts(of snapshot: Snapshot, size: DynamicTypeSize) async throws -> [Text.Layout] {
-        let list = list(of: snapshot)
-        return try await textLayouts(size: size) {
-            VStack { HumanMergeRows(list: list) { _ in } }.padding(.horizontal, 16)
+    @Test(arguments: widths, sizes)
+    func homesQuietRowShowsWhole(width: CGFloat, size: DynamicTypeSize) async throws {
+        let count = try #require(list(of: snapshot(checkedMinutesAgo: 1)).home)
+        #expect(count == "3 only you can merge")
+        let line = try #require(list(of: snapshot(checkedMinutesAgo: 17, passing: false)).home)
+        #expect(line == "Pull requests in another-repository-with-a-long-name not checked since 9:24.")
+        for text in [count, line] {
+            let layouts = try await textLayouts(width: width, size: size) {
+                RowGroup { Button {} label: { HumanMergesRow(text: text) } }
+            }
+            #expect(layouts.count == 1)
+            #expect(layouts.filter(\.isTruncated).isEmpty)
         }
-    }
-
-    @Test(arguments: sizes)
-    func homesQuietRowShowsWhole(size: DynamicTypeSize) async throws {
-        let row = try #require(list(of: snapshot(checkedMinutesAgo: 1)).home)
-        #expect(row.title == "At least 3 only you can merge")
-        let layouts = try await textLayouts(size: size) {
-            RowGroup { Button {} label: { HumanMergesRow(row: row) } }
-        }
-        #expect(layouts.count == 2)
-        #expect(layouts.filter(\.isTruncated).isEmpty)
     }
 
     nonisolated static let counts: [(Int, Int, Int)] = [(3, 0, 27), (2, 1, 4), (12, 11, 127)]
@@ -132,10 +138,9 @@ struct HumanMergeTextTests {
 
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-    private func layouts(of snapshot: Snapshot, isConnected: Bool = true, size: DynamicTypeSize) async throws -> [Text.Layout] {
-        let list = list(of: snapshot, isConnected: isConnected)
-        return try await textLayouts(size: size) {
-            List { HumanMergeRows(list: list) { _ in } }.listStyle(.plain)
+    private func layouts(of list: HumanMergeList, width: CGFloat, size: DynamicTypeSize) async throws -> [Text.Layout] {
+        try await textLayouts(width: width, size: size) {
+            List { HumanMergeRows(list: list, ask: { _ in }, showLeftOut: {}) }.listStyle(.plain)
         }
     }
 
@@ -145,21 +150,28 @@ struct HumanMergeTextTests {
         ))
     }
 
-    private func snapshot(checkedMinutesAgo minutes: Int, error: String? = nil) throws -> Snapshot {
-        let checkedAt = Int(now.timeIntervalSince1970 * 1000) - minutes * 60_000
+    /// Two pull requests in a repository just checked and, unless `passing` is false, a third in
+    /// one checked `minutes` ago.
+    private func snapshot(checkedMinutesAgo minutes: Int, error: String? = nil, passing: Bool = true) throws -> Snapshot {
+        let milliseconds = Int(now.timeIntervalSince1970 * 1000)
+        let checkedAt = milliseconds - minutes * 60_000
+        var other = ticket("t3", 88, state: "passed", checks: "success")
+        other["repositoryId"] = "other"
+        let checks = passing ? "success" : "failure"
         return try decode([
-            "repositories": [["id": "r", "name": "a-repository-with-a-long-name", "base": "origin/main"]],
-            "tickets": [
-                ticket("t1", 221, state: "passed", checks: "success"), ticket("t2", 222, state: "passed", checks: "failure"),
-                ["id": "t3", "coordinatorId": "s", "repositoryId": "r", "title": "", "brief": "", "branch": "b", "state": "closed"],
+            "repositories": [
+                ["id": "r", "name": "a-repository-with-a-long-name", "base": "origin/main"],
+                ["id": "other", "name": "another-repository-with-a-long-name", "base": "origin/main"],
             ],
-            // Two more are finished, one with its number on the host's list.
+            "tickets": [ticket("t1", 221, state: "passed", checks: checks), ticket("t2", 222, state: "passed", checks: checks), other],
             "ticketsOwned": ["s": 5],
-            "meFacts": ["p": ["merges": [["ticketId": "t4", "number": 34, "base": "main"]]]],
-            "pullRequestChecks": [[
-                "repositoryId": "r", "checkedAt": checkedAt, "error": error.map { $0 as Any } ?? NSNull(), "watched": true,
-                "nextAt": checkedAt + 3_600_000,
-            ]],
+            "pullRequestChecks": [
+                ["repositoryId": "r", "checkedAt": milliseconds, "watched": true],
+                [
+                    "repositoryId": "other", "checkedAt": checkedAt, "error": error.map { $0 as Any } ?? NSNull(), "watched": true,
+                    "nextAt": checkedAt + 3_600_000,
+                ],
+            ],
         ])
     }
 
@@ -196,7 +208,9 @@ struct HumanMergeTextTests {
 
     /// The layout of every `Text` in the view, once the view has settled: a list settles on a
     /// row's height over several passes.
-    private func textLayouts(size: DynamicTypeSize, of view: () throws -> some View) async throws -> [Text.Layout] {
+    private func textLayouts(
+        width: CGFloat = 375, size: DynamicTypeSize, of view: () throws -> some View
+    ) async throws -> [Text.Layout] {
         var layouts: [Text.Layout] = []
         let reporting = try view().overlayPreferenceValue(Text.LayoutKey.self) { anchored in
             Color.clear.onChange(of: anchored.map(\.layout), initial: true) { _, latest in layouts = latest }
@@ -204,7 +218,7 @@ struct HumanMergeTextTests {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         // Tall enough that everything is on screen at the largest size.
-        window.frame = CGRect(x: 0, y: 0, width: Self.width, height: 14_000)
+        window.frame = CGRect(x: 0, y: 0, width: width, height: 14_000)
         window.rootViewController = UIHostingController(rootView: reporting.environment(\.dynamicTypeSize, size))
         window.makeKeyAndVisible()
         defer { window.isHidden = true }

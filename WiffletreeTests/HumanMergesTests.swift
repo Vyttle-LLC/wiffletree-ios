@@ -139,9 +139,9 @@ private final class Setup {
         merges.isListChosen = true
     }
 
-    /// Its repository was checked just now, unless the host doesn't say.
-    static func snapshot(tickets count: Int = 1, checked: Bool = false) throws -> Snapshot {
-        var json: [String: Any] = [
+    /// Pull requests that pass, in a repository checked just now.
+    static func snapshot(tickets count: Int = 1) throws -> Snapshot {
+        let json: [String: Any] = [
             "projects": [["id": "p", "name": "Tide alerts"]],
             "sessions": [[
                 "id": "s", "projectId": "p", "name": "Tide alerts", "role": "project_orchestrator", "provider": "claude", "status": "ready",
@@ -149,10 +149,8 @@ private final class Setup {
             "attention": [],
             "repositories": [["id": "r", "name": "tidepool", "base": "origin/main"]],
             "tickets": (0..<count).map { ticket("t\($0)", 221 + $0, state: "passed") },
+            "pullRequestChecks": [["repositoryId": "r", "checkedAt": Int(Date().timeIntervalSince1970 * 1000) - 1000, "watched": true]],
         ]
-        if checked {
-            json["pullRequestChecks"] = [["repositoryId": "r", "checkedAt": Int(Date().timeIntervalSince1970 * 1000) - 1000, "watched": true]]
-        }
         return try JSONDecoder().decode(Snapshot.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
@@ -207,6 +205,36 @@ struct SnapshotRefetchTests {
             try await eventually { setup.connection.snapshots == before + minute }
         }
         #expect(Set(setup.clock.asked) == [.seconds(60)])
+    }
+
+    /// Home's row goes by the checks too, which would soon look old.
+    @Test func openingHomeFetchesAtOnceAndEachMinute() async throws {
+        let setup = try Setup()
+        setup.merges.isActive = true
+        try await setup.connect()
+        let before = setup.connection.snapshots
+        setup.merges.isHomeOpen = true
+        try await eventually { setup.connection.snapshots == before + 1 }
+        try await eventually { setup.clock.sleepers == 1 }
+        setup.clock.pass()
+        try await eventually { setup.connection.snapshots == before + 2 }
+        #expect(Set(setup.clock.asked) == [.seconds(60)])
+    }
+
+    @Test(arguments: ["background", "another screen", "stopped"])
+    func fetchingStopsWhenHomeIsHidden(how: String) async throws {
+        let setup = try Setup()
+        try await setup.connect()
+        setup.merges.isActive = true
+        setup.merges.isHomeOpen = true
+        try await eventually { setup.clock.sleepers == 1 }
+        switch how {
+        case "background": setup.merges.isActive = false
+        case "another screen": setup.merges.isHomeOpen = false
+        default: setup.merges.stop()
+        }
+        try await settle()
+        #expect(setup.clock.sleepers == 0)
     }
 
     @Test(arguments: ["background", "other tab", "answered", "stopped"])
@@ -277,7 +305,7 @@ struct SnapshotOnlyTests {
         try await eventually { merges.list.rows.map(\.number) == [221] }
         host.restart()
         #expect(host.snapshotAt == nil)
-        #expect(merges.list.rows.isEmpty && merges.list.home == nil)
+        #expect(merges.list.rows.isEmpty && merges.list.home == "Pull requests not known until Demo Mac answers.")
         second.connect()
         try await eventually { merges.list.rows.map(\.number) == [221] }
     }
@@ -292,8 +320,8 @@ struct PairingAgainTests {
     /// The app showing its one Mac, each connection answering with its number of pull requests.
     @MainActor
     private final class Shown {
-        let first = MergesConnection(snapshot: try! Setup.snapshot(checked: true))
-        let second = MergesConnection(snapshot: try! Setup.snapshot(tickets: 3, checked: true))
+        let first = MergesConnection(snapshot: try! Setup.snapshot())
+        let second = MergesConnection(snapshot: try! Setup.snapshot(tickets: 3))
         let app: AppModel
         let window: UIWindow
 
@@ -366,9 +394,9 @@ struct PairingAgainTests {
         shown.first.connect()
         try await eventually { shown.app.selected?.snapshot != nil }
         try await Task.sleep(for: .milliseconds(300))
-        #expect(try shown.text().contains("At least 1 only you can merge"))
+        #expect(try shown.text().contains("1 only you can merge"))
         try await shown.pairAgain(.control)
-        #expect(try shown.text().contains("At least 3 only you can merge"))
+        #expect(try shown.text().contains("3 only you can merge"))
     }
 
     /// From View only to Control, which only the new host knows.
@@ -440,7 +468,6 @@ struct AskCoordinatorTests {
         let setup = try Setup()
         try await setup.connect()
         let row = try #require(setup.merges.list.rows.first)
-        // Its repository was not checked, so the row itself is old; asking still must not send.
         #expect(setup.merges.ask(about: row))
         #expect(setup.host.chat(of: "p").draft == "Is tidepool #221 ready for me to merge?")
         try await settle()
@@ -529,14 +556,82 @@ struct AskCoordinatorTests {
     }
 }
 
+/// What a window's pixels read.
+@MainActor
+private func text(in window: UIWindow) throws -> String {
+    let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+        window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+    }
+    let request = VNRecognizeTextRequest()
+    request.usesLanguageCorrection = false
+    try VNImageRequestHandler(cgImage: try #require(image.cgImage)).perform([request])
+    return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+}
+
+/// A check ages while nothing the screen observes changes. It waits for the row's own half minute.
+@MainActor
+@Suite(.timeLimit(.minutes(2)))
+struct HomeRowFollowsTimeTests {
+    @MainActor
+    private final class Later {
+        var minutes = 0.0
+    }
+
+    @Test func homeStopsCountingAPullRequestOnceItsCheckIsOld() async throws {
+        let setup = try Setup()
+        try await setup.connect()
+        let later = Later()
+        let merges = HumanMerges(host: setup.host, now: { Date().addingTimeInterval(later.minutes * 60) })
+        let app = AppModel(.init(
+            store: InMemoryPairedHostStore([]), preferences: Preferences(UserDefaults(suiteName: "tests.\(UUID())")!),
+            connect: { _ in FakeConnection() }, demo: { DemoHostConnection() }, pair: { _ in .fake("Studio Mac") },
+            deviceName: "Test iPhone"
+        ))
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(
+            rootView: ProjectsTab(terminals: Terminals(deviceID: { nil }), path: .constant([]))
+                .environment(app).environment(setup.host).environment(merges))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(try text(in: window).contains("1 only you can merge"))
+
+        let snapshots = setup.connection.snapshots
+        later.minutes = 11
+        var shown = try text(in: window)
+        for _ in 0..<40 where shown.contains("only you can merge") {
+            try await Task.sleep(for: .seconds(1))
+            shown = try text(in: window)
+        }
+        #expect(!shown.contains("only you can merge"))
+        #expect(shown.contains("not checked since"))
+        // Nothing arrived from the host to cause it.
+        #expect(setup.connection.snapshots == snapshots)
+    }
+}
+
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct QuietRowTests {
+    /// Before a first snapshot, the Inbox's banner says "Not connected" once the connection has
+    /// stopped, so the list says nothing of its own then.
+    @Test(arguments: [true, false])
+    func theBannersNotConnectedIsNotSaidAgain(hasStopped: Bool) async throws {
+        let setup = try Setup()
+        setup.connection.yield(hasStopped ? .failed(.closed) : .waiting(attempt: 1, error: .closed))
+        try await eventually { setup.host.lastFailure != nil }
+        #expect(setup.host.snapshot == nil)
+        #expect(setup.host.connectionNotice?.text.hasPrefix("Not connected") == hasStopped)
+        #expect(setup.merges.list.note == (hasStopped ? nil : "Pull requests not known until Demo Mac answers."))
+    }
+
     @Test func pullRequestsAddToNoBadgeAndNoCard() async throws {
         let setup = try Setup()
         try await setup.connect()
         #expect(setup.merges.list.rows.count == 1)
         #expect(setup.host.openAttentionCount == 0)
+        #expect(setup.host.inboxCount == 0)
         #expect(setup.host.snapshot?.needsYouSummary == "")
         #expect(setup.host.snapshot?.overview(of: "p")?.openItems.isEmpty == true)
         #expect(setup.host.snapshot?.ticketTable(of: "s").needingYou.isEmpty == true)
@@ -552,16 +647,17 @@ struct QuietRowTests {
         #expect(!model.canAnswer)
         #expect(setup.merges.disconnectedNotice != nil)
         #expect(setup.merges.asOf != nil)
+        // The notice says it, so the list adds no line of its own; Home has no notice.
+        #expect(setup.merges.list.rows.isEmpty && setup.merges.list.note == nil)
+        #expect(setup.merges.list.home == "Pull requests not checked: not connected.")
     }
 
     @Test func theDemoAnswersEverythingTheListNeeds() async throws {
         let host = LiveHost(id: .demo, paired: nil, lastSeen: nil, connect: { DemoHostConnection() })
         let merges = HumanMerges(host: host)
-        try await eventually { host.snapshot != nil }
+        try await eventually { host.snapshot != nil && host.isConnected }
         #expect(merges.list.rows.isEmpty)
-        guard case .heading("Only you can merge", note: "none saved") = merges.list.blocks.first else {
-            Issue.record("\(merges.list.blocks)")
-            return
-        }
+        #expect(merges.list.note == "No pull request to show.")
+        #expect(merges.list.home == nil)
     }
 }

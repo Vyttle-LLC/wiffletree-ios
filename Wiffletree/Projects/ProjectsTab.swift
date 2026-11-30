@@ -69,12 +69,26 @@ struct ProjectsTab: View {
             NeedsYouCard(count: host.openAttentionCount, summary: snapshot.needsYouSummary) { showSection(.inbox) }
                 .padding(.horizontal, 16)
         }
-        if let row = merges.list.home {
-            RowGroup {
-                Button { showSection(.inbox) } label: { HumanMergesRow(row: row) }
-                    .accessibilityHint("Opens the Inbox")
+        // Together, as even an empty timeline would add a gap of its own.
+        VStack(alignment: .leading, spacing: 0) {
+            // A check ages with no change to see, so the row follows time as the Inbox does.
+            TimelineView(.periodic(from: .now, by: 30)) { _ in
+                if let text = merges.list.home {
+                    RowGroup {
+                        Button { showSection(.inbox) } label: { HumanMergesRow(text: text) }
+                            .accessibilityHint("Opens the Inbox")
+                    }
+                    .padding(.bottom, 12)
+                }
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                projects(snapshot)
             }
         }
+    }
+
+    @ViewBuilder
+    private func projects(_ snapshot: Snapshot) -> some View {
         if snapshot.projects.isEmpty {
             ContentUnavailableView("No projects", systemImage: "square.grid.2x2", description: Text("Start a project on your Mac."))
         }
@@ -126,20 +140,18 @@ private struct NeedsYouCard: View {
     }
 }
 
-/// The quiet row under the "Need you" card, so nothing waits unseen. It isn't in the count: the
-/// app doesn't know that it needs you.
+/// The quiet row under the "Need you" card: how many the Inbox shows, else what can't be checked.
+/// It isn't in the count: the app doesn't know that it needs you.
 struct HumanMergesRow: View {
-    let row: HumanMergeList.HomeRow
+    let text: String
 
     var body: some View {
         HStack(spacing: 12) {
             IconTile("arrow.triangle.merge")
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.title).foregroundStyle(Tidal.text)
-                Text(row.detail).font(.subheadline).foregroundStyle(Tidal.subtle)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .multilineTextAlignment(.leading)
+            Text(text)
+                .foregroundStyle(Tidal.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.leading)
         }
     }
 }

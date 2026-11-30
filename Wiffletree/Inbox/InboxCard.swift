@@ -27,6 +27,11 @@ struct InboxCard: View {
                     .font(.subheadline)
                     .foregroundStyle(Tidal.subtle)
             }
+            if let marked = item.approval?.marked {
+                MarkedWords(marked: marked)
+                    .padding(.top, 4)
+            }
+            PublishWordsRow(words: item.words)
             if model.canAnswer {
                 actions
                     .padding(.top, 12)

@@ -137,12 +137,28 @@ enum DemoSeed {
         Attention(
             id: DemoID.mergeApproval, projectID: DemoID.flakySyncTest, sessionID: DemoID.flakyCoordinator,
             operationID: "merge:demo-merge-212",
-            prompt: "Merge #212 into feature/sync-retry?\n\n“Retry the sync on a lost lock” · checks passed · squash merge."
+            prompt: """
+                Merge PR #212 into feature/sync-retry over commits no review checked?
+                Repository: Vyttle-LLC/tidepool · public · Vyttle-LLC is an allowed owner
+                Branches: wiffletree/retry-sync-on-lost-lock → feature/sync-retry · not protected
+                Method: Squash · head e07c1b8 · GitHub last read: checks passed, no conflict
+                Review: Cycle 1 · Full passed at 5d2a9f4 · Tests, Correctness, Regressions
+                Waiver: “The last commit only fixes a comment.” · the coordinator
+                Unreviewed commits: e07c1b8
+                Wiffletree asks because the merge takes commits no review checked. Approving merges this head only. If the head moves, the checks fail or the base becomes protected before the merge, nothing is merged.
+                """
         ),
         Attention(
             id: DemoID.publishApproval, projectID: DemoID.tideAlerts, sessionID: DemoID.tideCoordinator,
             operationID: "publish:demo-publish-thresholds:pull_request",
-            prompt: "Publish “Store alert thresholds per station”?\n\nReview passed. Wiffletree pushes wiffletree/store-alert-thresholds and opens a pull request on Vyttle-LLC/tidepool."
+            prompt: """
+                Open this pull request in Vyttle-LLC/tidepool?
+                Repository: Vyttle-LLC/tidepool · public · Vyttle-LLC is allowed, but its Publishing Behavior is “Always ask first”
+                Branches: wiffletree/store-alert-thresholds → main
+                Commit: a91d07b · 3 commits · 6 files changed, 214 insertions(+), 12 deletions(-)
+                Title: Keep a threshold for each station
+                Review: Cycle 1 · Full passed at this commit · Tests, Correctness, Regressions
+                """
         ),
         Attention(
             id: DemoID.mapTilesQuestion, projectID: DemoID.stationMap, sessionID: DemoID.stationCoordinator,
@@ -161,7 +177,19 @@ enum DemoSeed {
             verification: fullReview(outcome: .passed, rounds: [
                 round(1, commit: "a91d07b", tests: .passed, correctness: .passed, regressions: .passed, prefix: "demo-thresholds"),
             ]),
-            publishing: PublishRequest(waiting: DemoID.publishApproval)
+            publishing: PublishRequest(
+                caller: DemoID.tideCoordinator,
+                title: "Keep a threshold for each station",
+                body: """
+                    Stations had one shared alert threshold. Each now keeps its own, in the unit its feed uses.
+
+                    - Adds a thresholds table with `tidepool threshold set`.
+                    - Migrates the stored threshold to every station.
+
+                    Not in this change: editing a threshold on the phone.
+                    """,
+                waiting: DemoID.publishApproval
+            )
         ),
         Ticket(
             id: DemoID.alertCommandTicket, coordinatorID: DemoID.tideCoordinator, repositoryID: DemoID.tidepool,
@@ -300,7 +328,7 @@ enum DemoSeed {
                 - **Time out a stuck sync after 30 s**
                 """),
             (80, .coordinator, DemoID.flakyCoordinator, """
-                **Retry the sync on a lost lock** is accepted and published as #212 into `feature/sync-retry`; checks passed.
+                **Retry the sync on a lost lock** is accepted and published as #212 into `feature/sync-retry`; checks passed. Its last commit, a comment, came after the review.
 
                 Merging it waits for you in the Inbox.
                 """),
@@ -321,7 +349,7 @@ enum DemoSeed {
                 - **Change:** a thresholds table with `tidepool threshold set`, and a migration for existing stores.
                 - **Tests:** 14 passed; thresholds set and listed against a scratch store.
 
-                Nothing has been pushed; publishing it waits for you in the Inbox.
+                Its branch is pushed; opening the pull request waits for you in the Inbox.
                 """),
             (33, .wiffletree("verification:"), DemoID.tideCoordinator, "Add the tidepool alert command: round 1 failed with 1 blocking finding."),
             (32, .agent("demo-tide-alert-implementer"), DemoID.tideCoordinator, "Ready for testing: Add the tidepool alert command at 3f1c2e0, which fixes the double alert."),

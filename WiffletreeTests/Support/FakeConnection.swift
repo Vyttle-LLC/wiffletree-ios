@@ -9,7 +9,7 @@ final class FakeConnection: HostConnection {
     let states: AsyncStream<ConnectionState>
     private let eventSink: AsyncStream<HostEvent>.Continuation
     private let stateSink: AsyncStream<ConnectionState>.Continuation
-    private let shared: Mutex<(snapshot: Snapshot, isClosed: Bool, reconnects: Int, failure: ConnectionError)>
+    private let shared: Mutex<(snapshot: Snapshot, isClosed: Bool, reconnects: Int, failure: ConnectionError, requested: [String])>
     private let held: AsyncStream<Void>?
 
     /// - Parameter held: When given, a request other than `snapshot` fails only once this
@@ -18,11 +18,13 @@ final class FakeConnection: HostConnection {
         self.held = held
         (events, eventSink) = AsyncStream.makeStream()
         (states, stateSink) = AsyncStream.makeStream()
-        shared = Mutex((snapshot, false, 0, .commandFailed("Not faked")))
+        shared = Mutex((snapshot, false, 0, .commandFailed("Not faked"), []))
         stateSink.yield(.connecting)
     }
 
     var isClosed: Bool { shared.withLock { $0.isClosed } }
+    /// Every command but `snapshot`, as its type and its JSON.
+    var requested: [String] { shared.withLock { $0.requested } }
     /// How many times the app asked to reconnect now.
     var reconnects: Int { shared.withLock { $0.reconnects } }
 
@@ -50,6 +52,10 @@ final class FakeConnection: HostConnection {
 
     func request<Command: HostCommand>(_ command: Command) async throws -> Command.Reply {
         guard command is SnapshotCommand else {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            let sent = "\(Command.type) \(String(decoding: try encoder.encode(command), as: UTF8.self))"
+            shared.withLock { $0.requested.append(sent) }
             if let held { for await _ in held { break } }
             throw failure
         }

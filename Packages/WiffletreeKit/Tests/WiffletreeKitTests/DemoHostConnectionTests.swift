@@ -147,6 +147,21 @@ struct DemoHostConnectionTests {
         #expect(openCount(try await snapshot()) == 2)
     }
 
+    @Test func theApprovalsReadAsTheHostsDo() async throws {
+        let snapshot = try await snapshot()
+        let publish = try #require(snapshot.attention.first { $0.id == DemoID.publishApproval })
+        #expect(ApprovalText(publish)?.ask == "Open this pull request in Vyttle-LLC/tidepool?")
+        #expect(ApprovalText(publish)?.marked?.text.hasPrefix("Repository: ") == true)
+        guard case .words("Title and description", "The coordinator’s words", let text) = PublishWords(publish, in: snapshot) else {
+            Issue.record("The demo's description can't be read")
+            return
+        }
+        #expect(text.hasPrefix("Keep a threshold for each station\n\nStations had one"))
+        let merge = try #require(snapshot.attention.first { $0.id == DemoID.mergeApproval })
+        #expect(ApprovalText(merge)?.ask == "Merge PR #212 into feature/sync-retry over commits no review checked?")
+        #expect(PublishWords(merge, in: snapshot) == .none)
+    }
+
     @Test func theMergeApprovalBelongsToAnUnprotectedMerge() async throws {
         let snapshot = try await snapshot()
         let ticket = try #require(snapshot.tickets.first { $0.merging?.stage.item == DemoID.mergeApproval })

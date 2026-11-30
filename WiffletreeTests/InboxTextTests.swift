@@ -36,8 +36,8 @@ struct InboxTextTests {
     func anApprovalShowsItsTextAndUnbrokenButtonTitles(width: CGFloat, size: DynamicTypeSize) async throws {
         let model = try await inbox(.publish("Publish the branch?\n\n" + longQuestion))
         let layouts = try await textLayouts(width: width, size: size) { try card(model) }
-        // The header, the title, the context, Deny and Approve.
-        #expect(layouts.count == 5)
+        // The header, the ask, the label, the rest, that there is no request, Deny and Approve.
+        #expect(layouts.count == 7)
         #expect(layouts.filter(\.isTruncated).isEmpty)
         #expect(layouts.suffix(2).map(\.count) == [1, 1])
     }

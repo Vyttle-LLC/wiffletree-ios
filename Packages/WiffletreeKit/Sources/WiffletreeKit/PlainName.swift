@@ -3,7 +3,7 @@
 public enum PlainName {
     private static let longest = 40
     /// Marks in a row on one letter: more would draw far over other lines.
-    private static let mostMarks = 4
+    static let mostMarks = 4
 
     /// `name` as one short line of visible text, in its own direction.
     public static func of(_ name: String) -> String {
@@ -33,7 +33,7 @@ public enum PlainName {
         return id.isEmpty ? of(name) : "\(of(name)) (\(String(String.UnicodeScalarView(id))))"
     }
 
-    private static func isMark(_ scalar: Unicode.Scalar) -> Bool {
+    static func isMark(_ scalar: Unicode.Scalar) -> Bool {
         switch scalar.properties.generalCategory {
         case .nonspacingMark, .enclosingMark, .spacingMark: true
         default: false
@@ -41,7 +41,7 @@ public enum PlainName {
     }
 
     /// Controls, direction marks, and what draws as nothing or as blank space.
-    private static func isHidden(_ scalar: Unicode.Scalar) -> Bool {
+    static func isHidden(_ scalar: Unicode.Scalar) -> Bool {
         if scalar.properties.generalCategory == .control { return true }
         return switch scalar {
         case "\u{ad}", "\u{34f}", "\u{61c}", "\u{115f}", "\u{1160}", "\u{17b4}", "\u{17b5}",

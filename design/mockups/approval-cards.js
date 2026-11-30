@@ -6,8 +6,8 @@ const m = (text) => `<span class="mono">${text}</span>`;
 const coordinator = (text) => ({ by: 'For this ticket, in the coordinator’s words', text });
 const title = (text) => ({ by: 'Pull request title, the implementer’s words', text });
 
-const PUBLIC = ['yellow', 'eye', 'Public: anyone can read it.'];
-const PRIVATE = ['plain', 'lock', 'Private repository.'];
+const PUBLIC = ['yellow', 'eye', 'Anyone can read harbor-labs/tidepool.'];
+const PRIVATE = ['plain', 'lock', 'lantern-co/shoreline is private.'];
 const PASSED = ['green', 'check', 'Review passed for this change.'];
 const AGAIN = 'The agent can ask again.';
 
@@ -24,7 +24,7 @@ const CARDS = {
   exact: {
     id: 'x1-exact', name: 'The card in the screenshot, redrawn',
     from: ['pr', 'Tide alerts · Publish'],
-    q: 'Open another pull request, this time into main?',
+    q: 'Open another pull request in harbor-labs/tidepool, into main?',
     why: `This ticket’s pull request #41 was merged into ${m('tide-client')}, not main. Wiffletree asks before it opens another for the same ticket.`,
     words: [coordinator('Tide screen and setup')],
     risks: [['green', 'check', 'Review passed. It’s the same change #41 merged.'], PUBLIC, ['plain', 'question', 'Not known: why #41 went there, or whether main already has this change.']],
@@ -60,7 +60,7 @@ const CARDS = {
     why: 'harbor-labs isn’t an owner you let Wiffletree publish to without asking.',
     words: [coordinator('Store alert thresholds per station')],
     risks: [['yellow', 'up', 'First time: this branch isn’t on GitHub yet.'], PUBLIC, PASSED],
-    go: ['Push once', 'puts this one commit on GitHub. You’re asked again before a pull request is opened.'],
+    go: ['Push once', 'puts this branch’s 12 commits, 9 files, on GitHub. You’re asked again before a pull request is opened.'],
     no: ['Don’t push', `sends nothing. ${AGAIN}`],
     read: 'Read the title and description it opens later', details: true, src: publishSource('NotAllowed'),
     note: 'Other words for the same reason, all stored: “harbor-labs/tidepool-fork is a fork you haven’t allowed”, “GitHub hasn’t answered for this repository”, “its base isn’t on GitHub”.',
@@ -83,7 +83,7 @@ const CARDS = {
     why: 'Publishing is set to “Always ask first” here. Without that, lantern-co wouldn’t ask.',
     words: [coordinator('Draw stations on the map')],
     risks: [PRIVATE, PASSED],
-    go: ['Push once', 'updates #88 on GitHub with exactly this commit. Nothing is merged.'],
+    go: ['Push once', 'adds these 2 commits to #88 on GitHub. Nothing is merged.'],
     no: ['Don’t push', `sends nothing; #88 stays as it is. ${AGAIN}`],
     details: true, src: publishSource('AlwaysAsk, frozen in request.always_ask'),
   },
@@ -143,7 +143,7 @@ const CARDS = {
       { by: 'Claude’s finding, blocking', text: 'Two alerts in one minute overwrite each other.' },
       { by: 'Style’s finding, not triaged', text: 'The threshold is in metres here and feet there.' },
     ],
-    go: ['Publish anyway', 'pushes this commit and opens its pull request into main. You aren’t asked again. Nothing is merged.'],
+    go: ['Publish anyway', 'pushes the branch’s 12 commits, 9 files, and opens its pull request into main. You aren’t asked again. Nothing is merged.'],
     no: ['Don’t publish', `sends nothing. Both problems stay open. ${AGAIN}`],
     read: 'Read title and description', details: true,
     src: [...publishSource('BlockedReview').slice(0, 2), ['For, findings', 'Agents’ words, quoted', true], ['Counts', 'Stored: open ledger entries and verifiers that didn’t check'], ['Buttons', 'Host: this approval covers every step']],
@@ -156,7 +156,7 @@ const CARDS = {
     words: [coordinator('Store alert thresholds per station'), { by: 'New title, the implementer’s words', text: 'Keep thresholds per station and unit' }],
     risks: [['red', 'warn', '1 problem still open.'], PUBLIC],
     extra: [{ by: 'Claude’s finding, blocking', text: 'Two alerts in one minute overwrite each other.' }],
-    go: ['Update anyway', 'pushes this commit and changes #221’s title and description. You aren’t asked again. Nothing is merged.'],
+    go: ['Update anyway', 'pushes 2 new commits and changes #221’s title and description. You aren’t asked again. Nothing is merged.'],
     no: ['Don’t update', `sends nothing; #221 stays as it is. ${AGAIN}`],
     read: 'Read the new description', details: true, src: publishSource('BlockedReview'),
   },
@@ -167,7 +167,7 @@ const CARDS = {
     q: 'Merge #214 into feature/alerts although its review ended blocked?',
     why: 'The review didn’t pass. The coordinator waived it, but a blocked merge still needs you.',
     words: [coordinator('Send alerts once')],
-    risks: [['red', 'warn', '1 problem still open.'], ['green', 'check', 'GitHub, last read: checks passed, no conflict.']],
+    risks: [['red', 'warn', '1 problem still open.'], ['green', 'check', 'GitHub, last read: checks passed, no conflict.'], PUBLIC],
     extra: [{ by: 'Claude’s finding, blocking', text: 'A retry can send the alert twice.' }, { by: 'Waiver, the coordinator’s words', text: 'The retry lands in the next ticket.' }],
     go: ['Merge', 'merges #214 and accepts the ticket. If it changes or a check fails first, nothing is merged.'],
     no: ['Don’t merge', `#214 stays open and the ticket isn’t accepted. ${AGAIN}`],
@@ -180,7 +180,7 @@ const CARDS = {
     q: 'Merge #214 into feature/alerts with 2 commits no review checked?',
     why: 'The review passed, but 2 commits came after it.',
     words: [coordinator('Send alerts once')],
-    risks: [['yellow', 'warn', '2 unreviewed commits.'], ['yellow', 'clock', 'GitHub, last read: no checks; conflict not worked out yet.']],
+    risks: [['yellow', 'warn', '2 unreviewed commits.'], ['yellow', 'clock', 'GitHub, last read: no checks; conflict not worked out yet.'], PUBLIC],
     extra: [{ by: 'Waiver, the coordinator’s words', text: 'Both only change comments.' }],
     go: ['Merge', 'merges #214 and accepts the ticket. If it changes or a check fails first, nothing is merged.'],
     no: ['Don’t merge', `#214 stays open and the ticket isn’t accepted. ${AGAIN}`],
@@ -193,7 +193,7 @@ const CARDS = {
     q: 'Only you can merge #214 now',
     why: 'release became protected after the coordinator asked. Wiffletree never merges into a protected branch.',
     words: [coordinator('Send alerts once')],
-    risks: [['red', 'warn', '1 problem still open. The review ended blocked.']],
+    risks: [['red', 'warn', '1 problem still open. The review ended blocked.'], PUBLIC],
     extra: [{ by: 'Claude’s finding, blocking', text: 'A retry can send the alert twice.' }],
     go: ['Open on GitHub ↗', 'shows #214 there. This doesn’t merge it or answer the coordinator.'],
     no: ['Don’t merge', 'tells the coordinator no. #214 stays open.'],
@@ -207,7 +207,7 @@ const CARDS = {
     q: 'Move pull request #88 from feature/map to main?',
     why: 'main is protected: it’s this repository’s base. Moving a pull request there needs you.',
     words: [coordinator('Draw stations on the map')],
-    risks: [['yellow', 'warn', 'Afterwards only you can merge #88, and its reviews are measured against main.']],
+    risks: [['yellow', 'warn', 'Afterwards only you can merge #88, and its reviews are measured against main.'], PRIVATE],
     go: ['Move pull request', '#88 opens into main from then on. Nothing is merged.'],
     no: ['Don’t move', `#88 stays on feature/map. ${AGAIN}`],
     details: true,
@@ -218,15 +218,16 @@ const CARDS = {
   permission: {
     id: 'o1-permission', name: 'Permission',
     from: ['bolt', 'Station map · Permission'],
-    q: 'Let an implementer use Bash once?',
-    why: 'Its provider stops for your answer before it runs this. Wiffletree isn’t told why.',
+    q: 'Answer an implementer’s request for permission?',
+    why: 'It asked Wiffletree for your permission. Wiffletree doesn’t know why and can’t check what it says.',
     words: [coordinator('Draw stations on the map')],
-    risks: [['yellow', 'warn', 'It runs on your Mac, with your access.']],
-    extra: [{ by: 'What it would run, the agent’s words', text: '{"command":"rm -rf build && make tiles",\n "description":"Rebuild the tiles"}', code: true }],
-    go: ['Allow once', 'runs exactly this, once.'],
-    no: ['Don’t allow', 'runs nothing. The agent goes on without it and can ask again. If its turn ends first, this expires.'],
+    risks: [['yellow', 'warn', 'Wiffletree runs nothing here, and your answer doesn’t hold the agent to what’s shown.']],
+    extra: [{ by: 'Tool and input, the agent’s words', text: 'Bash\n{"command":"make tiles",\n "description":"Rebuild the tiles"}', code: true }],
+    go: ['Allow', 'tells the agent yes.'],
+    no: ['Don’t allow', 'tells the agent no. It can ask again. If its turn ends first, this expires.'],
     details: true,
-    src: [['Ask', 'Stored: the session’s role; the tool’s name, as data'], ['Why', 'Host: no reason is stored'], ['Input', 'The agent’s words, its own description included', true], ['Cut', 'Host: it keeps 3,000 characters in the prompt'], ['Buttons', 'Host']],
+    src: [['Ask', 'Host, by the session’s stored role'], ['Why', 'Host: the agent called request_permission; no reason is stored'], ['Tool, input', 'The agent’s words, the tool’s name included: the host checks neither', true], ['Cut', 'Host: it keeps 3,000 characters in the prompt'], ['Buttons', 'Host: it only returns the answer']],
+    note: 'Agents run without provider prompts here, so this item is the agent’s own call.',
   },
   repository: {
     id: 'o2-repository', name: 'Repository · already in the workspace',
@@ -394,7 +395,7 @@ CARDS.permissionCut = {
   id: 'o1b-permission-cut', name: 'Permission · too long to show',
   risks: [...CARDS.permission.risks, ['red', 'warn', 'It’s longer than 3,000 characters, and the rest can’t be read here or on the Mac.']],
   go: undefined,
-  note: 'The prompt keeps 3,000 characters and the Mac shows the same cut, while Approve runs all of it. Drawn without Allow until the host keeps the whole input.',
+  note: 'The prompt keeps 3,000 characters and the Mac shows the same cut, while approving returns a yes to all of it. Drawn without Allow until the host keeps the whole input.',
 };
 
 const SPECIAL = {
@@ -407,11 +408,10 @@ const SPECIAL = {
   'a1-no-host-change': () => {
     const card = `<div class="from">${icon('pr')}<span>Tide alerts · Publish</span></div>
       <div class="q">Open this pull request in harbor-labs/tidepool?</div>
-      ${wordsBlock({ by: 'Pull request title, an agent’s words', text: 'Tide screen and setup' })}
-      <div class="line"><span class="lab">From Wiffletree</span>Repository: harbor-labs/tidepool · public · harbor-labs is an allowed owner<br>Branches: wiffletree/tide-screen → main<br>Commit: 7c31e0a · 12 commits · 9 files changed<br>Title: Tide screen and setup<br>Review: Cycle 5 · Light re-check passed<br>Earlier pull request: PR #41 was merged</div>
+      ${wordsBlock({ by: 'The rest of the request. It includes agents’ words', text: 'Repository: harbor-labs/tidepool · public · harbor-labs is an allowed owner<br>Branches: wiffletree/tide-screen → main<br>Commit: 7c31e0a · 12 commits · 9 files changed<br>Title: Tide screen and setup<br>Review: Cycle 5 · Light re-check passed<br>Earlier pull request: PR #41 was merged' })}
       <div class="more">Read title and description${icon('chev')}</div>
-      <div class="btns"><span>Don’t open</span><span class="go">Open pull request</span></div>`;
-    return shot('a1-no-host-change', 'Step 1 · the phone alone', 'The first line is the ask; the rest is plain. The button takes its word from the stored step and the description opens. There is still no reason and no consequence, because the host sends none, and the phone doesn’t make one up.', phone(`<div class="ap">${card}</div>`), [['Ask, lines', 'The prompt, split at its first line only'], ['Button', 'ticket.publishing.step'], ['Title, description', 'ticket.publishing, the agent’s words', true], ['Why, risks, what each button does', 'Missing: needs the host field']]);
+      <div class="btns"><span>Deny</span><span class="go">Approve</span></div>`;
+    return shot('a1-no-host-change', 'Step 1 · the phone alone', 'The first line is the ask. The rest mixes Wiffletree’s and agents’ words, and the phone can’t tell them apart, so all of it is marked. The description opens. The buttons stay Deny and Approve: the stored step alone can’t say all that a blocked review’s approval does. There is still no reason and no consequence, because the host sends none.', phone(`<div class="ap">${card}</div>`), [['Ask', 'Host: the prompt’s first line, for a publish or merge only'], ['The rest', 'Host’s and agents’ words together, all marked', true], ['Title, description', 'ticket.publishing, the agent’s words', true], ['Why, risks, what each button does', 'Missing: needs the host field']]);
   },
 };
 
@@ -426,7 +426,7 @@ const desk = (id, name, note, inner) => `<figure id="${id}"><div class="desk-inb
 const DESKS = {
   'w0-today': () => desk('w0-today', 'Today', 'The Mac has the note and the button’s word, which the phone lacks. It doesn’t say why either.', TODAY),
   'w1-exact': () => desk('w1-exact', 'Publish, from the same field', 'The phone’s card, with the description in full above the buttons, as now. Details opens the rows drawn today.', body(CARDS.exact, { desktop: true })),
-  'w2-blocked': () => desk('w2-blocked', 'Blocked review', 'Findings keep their links.', body({ ...CARDS.blocked, read: undefined }, { desktop: true })),
+  'w2-blocked': () => desk('w2-blocked', 'Blocked review', 'Findings keep their links. The title and description are shown in full, as one approval posts them.', body(CARDS.blocked, { desktop: true })),
   'w3-merge': () => desk('w3-merge', 'Merge', '', body(CARDS.mergeBlocked, { desktop: true })),
   'w4-retarget': () => desk('w4-retarget', 'Retarget', 'Today it is drawn as a permission, one paragraph with “Approve once”.', body(CARDS.retarget, { desktop: true })),
   'w5-permission': () => desk('w5-permission', 'Permission', 'Today: the raw prompt, then the host and operation id.', body(CARDS.permission, { desktop: true })),

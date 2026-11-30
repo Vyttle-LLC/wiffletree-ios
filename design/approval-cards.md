@@ -8,14 +8,14 @@ A proposal; nothing here is built. The screens are [page 13](mockups/approval-ca
 
 Ship in this order:
 
-1. **The phone alone.** The prompt's first line is the ask and the rest isn't bold, the button takes its word from the stored step, and the title and description can be read. It's small and it fixes the wall of bold, so it's worth shipping first. It does **not** answer "why am I asked" for a publish.
+1. **The phone alone.** A publish's or merge's first line is the ask, and the rest of the prompt goes in the marked block whole, because it mixes host's and agents' words and the phone can't separate them. The first line of a retarget has the ticket's title, a permission's has the agent's tool name and a repository's has a name the agent picked, so for those the ask is the kind ("Permission request") and the whole prompt is marked. The title and description can be read. The buttons keep today's words: a blocked review's stored step is a push, but approving also opens or edits the pull request. It's small and it fixes the wall of bold, so it's worth shipping first. It does **not** answer "why am I asked" for a publish.
 2. **The host's field**, for publish, merge and retarget, with the reason frozen. Then permission, repository, evaluators and Wiffletree's own notes.
 3. **Both apps draw it.** The phone keeps step 1's card for a host without the field.
 
 ## Rules for the words
 
-- **Host's words** are fixed sentences chosen by a stored fact. They may contain numbers, owners, repositories and branches, shown as data. Nothing is worked out by reading a prompt, a title or a brief.
-- **Agents' words** are ticket and pull request titles, descriptions, waivers, findings, reasons for a repository, notes, questions with their choices, and a tool's input. Each is plain text in the marked block, under who wrote it, with control and bidirectional characters removed as for device names. The ask never contains a title.
+- **Host's words** are fixed sentences chosen by a stored fact. They may contain numbers, owners, repositories and branches, shown as data. A publish, merge or retarget always names its repository, and whether it's public, outside Details. A push says how many commits it sends, from the host's own count, so the wrong size below must be fixed first. Nothing is worked out by reading a prompt, a title or a brief.
+- **Agents' words** are ticket and pull request titles, descriptions, waivers, findings, reasons for a repository, notes, questions with their choices, and a permission's tool name and input. Each is plain text in the marked block, under who wrote it, with control and bidirectional characters removed as for device names. The ask never contains a title.
 - **No stored sentence says in plain words what a change does.** The ticket has a title and a long brief, the request a title and a description. The card quotes the two titles. Taking the brief's first sentence would be parsing prose.
 - Deny's button says what it refuses, and the answer sent is still `denied`. After a publish, merge or repository request is denied the agent is told not to do it another way, and a new call asks again; the card only says the second part. A retarget says only that nothing changed. Nothing stops an agent from asking again at once.
 
@@ -30,7 +30,7 @@ Ship in this order:
 | Merge | review blocked, or commits no review checked | Merge (it also accepts the ticket) | open, not accepted |
 | Merge, base since protected | the host merges nothing there | Open on GitHub, which answers nothing | open |
 | Retarget | `asks`: protected; not allowed; always ask | Move pull request | old base |
-| Permission | none stored: the provider stops for an answer | Allow once | runs nothing; ends with the turn |
+| Permission | none stored: the agent called `request_permission` | Allow, which only tells the agent yes | the agent is told no; expires with the turn |
 | Repository | the agent's one-line reason | Add to this project | nothing |
 | Evaluators: allow | the project has no answer yet | App only, Full desktop, Not in this project | Ask me later starts nothing |
 | Evaluators: start | it's next for the screen | Start now, Later, Skip these runs | Later keeps it first in line |
@@ -41,6 +41,7 @@ Ship in this order:
 - "Not allowed" is four stored reasons: the owner, a fork, a base that isn't on GitHub, or GitHub hasn't answered. `not_allowed_reason` picks one.
 - "Earlier pull request ended" comes only when opening. A push before it ran without asking. If the review is also blocked, the blocked card is the one that asks, so it must carry the earlier pull request as a risk.
 - **There is no compile approval in the Inbox.** A brain compile raises no item. Conflicts, held entries, held files, scan alerts, paused settings and issue starts are other fields of the desktop's Inbox, and a job's Share and the Assistant's cards are answered in its chat. None reaches the phone's Inbox and none uses `Attention`, so they are out of scope here.
+- **A permission promises nothing.** Providers run with their prompts off and nothing passes `--permission-prompt-tool`, so the item is an agent's own call, with any tool name and input. The host runs nothing; it returns allow or deny to the agent. The card says only that.
 - A merge into a protected branch is refused before anything is asked. The protected card is for a base protected while the item waited; the host's next pass ends it.
 
 ## The case in the screenshot
@@ -69,13 +70,13 @@ On `Attention`, optional, beside an unchanged `prompt`:
 
 ```json
 "card": {
-  "ask": "Open another pull request, this time into main?",
+  "ask": "Open another pull request in harbor-labs/tidepool, into main?",
   "why": "This ticket’s pull request #41 was merged into tide-client, not main. Wiffletree asks before it opens another for the same ticket.",
   "ticket_id": "…",
   "words": [{ "label": "For this ticket", "by": "coordinator", "text": "Tide screen and setup" }],
   "facts": [
     { "tone": "good", "text": "Review passed. It’s the same change #41 merged." },
-    { "tone": "caution", "text": "Public: anyone can read it." },
+    { "tone": "caution", "text": "Anyone can read harbor-labs/tidepool." },
     { "tone": "unknown", "text": "Not known: why #41 went there, or whether main already has this change." }
   ],
   "choices": [
@@ -92,7 +93,7 @@ On `Attention`, optional, beside an unchanged `prompt`:
 - **Choices that are the item's own, such as an evaluator's, are the same list.** An empty answer means Dismiss. An app sends `answer` as it is and never makes one up.
 - **Old app, new host:** the Swift app ignores the key, and serde does too, so no capability is needed. **New app, old host or an old item:** no `card`, so step 1's card. An old desktop rebuilds its own card as now.
 - It's written once, in the transaction that raises the item, and never updated. GitHub's checks on a merge card are "last read", and a head that moves ends the request. If a rule changes while it waits, the card still says why it asked.
-- A permission's whole input must be kept. Today the prompt has 3,000 characters and approving runs all of it. Until then a cut one is drawn without Allow. `words` takes the input as a special case, read by id rather than sent in the snapshot if it's long.
+- A permission's whole input must be kept. Today the prompt has 3,000 characters and approving returns a yes to all of it. Until then a cut one is drawn without Allow. `words` takes the input as a special case, read by id rather than sent in the snapshot if it's long.
 
 Privacy: no new data leaves the Mac. A view-only device sees the card with no buttons, as it sees the prompt today. Notifications stay generic.
 

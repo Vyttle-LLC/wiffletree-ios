@@ -107,7 +107,7 @@ Proposed, in [approval-cards.md](approval-cards.md). They replace page 5's publi
 33. **Nothing a decision needs is only in Details.** Public, first time, unreviewed, blocked, checks and open findings are above.
 34. **A permission too long to show has no Allow.**
 35. **Wiffletree's own notes say "From Wiffletree" and have their own button,** not the coordinator's name and a text field. A button with a consequence says it, and such a note doesn't swipe to Dismiss (it replaces "only questions can be dismissed" in call 8 for notes).
-36. **Ship the phone's own step first:** the first line as the ask, the button's word and the description. It has no reason.
+36. **Ship the phone's own step first:** a publish's or merge's first line as the ask, the rest of the prompt marked whole, and the description. It has no reason, and its buttons stay Deny and Approve, or Merge.
 
 ## Open questions
 

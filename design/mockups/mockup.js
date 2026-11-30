@@ -105,7 +105,7 @@ function systemTheme() {
 }
 
 // Light and Dark theme the whole page; Both shows each iPhone screen twice, light beside dark, and
-// leaves page 11's Mac windows in the system's appearance.
+// leaves the Mac windows and cards of pages 11 and 13 in the system's appearance.
 // A phone with data-locked-theme, such as the camera, always shows that appearance, once.
 function applyAppearance(mode) {
   document.querySelectorAll('.phone.dark-copy').forEach((copy) => copy.remove());

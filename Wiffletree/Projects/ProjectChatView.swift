@@ -400,7 +400,7 @@ private struct Composer: View {
             }
             if let unsent = chat.separateUnsent ?? chat.strandedUnsent, !chat.isSending {
                 SendFailure(
-                    text: [chat.sendFailure, "Not sent: \(unsent.summary)"].compactMap(\.self).joined(separator: "\n"),
+                    text: chat.sendFailure ?? "Not sent", message: chat.sendFailure == nil ? unsent.summary : "Not sent: \(unsent.summary)",
                     action: chat.sendFailure == nil ? "Send" : "Retry", canSend: chat.canRetry, send: send, discard: chat.askToDiscard
                 )
             } else if let failure = chat.sendFailure {
@@ -598,27 +598,48 @@ private struct Losses: View {
 /// asks to discard it when the composer no longer holds it or it can't be sent again.
 private struct SendFailure: View {
     let text: String
+    /// The message, when the composer does not show it.
+    var message: String?
     let action: String
     let canSend: Bool
     let send: () -> Void
     var discard: (() -> Void)?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Label(text, systemImage: "exclamationmark.circle")
-                .font(.footnote)
-                .foregroundStyle(Tidal.red)
-                .lineLimit(4)
-            Spacer(minLength: 8)
-            if let discard {
-                Button("Discard", role: .destructive, action: discard)
-                    .font(.footnote)
+        // Side by side, accessibility sizes leave the words no room.
+        let row = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+        row {
+            Label {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(text)
+                        .lineLimit(4)
+                    if let message {
+                        Text(message)
+                            .lineLimit(2)
+                    }
+                }
+            } icon: {
+                Image(systemName: "exclamationmark.circle")
             }
-            Button(action, action: send)
-                .font(.footnote.weight(.semibold))
-                .tint(Tidal.accent)
-                .disabled(!canSend)
+            .font(.footnote)
+            .foregroundStyle(Tidal.red)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 16) {
+                if let discard {
+                    Button("Discard", role: .destructive, action: discard)
+                        .font(.footnote)
+                }
+                Button(action, action: send)
+                    .font(.footnote.weight(.semibold))
+                    .tint(Tidal.accent)
+                    .disabled(!canSend)
+            }
+            .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, alignment: .trailing)
         }
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 4)
     }
 }

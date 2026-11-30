@@ -85,9 +85,12 @@ public final class DraftFiles: Sendable {
         var written: [String: Written] = [:]
         /// The writes merged into a part that was read, whose parts go.
         var merged: Set<UUID> = []
+        /// This launch has deleted, or tried to, what interrupted removals of hosts left.
+        var hasFinishedRemovals = false
     }
 
     private static let version = 1
+    private static let removedHostPrefix = "removed-"
     private static let draftName = "draft.json"
     private static let answersName = "answers"
     private static let asideName = "aside"
@@ -112,6 +115,10 @@ public final class DraftFiles: Sendable {
     /// Reads what was not read yet: everything at first, and later what could not be.
     public func read() -> Contents {
         queue.sync {
+            if !state.hasFinishedRemovals {
+                state.hasFinishedRemovals = true
+                queue.async { self.finishRemovals() }
+            }
             state.unreadItems = []
             state.unreadFolders = []
             var contents = Contents()
@@ -326,11 +333,21 @@ public final class DraftFiles: Sendable {
         state.replaceable[item.path] = nil
     }
 
-    /// Deletes everything of a host's before returning, after any write already asked for.
+    /// Deletes everything of a host's before returning, after any write already asked for. Its folder
+    /// first moves in one step to a name that is no host's, so what an interruption leaves is never
+    /// shown again and goes at the next launch. The window left is an app ended after the host was
+    /// forgotten and before that step, whose drafts stay and show if the same Mac is paired again.
     public func remove(_ host: KeyID) {
         queue.sync {
             let folder = folder(of: host)
-            try? remove(folder)
+            let removed = root.appending(path: Self.removedHostPrefix + UUID().uuidString, directoryHint: .isDirectory)
+            do {
+                try reader.willChange(folder)
+                try FileManager.default.moveItem(at: folder, to: removed)
+                try? remove(removed)
+            } catch {
+                try? remove(folder)
+            }
             let isOther = { (path: String) in path != folder.path && !path.hasPrefix(folder.path + "/") }
             state.known = state.known.filter(isOther)
             state.unreadItems = state.unreadItems.filter(isOther)
@@ -338,6 +355,18 @@ public final class DraftFiles: Sendable {
             state.replaceable = state.replaceable.filter { isOther($0.key) }
             state.beside = state.beside.filter { isOther($0.key) }
         }
+    }
+
+    /// Deletes what removing a host left when it was interrupted. What can't be deleted waits for the
+    /// next launch.
+    private func finishRemovals() {
+        for folder in list(root) where Self.isRemovedHost(folder.lastPathComponent) { try? remove(folder) }
+    }
+
+    private static func isRemovedHost(_ name: String) -> Bool {
+        guard name.hasPrefix(removedHostPrefix) else { return false }
+        let id = String(name.dropFirst(removedHostPrefix.count))
+        return UUID(uuidString: id)?.uuidString == id
     }
 
     // MARK: - Set aside
@@ -370,7 +399,7 @@ public final class DraftFiles: Sendable {
     }
 
     private var asides: [URL] {
-        list(root).flatMap { list($0.appending(path: Self.asideName)) }.filter { !$0.lastPathComponent.hasSuffix(Self.removedSuffix) }
+        list(root).filter { KeyID(hex: $0.lastPathComponent) != nil }.flatMap { list($0.appending(path: Self.asideName)) }.filter { !$0.lastPathComponent.hasSuffix(Self.removedSuffix) }
     }
 
     private func removedNotes(of key: DraftKey) -> [URL] {

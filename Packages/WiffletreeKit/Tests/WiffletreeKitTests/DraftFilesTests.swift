@@ -383,6 +383,96 @@ struct DraftFilesTests {
         }
     }
 
+    // MARK: - Removing a host
+
+    /// A host's draft with photos, and a file of its that was set aside.
+    private func fill(_ key: DraftKey, on phone: Phone) async throws {
+        let files = phone.launch()
+        _ = await withCheckedContinuation { done in
+            files.write(SavedDraft(text: "Corrupt"), of: DraftKey(host: key.host, projectID: "c"), photos: [:]) { done.resume(returning: $0) }
+        }
+        let corrupt = try #require(phone.files.first { $0.hasPrefix(key.host.hex) && $0.hasSuffix("draft.json") })
+        try Data("{}".utf8).write(to: phone.root.appending(path: corrupt))
+        let later = phone.launch()
+        _ = later.read()
+        _ = await withCheckedContinuation { done in
+            later.write(full, of: key, photos: bytes) { done.resume(returning: $0) }
+        }
+        #expect(phone.files.count { $0.hasPrefix(key.host.hex) } == 5)
+    }
+
+    /// Waits for what a launch does by itself.
+    private func settle(_ files: DraftFiles) {
+        _ = files.hasUnread
+    }
+
+    @Test func aRemovalInterruptedAtAnyStepIsFinishedByTheNextLaunch() async throws {
+        try await endingAtEachStep(atLeast: 8) { step in
+            let phone = Phone()
+            try await fill(key, on: phone)
+            phone.launch(endingAfter: step).remove(key.host)
+            let ended = phone.wasEnded
+            if step > 0 { #expect(!phone.files.contains { $0.hasPrefix(key.host.hex) }, "the folder moved as one") }
+            // A launch that can't delete it all changes nothing else, and the next one tries again.
+            let failing = phone.launch(endingAfter: 1)
+            #expect(failing.read().drafts.isEmpty == (step > 0))
+            settle(failing)
+            let next = phone.launch()
+            #expect(next.read().drafts.isEmpty == (step > 0))
+            settle(next)
+            #expect(phone.files.isEmpty == (step > 0), "step \(step) left \(phone.files)")
+            #expect(try FileManager.default.contentsOfDirectory(atPath: phone.root.path).count == (step > 0 ? 0 : 1))
+            return ended
+        }
+    }
+
+    @Test func whatARemovalLeftIsNeverShownAfterPairingTheSameMacAgain() async throws {
+        let phone = Phone()
+        try await fill(key, on: phone)
+        phone.launch(endingAfter: 1).remove(key.host)
+        #expect(phone.photos.count == 3, "interrupted before anything was deleted")
+        // Paired again in a launch that can't delete it either.
+        let files = phone.launch(endingAfter: 0)
+        #expect(files.read().drafts.isEmpty)
+        settle(files)
+        #expect(phone.photos.count == 3)
+        #expect(photos.allSatisfy { files.photo($0.id, of: key) == nil })
+        #expect(files.asideSize == 0)
+        files.trimAside(to: 0)
+        #expect(!files.hasRemovedAside(of: key))
+        let later = phone.launch()
+        #expect(later.read().drafts.isEmpty)
+        settle(later)
+        #expect(await write(SavedDraft(text: "New"), to: later))
+        #expect(phone.launch().read().drafts == [key: SavedDraft(text: "New")])
+        #expect(phone.photos.isEmpty)
+    }
+
+    @Test func removingAHostAndFinishingItTouchNothingElse() async throws {
+        let phone = Phone()
+        let other = DraftKey(host: KeyID(publicKey: DeviceKey().publicKey), projectID: "p")
+        try await fill(key, on: phone)
+        try await fill(other, on: phone)
+        // Names that are only like those of removed hosts.
+        let id = UUID().uuidString
+        let names = ["removed-", "removed-x", "removed-\(id)x", "xremoved-\(id)", "removed-\(id.lowercased())", "Removed-\(UUID().uuidString)"]
+        for name in names {
+            let folder = phone.root.appending(path: name, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data().write(to: folder.appending(path: "kept"))
+        }
+        // One with a removed host's name, but outside the drafts folder's first level.
+        let inside = phone.root.appending(path: "\(other.host.hex)/aside/removed-\(id)")
+        try Data().write(to: inside)
+        let before = Set(phone.files.filter { !$0.hasPrefix(key.host.hex) })
+        phone.launch(endingAfter: 1).remove(key.host)
+        let files = phone.launch()
+        #expect(files.read().drafts == [other: full])
+        settle(files)
+        #expect(Set(phone.files) == before)
+        #expect(before.count == 12)
+    }
+
     @Test func aPartIsNotDeletedWhileTheOneItWasMergedIntoCantBeRead() async throws {
         let phone = Phone()
         await lockedPair(on: phone)

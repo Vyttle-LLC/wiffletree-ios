@@ -58,7 +58,7 @@ struct InboxCard: View {
                     Spacer(minLength: 8)
                     Button("Send") { Task { await model.sendUnsent(item) } }
                         .fontWeight(.semibold)
-                        .foregroundStyle(Tidal.accent)
+                        .foregroundStyle(model.unsentBlock == nil ? Tidal.accent : Tidal.subtle.opacity(0.5))
                         .buttonStyle(.borderless)
                         .disabled(model.unsentBlock != nil)
                 }

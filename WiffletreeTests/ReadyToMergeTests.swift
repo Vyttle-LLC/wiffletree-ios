@@ -120,7 +120,10 @@ struct ReadyCountTests {
             [ReadyWorld.answer(221), ReadyWorld.answer(88, project: "q")] + others, attention: [ReadyWorld.publish()],
             tickets: [221, 300, 301, 302].map { ReadyWorld.ticket($0) }))
         let snapshot = try #require(host.snapshot)
-        #expect(host.ready.count == 2 && host.needYouCount == 3 && host.inboxCount == 3 && host.openAttentionCount == 1)
+        #expect(host.ready.count == 2)
+        #expect(host.needYouCount == 3)
+        #expect(host.inboxCount == 3)
+        #expect(host.openAttentionCount == 1)
         #expect(snapshot.overview(of: "p", ready: host.ready)?.needYouCount == 2)
         #expect(snapshot.overview(of: "q", ready: host.ready)?.needYouCount == 1)
         #expect(snapshot.overview(of: "q", ready: host.ready)?.summary == "Ready to merge · #88")
@@ -188,7 +191,9 @@ struct ReadyCountTests {
             id: .demo, paired: nil, lastSeen: nil, connect: { connection }, now: { passing.now() }, sleep: passing.sleep)
         connection.yield(.connected(address: HostAddress(host: "studio.local"), level: .control))
         try await eventually { host.ready.count == 2 && passing.asked.count == 1 }
-        #expect(passing.asked == [.seconds(6 * 60 + 0.1)])
+        let sixMinutes: Double = 360
+        let expected: [Duration] = [.seconds(sixMinutes + 0.1)]
+        #expect(passing.asked == expected)
 
         let told = Mutex(false)
         withObservationTracking { _ = host.inboxCount } onChange: { told.withLock { $0 = true } }
@@ -203,7 +208,9 @@ struct ReadyCountTests {
     @Test func aReadyOneWhoseTicketIsFinishedIsMarkedToo() async throws {
         let host = try await ReadyWorld.host(try ReadyWorld.snapshot([ReadyWorld.answer(88)], tickets: [ReadyWorld.ticket(221)], owned: 5))
         let table = try #require(host.snapshot?.ticketTable(of: "s", ready: host.ready))
-        #expect(table.needingYou == ["t88"] && table.doneNeedingYou == 1 && table.archivedCount == 3)
+        #expect(table.needingYou == ["t88"])
+        #expect(table.doneNeedingYou == 1)
+        #expect(table.archivedCount == 3)
     }
 
     /// A host before v0.27.0 counts nothing, as before.
@@ -294,7 +301,9 @@ struct ReconnectTests {
         }
 
         func nothingIsReady(_ location: SourceLocation = #_sourceLocation) {
-            #expect(host.ready.count == 0 && host.inboxCount == 0 && host.needYouCount == 0, sourceLocation: location)
+            #expect(host.ready.count == 0, sourceLocation: location)
+            #expect(host.inboxCount == 0, sourceLocation: location)
+            #expect(host.needYouCount == 0, sourceLocation: location)
             #expect(merges.list.rows.isEmpty, sourceLocation: location)
             let kind = host.snapshot?.tickets.first.flatMap(merges.standing)?.kind
             #expect(kind != .ready, sourceLocation: location)
@@ -492,7 +501,9 @@ struct HandCheckItemTests {
     @Test func itIsDrawnFromItsFieldsAndNeverFromThePrompt() async throws {
         let item = try #require(try await model(ReadyWorld.handCheck()).open.first)
         #expect(item.title == "Try #90 by hand:" && item.detail == nil)
-        #expect(item.kindTitle == "Hand check" && item.isQuestion && item.canDismiss)
+        #expect(item.kindTitle == "Hand check")
+        #expect(item.isQuestion)
+        #expect(item.canDismiss)
         #expect(item.marked?.text == "does the list open offline?")
         #expect(item.handCheckPlace == "Held for this: tidepool #90 at 4be19c0, into main.")
         #expect(item.handCheckURL?.absoluteString == "https://github.com/harbor-labs/tidepool/pull/90")
@@ -509,8 +520,13 @@ struct HandCheckItemTests {
     @Test func anItemWithoutFieldsIsAnOrdinaryQuestionWhateverItsID() async throws {
         let model = try await model(ReadyWorld.question("hand-check:t90:m"))
         let item = try #require(model.open.first)
-        #expect(item.handCheck == nil && item.title == "Which tiles?" && item.detail == "Context")
-        #expect(item.kindTitle == "Coordinator" && item.handCheckPlace == nil && item.handCheckURL == nil && item.marked == nil)
+        #expect(item.handCheck == nil)
+        #expect(item.title == "Which tiles?")
+        #expect(item.detail == "Context")
+        #expect(item.kindTitle == "Coordinator")
+        #expect(item.handCheckPlace == nil)
+        #expect(item.handCheckURL == nil)
+        #expect(item.marked == nil)
     }
 
     @Test(arguments: ["http://github.com/o/r/pull/90", "https://evil.example/o/r/pull/90", "https://github.com/o/r/pull/91"])
@@ -671,7 +687,8 @@ struct ReadyViewTests {
         }
         #expect(titles == ["Needs you · 3", "Answered"])
         #expect(elements.contains { $0.label == "Try #90 by hand:" })
-        #expect(elements.filter { $0.label == "The coordinator’s words" }.map(\.value) == ["does the list open offline?"])
+        let words: [String] = elements.filter { $0.label == "The coordinator’s words" }.map(\.value)
+        #expect(words == ["does the list open offline?"])
         #expect(!elements.contains { $0.label.contains("ESCAPED") })
     }
 
@@ -687,13 +704,16 @@ struct ReadyViewTests {
     @Test(arguments: texts + ["It works", HandCheck.consequence])
     func voiceOverSaysWhoseWordsTheTextIs(text: String) async throws {
         let elements = try await spoken(try await card(text))
-        #expect(elements.filter { $0.label == "The coordinator’s words" }.map(\.value) == [text])
+        let words: [String] = elements.filter { $0.label == "The coordinator’s words" }.map(\.value)
+        #expect(words == [text])
         #expect(elements.contains { $0.label == "Try #90 by hand:" })
         #expect(elements.contains { $0.label == HandCheck.consequence })
         #expect(elements.contains { $0.label == HandCheck.dismissal })
-        #expect(!elements.contains { $0.label.contains("ESCAPED") || $0.value.contains("ESCAPED") })
+        let said: [String] = elements.map(\.label) + elements.map(\.value)
+        #expect(!said.contains { $0.contains("ESCAPED") })
         let buttons: [String] = elements.filter(\.isButton).map(\.label)
-        #expect(buttons.filter { $0 != "Open on GitHub" } == ["It works", "A problem"])
+        let answers: [String] = buttons.filter { $0 != "Open on GitHub" }
+        #expect(answers == ["It works", "A problem"])
     }
 
     @Test func viewOnlyShowsItAndAnswersNothing() async throws {
@@ -712,12 +732,23 @@ struct ReadyViewTests {
         func luminance(_ color: Color) -> Double {
             var (r, g, b, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
             UIColor(color).resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &a)
-            let linear = [r, g, b].map { $0 <= 0.03928 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
-            return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+            func linear(_ part: CGFloat) -> Double {
+                let part = Double(part)
+                if part <= 0.03928 { return part / 12.92 }
+                let base: Double = (part + 0.055) / 1.055
+                return pow(base, 2.4)
+            }
+            let red: Double = linear(r) * 0.2126
+            let green: Double = linear(g) * 0.7152
+            let blue: Double = linear(b) * 0.0722
+            return red + green + blue
         }
         for (text, ground) in [(Tidal.green, Tidal.surface), (Tidal.yellow, Tidal.surface), (Tidal.onAccent, Tidal.accent)] {
-            let pair = [luminance(text), luminance(ground)].sorted()
-            #expect((pair[1] + 0.05) / (pair[0] + 0.05) >= 4.5)
+            let pair: [Double] = [luminance(text), luminance(ground)].sorted()
+            let lighter: Double = pair[1] + 0.05
+            let darker: Double = pair[0] + 0.05
+            let contrast: Double = lighter / darker
+            #expect(contrast >= 4.5)
         }
     }
 

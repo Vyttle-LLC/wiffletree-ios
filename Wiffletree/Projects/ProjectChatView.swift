@@ -395,11 +395,25 @@ private struct Composer: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            if let failure = chat.sendFailure {
-                SendFailure(text: failure) {
-                    dictation.cancel()
-                    Task { await chat.send() }
-                }
+            if !chat.losses.isEmpty {
+                Losses(texts: chat.losses, dismiss: chat.dismissLosses)
+            }
+            if let unsent = chat.separateUnsent ?? chat.strandedUnsent, !chat.isSending {
+                SendFailure(
+                    text: chat.sendFailure ?? "Not sent", message: chat.sendFailure == nil ? unsent.summary : "Not sent: \(unsent.summary)",
+                    action: chat.sendFailure == nil ? "Send" : "Retry", canSend: chat.canRetry, send: send, discard: chat.askToDiscard
+                )
+            } else if let failure = chat.sendFailure {
+                SendFailure(text: failure, action: "Retry", canSend: chat.canRetry, send: send)
+            } else if chat.isRestoredUnsent {
+                SendFailure(text: "Not sent", action: "Send", canSend: chat.canRetry, send: send)
+            }
+            if let block = chat.sendBlock, !chat.isSending, !isViewOnly || chat.hasSomethingToSend {
+                Text(block)
+                    .font(.footnote)
+                    .foregroundStyle(Tidal.subtle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 4)
             }
             HStack(alignment: .bottom, spacing: 8) {
                 if chat.canAttach {
@@ -433,6 +447,20 @@ private struct Composer: View {
             .ignoresSafeArea()
         }
         .onDisappear { dictation.cancel() }
+        .onChange(of: chat.rewrites) { dictation.cancel() }
+        .confirmationDialog(
+            chat.discarding?.discardQuestion ?? "",
+            isPresented: Binding(get: { chat.discarding != nil }, set: { if !$0 { chat.keepUnsent() } }),
+            titleVisibility: .visible
+        ) {
+            Button("Discard message", role: .destructive, action: chat.confirmDiscard)
+            Button("Keep", role: .cancel, action: chat.keepUnsent)
+        }
+    }
+
+    private func send() {
+        dictation.cancel()
+        Task { await chat.send() }
     }
 
     private var attachMenu: some View {
@@ -450,7 +478,7 @@ private struct Composer: View {
 
     private var field: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !chat.photos.isEmpty {
+            if !chat.composerPhotos.isEmpty {
                 ComposerPhotos(chat: chat)
             }
             if let progress = chat.uploadProgress {
@@ -481,8 +509,11 @@ private struct Composer: View {
                 dictation.stop()
             } else {
                 let before = chat.draft
+                let rewrites = chat.rewrites
                 Task {
                     await dictation.start { heard in
+                        // `before` is no longer what the composer holds.
+                        guard chat.rewrites == rewrites else { return }
                         chat.draft = before.isEmpty ? heard : "\(before) \(heard)"
                     }
                 }
@@ -497,10 +528,7 @@ private struct Composer: View {
                 .background(Tidal.tintAccent, in: .circle)
                 .accessibilityLabel("Sending to \(host.name)…")
         } else {
-            RoundButton(systemImage: "arrow.up", filled: chat.canSend, label: "Send") {
-                dictation.cancel()
-                Task { await chat.send() }
-            }
+            RoundButton(systemImage: "arrow.up", filled: chat.canSend, label: "Send", action: send)
             .disabled(!chat.canSend || isViewOnly)
         }
     }
@@ -518,8 +546,8 @@ private struct ComposerPhotos: View {
     var body: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
-                ForEach(chat.photos) { photo in
-                    Image(uiImage: photo.thumbnail)
+                ForEach(chat.composerPhotos) { photo in
+                    Image(uiImage: photo.thumbnail ?? UIImage())
                         .resizable()
                         .scaledToFill()
                         .frame(width: 56, height: 56)
@@ -547,21 +575,71 @@ private struct ComposerPhotos: View {
     }
 }
 
-/// Why the last send failed, with a retry that resumes it.
-private struct SendFailure: View {
-    let text: String
-    let retry: () -> Void
+/// What was lost of the draft, until the person has seen it.
+private struct Losses: View {
+    let texts: [String]
+    let dismiss: () -> Void
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Label(text, systemImage: "exclamationmark.circle")
-                .font(.footnote)
-                .foregroundStyle(Tidal.red)
+            Label(texts.joined(separator: "\n"), systemImage: "photo.badge.exclamationmark")
+            .font(.footnote)
+            .foregroundStyle(Tidal.subtle)
             Spacer(minLength: 8)
-            Button("Retry", action: retry)
+            Button("OK", action: dismiss)
                 .font(.footnote.weight(.semibold))
                 .tint(Tidal.accent)
         }
+        .padding(.horizontal, 4)
+    }
+}
+
+/// Why the last message was not sent, with a button that sends it when it can be, and one that
+/// asks to discard it when the composer no longer holds it or it can't be sent again.
+private struct SendFailure: View {
+    let text: String
+    /// The message, when the composer does not show it.
+    var message: String?
+    let action: String
+    let canSend: Bool
+    let send: () -> Void
+    var discard: (() -> Void)?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        // Side by side, accessibility sizes leave the words no room.
+        let row = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+        row {
+            Label {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(text)
+                        .lineLimit(4)
+                    if let message {
+                        Text(message)
+                            .lineLimit(2)
+                    }
+                }
+            } icon: {
+                Image(systemName: "exclamationmark.circle")
+            }
+            .font(.footnote)
+            .foregroundStyle(Tidal.red)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 16) {
+                if let discard {
+                    Button("Discard", role: .destructive, action: discard)
+                        .font(.footnote)
+                }
+                Button(action, action: send)
+                    .font(.footnote.weight(.semibold))
+                    .tint(Tidal.accent)
+                    .disabled(!canSend)
+            }
+            .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, alignment: .trailing)
+        }
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 4)
     }
 }

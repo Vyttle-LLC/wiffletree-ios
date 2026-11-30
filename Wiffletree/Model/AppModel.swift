@@ -17,6 +17,8 @@ final class AppModel {
         var pair: @MainActor (QRPayload) async throws -> PairedHost
         /// How this iPhone appears on the Mac.
         var deviceName: String
+        /// Where drafts and unsent answers are kept.
+        var drafts: DraftStore?
         var now: () -> Date = Date.init
         /// Told when a host is forgotten, so nothing else of it is kept.
         var removed: @MainActor (KeyID) -> Void = { _ in }
@@ -106,12 +108,14 @@ final class AppModel {
         return paired
     }
 
-    /// Forgets a paired host: its key, its connection and when it was seen. The Mac still lists
-    /// this iPhone until it is removed there too.
+    /// Forgets a paired host: its key, its connection, its drafts and when it was seen. The Mac
+    /// still lists this iPhone until it is removed there too.
     func remove(_ id: KeyID) {
         try? dependencies.store.remove(id: id)
         dependencies.preferences.setLastSeen(nil, for: id)
         dependencies.removed(id)
+        // The host stops before its drafts go, so it cannot write any again.
+        defer { dependencies.drafts?.remove(id) }
         guard let index = hosts.firstIndex(where: { $0.id == .paired(id) }) else { return }
         hosts.remove(at: index).stop()
         if selectedID == .paired(id) { select(hosts.first?.id) }
@@ -122,7 +126,18 @@ final class AppModel {
     /// The app is active again, perhaps after the background, where iOS may have suspended or
     /// dropped the connections: each host tries again now, or checks its connection still works.
     func returnedToForeground() {
+        dependencies.drafts?.readAgain()
         hosts.forEach { $0.connection.reconnectNow() }
+    }
+
+    /// The iPhone was unlocked: drafts it would not let be read before can be now.
+    func protectedDataBecameAvailable() {
+        dependencies.drafts?.readAgain()
+    }
+
+    /// The app may be suspended and ended from here on, so what is written is saved at once.
+    func leftForeground() {
+        dependencies.drafts?.saveAll()
     }
 
     private func live(_ host: PairedHost) -> LiveHost {
@@ -134,6 +149,7 @@ final class AppModel {
             id: .paired(id),
             paired: host,
             lastSeen: preferences.lastSeen(id),
+            drafts: dependencies.drafts,
             connect: { try connect(host) },
             reload: { try? store.hosts().first { $0.id == id } },
             now: dependencies.now,

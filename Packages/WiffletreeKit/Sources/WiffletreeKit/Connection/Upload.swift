@@ -16,10 +16,13 @@ public struct Upload: Equatable, Sendable {
     public private(set) var stored = 0
     private var answered = false
 
-    public init(id: String = UUID().uuidString, name: String, data: Data) {
+    /// - Parameter stored: How many bytes the host said it holds, for an upload begun before.
+    public init(id: String = UUID().uuidString, name: String, data: Data, stored: Int = 0) {
         self.id = id
         self.name = name
         self.data = data
+        self.stored = min(max(stored, 0), data.count)
+        answered = self.stored > 0
     }
 
     /// Whether the host holds the whole file, so a message may name it.
@@ -102,5 +105,25 @@ extension ConnectionError {
         case .closed, .timedOut, .unreachable, .notConnected: true
         default: false
         }
+    }
+
+    /// The host refused a piece or a message because it no longer holds an upload: it dropped it
+    /// after an hour or a restart. A stored message is answered even without its uploads, so for
+    /// a message this means the host does not hold it.
+    public var isUploadGone: Bool {
+        if case .commandFailed(let reason) = self { reason.hasPrefix("No upload has that id") } else { false }
+    }
+
+    /// The command may have reached the host although no reply came.
+    public var mayHaveArrived: Bool {
+        switch self {
+        case .notConnected, .commandFailed: false
+        default: true
+        }
+    }
+
+    /// The host refused an answer because the Inbox item already has one.
+    public var isAlreadyResolved: Bool {
+        if case .commandFailed(let reason) = self { reason.hasPrefix("Request already resolved") } else { false }
     }
 }

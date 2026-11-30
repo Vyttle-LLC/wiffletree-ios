@@ -1,6 +1,6 @@
 # Approval cards
 
-A proposal; nothing here is built. The screens are [page 13](mockups/approval-cards.html). Facts about the host were read in Vyttle-LLC/wiffletree at `987de327`.
+Approved by Michael on 29 Nov 2026, the phone's part and the host's, the phone's first. [Step 1](#step-1-as-built) is built: `ApprovalText` and `PublishWords` in WiffletreeKit. Steps 2 and 3 are not. The screens are [page 13](mockups/approval-cards.html). Facts about the host were read in Vyttle-LLC/wiffletree at `987de327`.
 
 ## The answer
 
@@ -11,6 +11,17 @@ Ship in this order:
 1. **The phone alone.** A publish's or merge's first line is the ask, and the rest of the prompt goes in the marked block whole, because it mixes host's and agents' words and the phone can't separate them. The first line of a retarget has the ticket's title, a permission's has the agent's tool name and a repository's has a name the agent picked, so for those the ask is the kind ("Permission request") and the whole prompt is marked. The title and description can be read. The buttons keep today's words: a blocked review's stored step is a push, but approving also opens or edits the pull request. It's small and it fixes the wall of bold, so it's worth shipping first. It does **not** answer "why am I asked" for a publish.
 2. **The host's field**, for publish, merge and retarget, with the reason frozen. Then permission, repository, evaluators and Wiffletree's own notes.
 3. **Both apps draw it.** The phone keeps step 1's card for a host without the field.
+
+### Step 1, as built
+
+- A publish or merge whose first line is blank has no ask to show, so its ask is the kind too and the whole prompt is marked. A block that holds the whole prompt is labelled "The request. It includes agents’ words". Any line break ends the ask, such as U+2028, which a branch's name can hold.
+- `publishing` has the title and description from the push on, so a push's card offers them as well. An edit has only what it changes, and the row says which: "Title", "Description" or both. Moving a base or pushing to an open pull request has neither, so there is no row.
+- With no `publishing` whose `waiting` is the item, the card says: "Your Mac didn’t send the request this item asks about, so there’s no description to read here."
+- Text is shown as the Mac's app shows device names: without controls, direction marks and what draws as nothing, and with at most four marks on a letter. It keeps its lines and tabs. Emoji lose their joiners and variation selectors.
+- The sheet's text scrolls under its note and beside its edge, which stay in view.
+- Answered keeps an approval's marked block, under its ask, as it kept the prompt before.
+- Evaluators, Wiffletree's notes and questions keep the card they had.
+- The host cuts a publish's or merge's prompt at 4,000 bytes and a permission's input at 3,000 characters. The phone shows what it gets, and can't show the rest.
 
 ## Rules for the words
 

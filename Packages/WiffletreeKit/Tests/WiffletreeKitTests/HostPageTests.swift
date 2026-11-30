@@ -202,6 +202,95 @@ struct HostPageReaderTests {
         await #expect(throws: CancellationError.self) { try await load.value }
         #expect(host.reads == [])
     }
+
+    /// A page asks for all its files at once; the host lets only so many of a device's wait.
+    @Test func aPageWithManyFilesLosesNone() async throws {
+        let host = BusyHost()
+        let reader = reader { host }
+        let read = await withTaskGroup(of: Bool.self) { group in
+            for image in 0..<200 {
+                group.addTask { (try? await reader.contents(of: "/p/mockups/\(image).png")) != nil }
+            }
+            return await group.reduce(into: 0) { $0 += $1 ? 1 : 0 }
+        }
+        #expect(read == 200)
+        #expect(await host.refused == 0)
+        #expect(await host.mostWaiting < BusyHost.maxWaiting)
+    }
+
+    @Test func aFileThatFailsFreesItsPlace() async throws {
+        let host = PageHost(files: ["/p/mockups/index.html": Data("<p>".utf8)])
+        let reader = reader { host }
+        for missing in 0..<20 {
+            await #expect(throws: HostPageError.notFound("/p/mockups/\(missing).png")) {
+                try await reader.contents(of: "/p/mockups/\(missing).png")
+            }
+        }
+        #expect(try await reader.contents(of: "/p/mockups/index.html") == Data("<p>".utf8))
+    }
+
+    @Test func closingEndsTheReadsThatWaitToBeSentAndSendsNone() async throws {
+        let (answering, answered) = AsyncStream<Void>.makeStream()
+        let sent = Mutex(0), ended = Mutex(0)
+        let host = PageHost(files: [:]) {
+            sent.withLock { $0 += 1 }
+            await Task.detached { for await _ in answering {} }.value
+        }
+        let reader = reader { host }
+        let loads = (0..<10).map { image in
+            Task {
+                _ = try? await reader.contents(of: "/p/mockups/\(image).png")
+                ended.withLock { $0 += 1 }
+            }
+        }
+        func eventually(_ condition: () -> Bool) async throws {
+            for _ in 0..<500 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        try await eventually { sent.withLock { $0 } == 4 }
+        // Long enough for all ten to have asked.
+        try await Task.sleep(for: .milliseconds(200))
+        await reader.close()
+        // The host has answered nothing, so only those waiting to be sent can have ended.
+        try await eventually { ended.withLock { $0 } == 6 }
+        #expect(ended.withLock { $0 } == 6)
+        answered.finish()
+        for load in loads { await load.value }
+        #expect(sent.withLock { $0 } == 4)
+    }
+}
+
+/// A host that answers file requests as the real one does: one at a time, refusing more once
+/// `maxWaiting` wait for their turn.
+private actor BusyHost: HostConnection {
+    static let maxWaiting = 32
+    private var isAnswering = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private(set) var mostWaiting = 0
+    private(set) var refused = 0
+
+    nonisolated var events: AsyncStream<HostEvent> { AsyncStream { $0.finish() } }
+    nonisolated var states: AsyncStream<ConnectionState> { AsyncStream { $0.finish() } }
+    nonisolated func close() {}
+
+    func request<Command: HostCommand>(_ command: Command) async throws -> Command.Reply {
+        if isAnswering {
+            guard waiting.count < Self.maxWaiting else {
+                refused += 1
+                throw ConnectionError.commandFailed("Many file requests from this device are waiting. Ask again in a moment.")
+            }
+            mostWaiting = max(mostWaiting, waiting.count + 1)
+            await withCheckedContinuation { waiting.append($0) }
+        }
+        isAnswering = true
+        try await Task.sleep(for: .milliseconds(1))
+        if waiting.isEmpty { isAnswering = false } else { waiting.removeFirst().resume() }
+        return switch command {
+        case let command as ResolvePathsCommand: command.references.map { ResolvedPath(path: $0, runsWhenOpened: false) } as! Command.Reply
+        case let command as ReadFileCommand: FileContents(path: command.path, data: "") as! Command.Reply
+        case let command as ListFolderCommand: FolderListing(path: command.path) as! Command.Reply
+        default: throw ConnectionError.commandFailed("Not served")
+        }
+    }
 }
 
 /// A host that serves `files` and counts reads; `.command` files run when opened.

@@ -132,6 +132,10 @@ public actor HostPageReader {
     /// page can ask again.
     private var reads: [String: Task<Data, any Error>] = [:]
     private var isClosed = false
+    /// How many more requests may be sent now. The host answers a device's file requests one at a
+    /// time and refuses them once many wait, and a page asks for all its files together.
+    private var freeSlots = 4
+    private var waitingForSlot: [CheckedContinuation<Void, Never>] = []
 
     /// - Parameter connection: The host's connection now, asked for with each request.
     public init(
@@ -179,6 +183,8 @@ public actor HostPageReader {
     /// Nothing is sent once cancelled. A request already sent waits for its reply even so, so a
     /// reply may come after the viewer closed.
     private func request<Command: HostCommand>(_ command: Command) async throws -> Command.Reply {
+        await takeSlot()
+        defer { giveSlotBack() }
         let connection = try await connection()
         try Task.checkCancellation()
         let reply = try await connection.request(command)
@@ -186,10 +192,29 @@ public actor HostPageReader {
         return reply
     }
 
+    private func takeSlot() async {
+        if freeSlots > 0 {
+            freeSlots -= 1
+        } else {
+            await withCheckedContinuation { waitingForSlot.append($0) }
+        }
+    }
+
+    private func giveSlotBack() {
+        if waitingForSlot.isEmpty {
+            freeSlots += 1
+        } else {
+            waitingForSlot.removeFirst().resume()
+        }
+    }
+
     /// Cancels the reads in flight and refuses later ones.
     public func close() {
         isClosed = true
         reads.values.forEach { $0.cancel() }
         reads = [:]
+        // Cancelled, they send nothing, so they need not wait for a reply to free their slot.
+        waitingForSlot.forEach { $0.resume() }
+        waitingForSlot = []
     }
 }

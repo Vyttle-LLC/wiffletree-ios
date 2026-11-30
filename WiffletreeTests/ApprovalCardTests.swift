@@ -192,7 +192,7 @@ struct ApprovalCardTests {
         ])
     }
 
-    @Test(arguments: [("evaluation:allow:p:r", true), ("evaluation:start:r1", false), ("processes:1", true)])
+    @Test(arguments: [("evaluation:allow:p:r", true), ("evaluation:start:r1", false), ("processes:1", true)] as [(String, Bool)])
     func evaluatorsAndNotesKeepTodaysCard(operation: String, isDismissed: Bool) async throws {
         let prompt = "Ready to use your screen\nOne\n\nTwo\n\nThree"
         let options = ["Start now", "Later"]

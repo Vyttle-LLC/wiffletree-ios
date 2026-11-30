@@ -17,7 +17,9 @@ struct ApprovalTextTests {
         #expect(text?.marked == .init(label: Self.rest, text: "Repository: o/r\n\nTitle: T\n"))
     }
 
-    @Test(arguments: [("permission", "Permission request"), ("retarget", "Retarget request"), ("repository", "Repository request")])
+    @Test(arguments: [
+        ("permission", "Permission request"), ("retarget", "Retarget request"), ("repository", "Repository request"),
+    ] as [(String, String)])
     func theOthersAskIsTheKindAndTheWholePromptIsMarked(kind: String, ask: String) {
         let prompt = "Implementer requests Bash\n{\"command\": \"ls\"}"
         #expect(text(kind, prompt)?.ask == ask)
@@ -106,7 +108,7 @@ struct PublishWordsTests {
     @Test(arguments: [
         ("implementer", "The implementer’s words"), ("project_orchestrator", "The coordinator’s words"),
         ("reviewer", "An agent’s words"), ("a-newer-role", "An agent’s words"),
-    ])
+    ] as [(String, String)])
     func theAuthorIsTheStoredCallersRole(role: String, author: String) throws {
         #expect(try words(request, role: role) == .words(label: "Title and description", author: author, text: "Fix it\n\nWhy"))
     }

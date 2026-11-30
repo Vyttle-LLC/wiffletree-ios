@@ -26,7 +26,7 @@ The Inbox shows a pull request only when all of these are known and true:
 1. It is open and into a protected branch.
 2. Its ticket's latest review passed. A blocked review doesn't count, though it was waived or published with your approval.
 3. Its checks passed. None, pending and failed don't count.
-4. No other fact [below](#what-existing-facts-can-decide-and-where-each-is-wrong) says "not yet": it is no draft and not in the merge queue, its merge state is clean, it has no unresolved thread, unreviewed commit or running keeper try, its stacked parent holds nothing back, and its ticket isn't assigned, being verified or failed.
+4. No other fact [below](#what-existing-facts-can-decide-and-where-each-is-wrong) says "not yet": it is no draft and not in the merge queue, its merge state is clean, it has no unresolved thread, the keeper reports no unreviewed commit and no running try, its stacked parent holds nothing back, and its ticket isn't assigned, being verified or failed. This doesn't prove that a review checked every commit: part A doesn't compare the pull request's head with the reviewed commit, and one that passed with a waiver has commits no review checked.
 5. The Mac reads it now, and its repository's last check worked, no more than 10 minutes ago.
 6. The phone is connected.
 

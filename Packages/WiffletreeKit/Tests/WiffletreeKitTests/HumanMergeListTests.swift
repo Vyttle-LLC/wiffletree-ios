@@ -228,9 +228,13 @@ struct HumanMergeListRowTests {
         #expect(try world.list().rows.map(\.number) == (shows ? [321] : []))
     }
 
+    /// A waiver on a passed review names commits no review checked, so nothing may say it has none.
     @Test func aPassedReviewWithAWaiverSaysSo() throws {
-        let row = try World(tickets: [World.ticket(88, ticket: ["waiver": "One word"])]).row()
-        #expect(row.facts == "Review passed with a waiver, checks passed.")
+        let world = World(tickets: [World.ticket(88, ticket: ["waiver": "One word"])])
+        #expect(try world.row().facts == "Review passed with a waiver, checks passed.")
+        let sheet = try world.list().leftOutText
+        #expect(!sheet.contains("It has no unreviewed commits"))
+        #expect(sheet.contains("One whose card says “with a waiver” does."))
     }
 
     @Test func pullRequestsWithOneNumberAreAskedAboutApart() throws {
@@ -584,10 +588,11 @@ struct HumanMergeListSheetTests {
                 "The ticket's latest review passed. A blocked review doesn't count, even a waived one.",
                 "The checks passed. No checks, running checks and failed checks don't count.",
                 "It isn't a draft or in the merge queue, has no unresolved thread, and GitHub says it merges cleanly.",
-                "It has no unreviewed commits, no PR keeper try is running, and nothing it's stacked on is still open.",
+                "The PR keeper reports no unreviewed commits and no try running, and nothing it's stacked on is still open.",
                 "Its ticket isn't assigned, being verified or failed.",
                 "Studio Mac's last check of its repository worked, no more than 10 minutes ago.",
                 "This iPhone is connected.",
+                "One shown here may still have commits no review checked, as this iPhone doesn't compare it with the reviewed commit. One whose card says “with a waiver” does.",
                 "One its coordinator is holding can still show, because Studio Mac doesn't send that yet.",
                 "Studio Mac says when it checked a repository, not when it read each pull request. One shown here may have changed or merged.",
             ]),

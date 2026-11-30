@@ -6,7 +6,7 @@ After using part A, Michael turned down its "Don't merge yet" section: it showed
 
 ## The answer
 
-**A pull request is ready only when its coordinator has said so, for its current commit and base, nothing has happened since that asks for another look, and no known fact contradicts it.** No existing fact can say "ready"; existing facts can only say "not yet". With no word from the coordinator no screen calls one ready or offers Merge.
+**A pull request is ready only when its coordinator has said so, for its current commit and base, nothing has happened since that asks for another look, and no known fact contradicts it.** No existing fact can say "ready"; existing facts can only say "not yet". With no word from the coordinator no screen calls one ready.
 
 The word must be a positive "ready", not only a "held" flag. With a flag alone, forgetting to set it shows a pull request as ready. With a positive mark, forgetting leaves it not said, which is safe.
 
@@ -30,7 +30,7 @@ The Inbox shows a pull request only when all of these are known and true:
 5. The Mac reads it now, and its repository's last check worked, no more than 10 minutes ago.
 6. The phone is connected.
 
-Its card has the title, where it is, "Review passed, checks passed.", Ask coordinator and GitHub. A passed review with a waiver reads "Review passed with a waiver", because some commit wasn't reviewed. Nothing calls it ready, nothing is green and nothing adds to a badge. One the coordinator is holding can show, because the Mac doesn't send that word yet.
+Its card has the title, where it is, "Review passed, checks passed.", Ask coordinator and GitHub. A passed review with a waiver reads "Review passed with a waiver", because some commit wasn't reviewed. Nothing calls it ready, nothing is green and nothing adds to a badge. One the coordinator is holding can show, because such a host doesn't send its answers.
 
 - **With none to show** it says "No pull request to show.", which doesn't claim that none waits.
 - **Home** has "2 only you can merge" while there are rows. With none, it has the list's line when something can't be checked, and otherwise no row. Because the rows go by the last check, the phone fetches the snapshot while Home shows too.
@@ -40,11 +40,11 @@ Its card has the title, where it is, "Review passed, checks passed.", Ask coordi
 
 The contract is "Marks and answers" in the host's `docs/host-protocol.md`. A list in the snapshot, even an empty or unreadable one, is part B's; part A's list is never shown beside it.
 
-- **The Inbox's "Ready to merge"** has a row only for `answer: ready` with a review that can be ready (`passed`, `waived` or `approved_blocked`), whose own `read_at` is under 10 minutes old and no more than a minute ahead of the phone's clock, while the phone is connected. There is no row, section or count for any other answer, and no "none found". With none it says "No pull request to show."
+- **The Inbox's "Ready to merge"** has a row only for `answer: ready` with a review that can be ready (`passed`, `waived` or `approved_blocked`), whose own `read_at` is under 10 minutes old and no more than a minute ahead of the phone's clock, while the phone is connected and that connection has answered: a snapshot from before it shows none, and a request for one that fails is tried again. There is no row, section or count for any other answer, and no "none found". With none it says "No pull request to show."
 - **A row** has the title, the repository and number, the review, "Coordinator said ready at 9:20" and "Open on GitHub", which is never "Merge": nothing merges from the phone. A waived review, or a blocked one you approved publishing, is in yellow with its open findings. The host's `url` opens only when it is that pull request's page on github.com; otherwise there is no button. "Opened 9:38" is only a note, kept while the app runs.
 - **Counting** takes the same rows everywhere: the Inbox badge, Home's Need you card, the project's badge and the ticket's "needs you" mark. When a row's read grows too old, all of them drop it at once. A ready one of a finished ticket that isn't in the snapshot has its own row under done, from the host's list. Home's quiet row has only what can't be checked.
 - **What can't be checked** keeps the lines below. A repository whose check works can still have a pull request that wasn't read: then it is "Some pull requests not checked since 9:24.", whose sheet says why by repository, without naming or counting one. A hold or a look that wasn't read says nothing: neither can be ready.
-- **The tickets sheet and Ticket detail** say a ticket's own answer: Ready to merge, Held with its reason and what lifts it, Look again with what changed and what was said before, Not said, Not yet, or Not checked now. Only a ready one has the words "ready" and "merge". The host's reason for not yet or unknown isn't shown, since it may have them.
+- **The tickets sheet and Ticket detail** say a ticket's own answer: Ready to merge, Held with its reason and what lifts it, Look again with what changed and what was said before, Not said, Not yet, or Not checked now. Only a ready one has the words "ready" and "merge", and it is green only when its review left nothing open, else yellow. The snapshot is taken again each minute while either shows. The host's reason for not yet or unknown isn't shown, since it may have them.
 - **A hand check** is drawn from the item's `hand_check`, never from its `prompt`, in the Inbox, its Answered list and Home. Its text is the coordinator's, in the marked block agents' words have. The card says that dismissing it makes the coordinator look again too. One that leaves the Inbox may have been withdrawn, so it isn't called answered.
 
 ## Stale or unknown
@@ -243,7 +243,7 @@ Two holes to close in the host: an **accepted** ticket's pull request is only re
 
 | Without a host change (A) | Needs the host (B) |
 | --- | --- |
-| "Only you can merge": what passes, from `tickets`, with `me_facts` for a protected base | "Ready to merge" and Merge on GitHub as a claim |
+| "Only you can merge": what passes, from `tickets`, with `me_facts` for a protected base | "Ready to merge" as a claim |
 | | Look again, when a head moves or a lift happens; hand checks as Inbox questions |
 | Leaving out what the facts say isn't passing | Holding one back for its coordinator's hold, with its reason and what lifts it; "said ready at" |
 | One line for what can't be checked; the sheet says why, and what is left out | When each pull request was read and saved |

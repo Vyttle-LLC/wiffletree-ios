@@ -1,9 +1,10 @@
 import Foundation
 import Observation
+import SwiftUI
 import WiffletreeKit
 
-/// The shown host's pull requests that only the human can merge, and fetching its snapshot again while the list or Home's
-/// row shows. A check of GitHub that worked sends no event, so without that the pull requests
+/// The shown host's pull requests that only the human can merge, and fetching its snapshot again while the list, Home's
+/// row or a ticket's answer shows. A check of GitHub that worked sends no event, so without that the pull requests
 /// would soon look unchecked. Nothing is fetched while the app isn't in front.
 @MainActor
 @Observable
@@ -18,6 +19,9 @@ final class HumanMerges {
     var isInboxOpen = false { didSet { if isInboxOpen != oldValue { visibilityChanged(opened: isInboxOpen) } } }
     var isListChosen = false { didSet { if isListChosen != oldValue { visibilityChanged(opened: false) } } }
     var isHomeOpen = false { didSet { if isHomeOpen != oldValue { visibilityChanged(opened: isHomeOpen) } } }
+
+    /// The tickets sheets and ticket pages that show: their rows say the host's answers too.
+    private var ticketScreens: Set<UUID> = []
 
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
@@ -39,6 +43,15 @@ final class HumanMerges {
         isActive = false
         isInboxOpen = false
         isHomeOpen = false
+        ticketScreens = []
+        visibilityChanged(opened: false)
+    }
+
+    /// A tickets sheet or a ticket page, by its own id, came or went.
+    func showsTickets(_ shows: Bool, on screen: UUID) {
+        let before = ticketScreens
+        if shows { ticketScreens.insert(screen) } else { ticketScreens.remove(screen) }
+        if ticketScreens != before { visibilityChanged(opened: shows && before.isEmpty) }
     }
 
     var list: HumanMergeList { HumanMergeList(input) }
@@ -79,7 +92,7 @@ final class HumanMerges {
         let titles = (host.snapshot?.tickets ?? []).map { ($0.id, $0.title) }
         let now = now()
         return answer.standing(
-            isConnected: host.isConnected, at: now, titles: Dictionary(titles, uniquingKeysWith: { first, _ in first }),
+            isConnected: host.hasAnswered, at: now, titles: Dictionary(titles, uniquingKeysWith: { first, _ in first }),
             time: Self.time(now: now))
     }
 
@@ -89,7 +102,7 @@ final class HumanMerges {
         let now = now()
         return HumanMergeList.Input(
             snapshot: host.snapshot, asOf: host.snapshotAt, hostName: host.name, isConnected: host.isConnected,
-            isStopped: host.connectionNotice?.isRetrying == false, hasControl: host.level == .control, now: now,
+            hasAnswered: host.hasAnswered, isStopped: host.connectionNotice?.isRetrying == false, hasControl: host.level == .control, now: now,
             time: Self.time(now: now)
         )
     }
@@ -103,11 +116,11 @@ final class HumanMerges {
         }
     }
 
-    /// - Parameter opened: The app came to the front, or the Inbox or Home opened, which fetch at
-    ///   once.
+    /// - Parameter opened: The app came to the front, or the Inbox, Home or a ticket screen opened,
+    ///   which fetch at once.
     private func visibilityChanged(opened: Bool) {
         if opened && isActive { host.refresh() }
-        let isShown = isActive && (isHomeOpen || isInboxOpen && isListChosen)
+        let isShown = isActive && (isHomeOpen || !ticketScreens.isEmpty || isInboxOpen && isListChosen)
         if isShown, refreshing == nil {
             refreshing = Task { [weak self, sleep] in
                 while (try? await sleep(Self.refreshInterval)) != nil, !Task.isCancelled {
@@ -118,5 +131,17 @@ final class HumanMerges {
             refreshing?.cancel()
             refreshing = nil
         }
+    }
+}
+
+/// Says while the view shows that a ticket's answer does.
+struct ShowsTickets: ViewModifier {
+    @Environment(HumanMerges.self) private var merges
+    @State private var id = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { merges.showsTickets(true, on: id) }
+            .onDisappear { merges.showsTickets(false, on: id) }
     }
 }

@@ -216,6 +216,236 @@ struct ReadyCountTests {
     }
 }
 
+/// A host that answers each snapshot only when the test says what with.
+private final class Asked: HostConnection {
+    let events: AsyncStream<HostEvent>
+    let states: AsyncStream<ConnectionState>
+    private let stateSink: AsyncStream<ConnectionState>.Continuation
+    private let waiting = Mutex<[CheckedContinuation<Snapshot, any Error>]>([])
+
+    init() {
+        events = AsyncStream { _ in }
+        (states, stateSink) = AsyncStream.makeStream()
+    }
+
+    var count: Int { waiting.withLock { $0.count } }
+    func connect() { stateSink.yield(.connected(address: HostAddress(host: "studio.local"), level: .control)) }
+    func drop() { stateSink.yield(.waiting(attempt: 1, error: .closed)) }
+
+    /// Answers the request asked first of those that wait; nil fails it.
+    func answer(_ snapshot: Snapshot?) {
+        let first = waiting.withLock { $0.removeFirst() }
+        if let snapshot { first.resume(returning: snapshot) } else { first.resume(throwing: ConnectionError.closed) }
+    }
+
+    func request<Command: HostCommand>(_ command: Command) async throws -> Command.Reply {
+        try await withCheckedThrowingContinuation { continuation in waiting.withLock { $0.append(continuation) } } as! Command.Reply
+    }
+
+    func close() {
+        stateSink.finish()
+        waiting.withLock { waiting in
+            defer { waiting = [] }
+            return waiting
+        }.forEach { $0.resume(throwing: ConnectionError.closed) }
+    }
+}
+
+/// Nothing is ready from before this connection: a hold may have been set while it was down.
+@MainActor
+@Suite(.timeLimit(.minutes(1)))
+struct ReconnectTests {
+    @MainActor
+    private final class Setup {
+        let asked = Asked()
+        let passing = Passing()
+        let host: LiveHost
+        let merges: HumanMerges
+        let ready: Snapshot
+        let held: Snapshot
+
+        init() throws {
+            let (asked, passing) = (asked, passing)
+            host = LiveHost(
+                id: .demo, paired: nil, lastSeen: nil, connect: { asked }, now: { passing.now() }, sleep: passing.sleep)
+            merges = HumanMerges(host: host, now: { passing.now() })
+            ready = try ReadyWorld.snapshot([ReadyWorld.answer(221)], tickets: [ReadyWorld.ticket(221)])
+            held = try ReadyWorld.snapshot([ReadyWorld.answer(221, "held")], tickets: [ReadyWorld.ticket(221)])
+        }
+
+        func connectReady() async throws {
+            asked.connect()
+            try await eventually { self.asked.count == 1 }
+            asked.answer(ready)
+            try await eventually { self.host.inboxCount == 1 }
+        }
+
+        func drop() async throws {
+            asked.drop()
+            try await eventually { !self.host.isConnected }
+        }
+
+        func reconnect() async throws {
+            asked.connect()
+            try await eventually { self.host.isConnected && self.asked.count > 0 }
+        }
+
+        func nothingIsReady(_ location: SourceLocation = #_sourceLocation) {
+            #expect(host.ready.count == 0 && host.inboxCount == 0 && host.needYouCount == 0, sourceLocation: location)
+            #expect(merges.list.rows.isEmpty, sourceLocation: location)
+            let kind = host.snapshot?.tickets.first.flatMap(merges.standing)?.kind
+            #expect(kind != .ready, sourceLocation: location)
+        }
+    }
+
+    @Test func nothingIsReadyUntilTheNewConnectionAnswers() async throws {
+        let setup = try Setup()
+        try await setup.connectReady()
+        try await setup.drop()
+        setup.nothingIsReady()
+        try await setup.reconnect()
+        setup.nothingIsReady()
+        #expect(setup.merges.list.note == "Pull requests not known until Demo Mac answers.")
+        setup.asked.answer(setup.ready)
+        try await eventually { setup.host.inboxCount == 1 }
+        #expect(setup.merges.list.rows.count == 1)
+    }
+
+    /// Dropped, reconnected, the request failed, then answered: the hold set in between never
+    /// shows as ready.
+    @Test func aFailedRequestIsTriedAgainAndAHoldNeverShowsReady() async throws {
+        let setup = try Setup()
+        try await setup.connectReady()
+        try await setup.drop()
+        try await setup.reconnect()
+        let before = setup.passing.asked.count
+        for delay: Duration in [.milliseconds(500), .seconds(1), .seconds(2)] {
+            setup.asked.answer(nil)
+            try await eventually { setup.passing.asked.last == delay }
+            setup.nothingIsReady()
+            #expect(setup.asked.count == 0)
+            setup.passing.pass(minutes: 0)
+            try await eventually { setup.asked.count == 1 }
+            setup.nothingIsReady()
+        }
+        #expect(setup.passing.asked.count == before + 3)
+        setup.asked.answer(setup.held)
+        try await eventually { setup.host.hasAnswered }
+        setup.nothingIsReady()
+        #expect(setup.merges.standing(of: try #require(setup.host.snapshot?.tickets.first))?.kind == .held)
+    }
+
+    /// The answer to a request from before the drop arrives after the reconnect.
+    @Test func anAnswerAskedForBeforeTheDropIsNotThisConnections() async throws {
+        let setup = try Setup()
+        setup.asked.connect()
+        try await eventually { setup.asked.count == 1 }
+        try await setup.drop()
+        try await setup.reconnect()
+        setup.asked.answer(setup.ready)
+        try await eventually { setup.host.snapshot != nil && setup.asked.count == 1 }
+        setup.nothingIsReady()
+        setup.asked.answer(setup.held)
+        try await eventually { setup.host.hasAnswered }
+        setup.nothingIsReady()
+    }
+
+    /// A reconnect asks while the old request is still failing, which must not lose its turn.
+    @Test func aRequestThatFailsLateDoesNotSwallowTheNext() async throws {
+        let setup = try Setup()
+        setup.asked.connect()
+        try await eventually { setup.asked.count == 1 }
+        try await setup.drop()
+        try await setup.reconnect()
+        setup.asked.answer(nil)
+        try await eventually { setup.asked.count == 1 }
+        #expect(setup.passing.asked.isEmpty)
+    }
+
+    @Test func nothingIsTriedAgainWhileDisconnectedOrStopped() async throws {
+        for stops in [false, true] {
+            let setup = try Setup()
+            setup.asked.connect()
+            try await eventually { setup.asked.count == 1 }
+            if stops {
+                setup.asked.answer(nil)
+                try await eventually { setup.passing.asked.count == 1 }
+                setup.host.stop()
+            } else {
+                try await setup.drop()
+                setup.asked.answer(nil)
+            }
+            try await Task.sleep(for: .milliseconds(60))
+            setup.passing.pass(minutes: 0)
+            try await Task.sleep(for: .milliseconds(60))
+            #expect(setup.asked.count == 0)
+            #expect(setup.passing.asked.count == (stops ? 1 : 0))
+        }
+    }
+}
+
+/// The tickets sheet and a ticket's page say the host's answers, which age.
+@MainActor
+@Suite(.serialized, .timeLimit(.minutes(1)))
+struct TicketScreensRefreshTests {
+    @Test(arguments: [true, false])
+    func theSnapshotIsTakenAgainEachMinuteWhileOneShows(sheet: Bool) async throws {
+        let asked = Asked()
+        let host = LiveHost(id: .demo, paired: nil, lastSeen: nil, connect: { asked }, now: { ReadyWorld.now })
+        let passing = Passing()
+        let merges = HumanMerges(host: host, now: { ReadyWorld.now }, sleep: passing.sleep)
+        let snapshot = try ReadyWorld.snapshot([ReadyWorld.answer(221)], tickets: [ReadyWorld.ticket(221)])
+        asked.connect()
+        try await eventually { asked.count == 1 }
+        asked.answer(snapshot)
+        try await eventually { host.hasAnswered }
+        merges.isActive = true
+        try await eventually { asked.count == 1 }
+        asked.answer(snapshot)
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(passing.asked.isEmpty)
+
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let view = Group {
+            if sheet { TicketsSheet(coordinatorID: "s") } else { NavigationStack { TicketDetailView(ticketID: "t221") } }
+        }
+        window.rootViewController = UIHostingController(rootView: view.environment(host).environment(merges))
+        window.makeKeyAndVisible()
+        try await eventually { asked.count == 1 && passing.asked.count == 1 }
+        asked.answer(snapshot)
+        try await Task.sleep(for: .milliseconds(60))
+        passing.pass(minutes: 0)
+        try await eventually { asked.count == 1 }
+        asked.answer(snapshot)
+
+        window.rootViewController = UIViewController()
+        window.isHidden = true
+        try await Task.sleep(for: .milliseconds(300))
+        passing.pass(minutes: 0)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(asked.count == 0)
+    }
+
+    /// A page pushed in the sheet: the last of them to go ends it.
+    @Test func itGoesOnUntilTheLastOneIsGone() async throws {
+        let passing = Passing()
+        let merges = HumanMerges(host: try await ReadyWorld.host(try ReadyWorld.snapshot([])), sleep: passing.sleep)
+        let (sheet, page) = (UUID(), UUID())
+        merges.isActive = true
+        merges.showsTickets(true, on: sheet)
+        merges.showsTickets(true, on: page)
+        try await eventually { passing.asked.count == 1 }
+        merges.showsTickets(false, on: sheet)
+        passing.pass(minutes: 0)
+        try await eventually { passing.asked.count == 2 }
+        merges.showsTickets(false, on: page)
+        passing.pass(minutes: 0)
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(passing.asked.count == 2)
+    }
+}
+
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct HandCheckItemTests {
@@ -357,6 +587,59 @@ struct ReadyViewTests {
         #expect(layouts.filter(\.isTruncated).isEmpty)
     }
 
+    nonisolated static let tones: [(answer: String, review: String, waiver: String?, tone: Tone)] = [
+        ("ready", "passed", nil, .green), ("ready", "passed", "Typo only", .yellow), ("ready", "waived", nil, .yellow),
+        ("ready", "approved_blocked", nil, .yellow), ("held", "passed", nil, .subtle), ("look_again", "passed", nil, .subtle),
+        ("not_said", "passed", nil, .subtle), ("not_yet", "passed", nil, .subtle), ("unknown", "passed", nil, .subtle),
+    ]
+
+    /// Green only for a ready one whose review left nothing open, in the sheet and on the page.
+    @Test(arguments: tones)
+    func onlyAReadyOneThatPassedIsGreen(answer: String, review: String, waiver: String?, tone: Tone) async throws {
+        var row = ReadyWorld.answer(221, answer, project: "p", ["review": review])
+        row["waiver"] = waiver
+        let host = try await ReadyWorld.host(try ReadyWorld.snapshot([row], tickets: [ReadyWorld.ticket(221)]))
+        let ticket = try #require(host.snapshot?.tickets.first)
+        let standing = try #require(HumanMerges(host: host, now: { ReadyWorld.now }).standing(of: ticket))
+        #expect(standing.lineTone == tone)
+        for view in [AnyView(StandingLine(standing: standing)), AnyView(List { StandingSections(standing: standing) })] {
+            let hasGreen = try await drawsGreen(view)
+            #expect(hasGreen == (tone == .green))
+        }
+    }
+
+    @Test func aFinishedOnesTitleIsOnePlainLine() async throws {
+        let row = ReadyWorld.answer(88, "ready", ["title": "Export\u{202e} the\nlog\u{7}"])
+        let host = try await ReadyWorld.host(try ReadyWorld.snapshot([row]))
+        let answer = try #require(host.ready.answers.first)
+        let standing = HumanMerges(host: host, now: { ReadyWorld.now }).standing(answer)
+        let labels = try await spoken(List { ReadyElsewhereRow(answer: answer, standing: standing) }).map(\.label)
+        #expect(labels.contains("Export the log"))
+    }
+
+    /// The Inbox as the app shows it: its segment counts the ready ones, and Answered has a hand
+    /// check's text.
+    @Test func theInboxsSegmentCountsAndAnsweredShowsTheText() async throws {
+        var settled = ReadyWorld.handCheck(text: "does the list open offline?", more: ["unanswered": "withdrawn"])
+        settled["answer"] = "Withdrawn"
+        let host = try await ReadyWorld.host(try ReadyWorld.snapshot(
+            [ReadyWorld.answer(221), ReadyWorld.answer(88, project: "q"), ReadyWorld.answer(300, "held")],
+            attention: [ReadyWorld.publish(), settled]))
+        let merges = HumanMerges(host: host, now: { ReadyWorld.now })
+        let view = InboxTab(terminals: Terminals(deviceID: { nil })).environment(host).environment(merges)
+        var titles: [String?] = []
+        let elements = try await spoken(view) { window in
+            let segments = try #require(Self.first(UISegmentedControl.self, in: window))
+            titles = (0..<segments.numberOfSegments).map(segments.titleForSegment)
+            segments.selectedSegmentIndex = 1
+            segments.sendActions(for: .valueChanged)
+        }
+        #expect(titles == ["Needs you · 3", "Answered"])
+        #expect(elements.contains { $0.label == "Try #90 by hand:" })
+        #expect(elements.filter { $0.label == "The coordinator’s words" }.map(\.value) == ["does the list open offline?"])
+        #expect(!elements.contains { $0.label.contains("ESCAPED") })
+    }
+
     @Test func voiceOverReadsARowsFactsAndWhereItsButtonLeads() async throws {
         let labels = try await spoken(try await rows()).map(\.label)
         #expect(labels.contains("Review passed, checks passed."))
@@ -425,8 +708,39 @@ struct ReadyViewTests {
         return layouts
     }
 
+    private static func first<View: UIView>(_ type: View.Type, in view: UIView) -> View? {
+        view as? View ?? view.subviews.lazy.compactMap { first(type, in: $0) }.first
+    }
+
+    /// Whether any of the view's pixels is nearly the light design's green.
+    private func drawsGreen(_ view: some View) async throws -> Bool {
+        let window = try show(view, width: 375, size: .accessibility1)
+        window.overrideUserInterfaceStyle = .light
+        window.frame.size.height = 600
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(700))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let picture = try #require(image.cgImage)
+        var pixels = [UInt8](repeating: 0, count: picture.width * picture.height * 4)
+        let context = try #require(CGContext(
+            data: &pixels, width: picture.width, height: picture.height, bitsPerComponent: 8, bytesPerRow: picture.width * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(picture, in: CGRect(x: 0, y: 0, width: picture.width, height: picture.height))
+        var (red, green, blue, alpha): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        UIColor(Tidal.green).resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+            .getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        let wanted: [Int] = [red, green, blue].map { Int($0 * 255) }
+        return stride(from: 0, to: pixels.count, by: 4).contains { start in
+            (0..<3).allSatisfy { abs(Int(pixels[start + $0]) - wanted[$0]) <= 8 }
+        }
+    }
+
     /// What VoiceOver finds in the view, in order.
-    private func spoken(_ view: some View) async throws -> [(label: String, value: String, isButton: Bool)] {
+    private func spoken(_ view: some View, after change: (UIWindow) throws -> Void = { _ in }) async throws -> [(label: String, value: String, isButton: Bool)] {
         // SwiftUI makes its accessibility elements only while something reads them.
         let library = try #require(dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW))
         let isEnabled = unsafeBitCast(try #require(dlsym(library, "_AXSAutomationEnabled")), to: (@convention(c) () -> Int32).self)
@@ -439,6 +753,8 @@ struct ReadyViewTests {
             setEnabled(before)
         }
         try await Task.sleep(for: .seconds(1))
+        try change(window)
+        try await Task.sleep(for: .milliseconds(500))
         var found: [(label: String, value: String, isButton: Bool)] = []
         func visit(_ object: NSObject) {
             if object.isAccessibilityElement {

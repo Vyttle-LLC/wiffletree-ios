@@ -34,7 +34,7 @@ Static HTML mockups of the iPhone app, for approval before any UI is built. Open
 
 Pages 10 and 11 are a proposal and nothing in them is built. Their additions are in `mockups/face-id.css`. The mechanism, the threat model and the decisions for Michael are in `control-face-id/design.md` in the project folder. Their text pairs were checked in both variants; the closest is 4.55:1, dark accent on its own tint.
 
-Page 12 is approved, with part A built and part B not, and its additions in `mockups/pull-requests.css`. Part A now shows only what passes (call 23); part B's "Don't merge yet" and "Can't tell now" lists, drawn before that, won't be built. The rule, its wrong cases and the host field are in [pull-requests.md](pull-requests.md). Its text pairs were checked in both variants; the closest is 4.55:1, dark accent on its own tint.
+Page 12 is approved and built, with its additions in `mockups/pull-requests.css`. Both parts show only what passes (call 23). The rule, its wrong cases and the host field are in [pull-requests.md](pull-requests.md). Its text pairs were checked in both variants; the closest is 4.55:1, dark accent on its own tint.
 
 Page 13 is approved, with step 1 built and the rest not, and its additions in `mockups/approval-cards.css`. Its cards are written once in `mockups/approval-cards.js` and drawn at 375 and 393 points and at the default and largest text, by the page's links. The wording's rules, the host field and what is missing are in [approval-cards.md](approval-cards.md). Its text pairs were checked in both variants; the closest is 4.55:1, dark accent on its own tint.
 

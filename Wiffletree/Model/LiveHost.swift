@@ -23,6 +23,10 @@ final class LiveHost: Identifiable {
     @ObservationIgnored private(set) var drafts: DraftStore?
     /// `stop()` ended the connection for good: nothing more is sent to the host.
     @ObservationIgnored private(set) var isStopped = false
+    /// Counts the connections made, so that a snapshot asked for on an earlier one is told apart.
+    private var connections = 0
+    /// Which connection the shown snapshot was asked for on.
+    private var snapshotConnection: Int?
     /// Why the last try failed, until a try connects.
     private(set) var lastFailure: ConnectionError?
 
@@ -39,6 +43,9 @@ final class LiveHost: Identifiable {
     @ObservationIgnored private var watchers: [Task<Void, Never>] = []
     @ObservationIgnored private var refresher: Task<Void, Never>?
     @ObservationIgnored private var wantsSnapshot = false
+    /// Waits to fetch again after a failed fetch.
+    @ObservationIgnored private var retrying: Task<Void, Never>?
+    @ObservationIgnored private var failedFetches = 0
     @ObservationIgnored private var subscribers: [UUID: AsyncStream<HostEvent>.Continuation] = [:]
     @ObservationIgnored private var chats: [String: ProjectChat] = [:]
 
@@ -85,6 +92,9 @@ final class LiveHost: Identifiable {
         if case .connected = state { true } else { false }
     }
 
+    /// Whether the shown snapshot was asked for on the connection that is up now.
+    var hasAnswered: Bool { isConnected && snapshotConnection == connections }
+
     /// What the host lets this iPhone do: as the live connection says, else as last stored.
     var level: AccessLevel {
         if case .connected(_, let level, _) = state { level } else { paired?.level ?? .control }
@@ -101,10 +111,11 @@ final class LiveHost: Identifiable {
     }
 
     /// The pull requests that are ready to merge now. Every list, count and mark of them is of these.
+    /// None is until this connection has answered: a hold may have been set while it was down.
     var ready: ReadyPullRequests {
         _ = expiries
         guard let snapshot else { return .none }
-        return ReadyPullRequests(in: snapshot, isConnected: isConnected, at: now())
+        return ReadyPullRequests(in: snapshot, isConnected: hasAnswered, at: now())
     }
 
     /// What Home's card counts: open Inbox items and ready pull requests, once each.
@@ -182,6 +193,8 @@ final class LiveHost: Identifiable {
         refresher = nil
         expiring?.cancel()
         expiring = nil
+        retrying?.cancel()
+        retrying = nil
         subscribers.values.forEach { $0.finish() }
         subscribers = [:]
         connection.close()
@@ -206,10 +219,11 @@ final class LiveHost: Identifiable {
         self.state = state
         switch state {
         case .connected:
+            connections += 1
+            failedFetches = 0
             lastFailure = nil
             if let stored = reload() { paired = stored }
             seen()
-            watchExpiry()
             refreshSnapshot()
         case .failed(let error):
             lastFailure = error
@@ -241,22 +255,42 @@ final class LiveHost: Identifiable {
     }
 
     /// Fetches the snapshot, once more after the current fetch when another change arrives
-    /// meanwhile, so the newest always lands last.
+    /// meanwhile, so the newest always lands last. One that fails while connected is tried again.
     private func refreshSnapshot() {
         wantsSnapshot = true
+        retrying?.cancel()
+        retrying = nil
         guard refresher == nil else { return }
         let connection = connection
         refresher = Task { [weak self] in
             while let self, self.wantsSnapshot, !Task.isCancelled {
                 self.wantsSnapshot = false
                 let asked = self.now()
-                guard let snapshot = try? await connection.request(SnapshotCommand()), !Task.isCancelled else { break }
+                let askedOn = self.connections
+                let answer = try? await connection.request(SnapshotCommand())
+                guard !Task.isCancelled else { break }
+                guard let snapshot = answer else {
+                    if !self.wantsSnapshot { self.retryLater() }
+                    continue
+                }
+                self.failedFetches = 0
                 self.snapshotAt = asked
+                self.snapshotConnection = askedOn
                 self.snapshot = snapshot.withoutClosedProjects()
                 self.watchExpiry()
             }
             // A cancelled fetch's slot may already hold the next connection's.
             if !Task.isCancelled { self?.refresher = nil }
+        }
+    }
+
+    /// Without a connection there is nothing to ask, and the next one asks.
+    private func retryLater() {
+        guard isConnected else { return }
+        failedFetches += 1
+        retrying = Task { [weak self, sleep, delay = Backoff().delay(after: failedFetches)] in
+            guard (try? await sleep(delay)) != nil, !Task.isCancelled else { return }
+            self?.refresh()
         }
     }
 

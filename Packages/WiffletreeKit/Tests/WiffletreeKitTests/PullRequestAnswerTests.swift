@@ -38,6 +38,7 @@ private struct Answered {
     var unwatched: Any? = [String: Int]()
     var owned = 0
     var isConnected = true
+    var hasAnswered = true
     var now = Answered.now
 
     func snapshot() throws -> Snapshot {
@@ -56,7 +57,8 @@ private struct Answered {
 
     func list() throws -> HumanMergeList {
         HumanMergeList(.init(
-            snapshot: try snapshot(), asOf: now, hostName: "Studio Mac", isConnected: isConnected, hasControl: true, now: now, time: time))
+            snapshot: try snapshot(), asOf: now, hostName: "Studio Mac", isConnected: isConnected, hasAnswered: hasAnswered,
+            hasControl: true, now: now, time: time))
     }
 
     func ready() throws -> ReadyPullRequests { ReadyPullRequests(in: try snapshot(), isConnected: isConnected, at: now) }
@@ -306,6 +308,20 @@ struct HostVersionTests {
 }
 
 struct UncheckedAnswerTests {
+    /// A snapshot from before this connection calls none ready.
+    @Test func noneShowsUntilThisConnectionHasAnswered() throws {
+        let list = try Answered(hasAnswered: false).list()
+        #expect(list.rows.isEmpty)
+        #expect(list.note == "Pull requests not known until Studio Mac answers." && list.home == list.note)
+        #expect(list.leftOut.first?.lines == ["Studio Mac hasn't answered yet, so none are shown."])
+    }
+
+    /// Part A, which calls none ready, stays as it was.
+    @Test func anOlderHostsListDoesNotWait() throws {
+        let list = try Answered(answers: nil, tickets: [Answered.ticket(221)], hasAnswered: false).list()
+        #expect(list.rows.map(\.number) == [221] && list.note == nil)
+    }
+
     @Test(arguments: ["held", "look_again"])
     func aHoldThatWasNotReadSaysNothing(answer: String) throws {
         let list = try Answered(answers: [Answered.row(221, ["answer": answer, "read_at": nil])]).list()
@@ -384,10 +400,23 @@ struct TicketMarkTests {
         let standing = try Answered(answers: [row], tickets: [Answered.ticket(222)]).standing()
         #expect(standing.line == "Held: Both change the lock")
         #expect(standing.said == "Coordinator, 9:20, for commit 4be19c0")
-        #expect(standing.lifts == [
+        #expect(standing.lifts.map(\.words) == [
             "o/tidepool#221 merges", "A re-check of “Show thresholds” passes, with commit 4be19c0",
             "Something this version of the app doesn't know", "Your hand check: open it offline",
         ])
+    }
+
+    @Test func liftsWithTheSameWordsAreToldApart() throws {
+        let row = Answered.row(218, ["answer": "held", "lifts": [["moon": 1], ["sun": 2], ["moon": 1]]])
+        let lifts = try Answered(answers: [row]).standing().lifts
+        #expect(lifts.count == 3 && Set(lifts.map(\.words)).count == 1 && Set(lifts.map(\.id)).count == 3)
+    }
+
+    @Test(arguments: [("held", "Was: held, an earlier why"), ("ready", "Was: given the go-ahead, before this, an earlier why"), ("new", nil)]
+        as [(String, String?)])
+    func anEarlierWordIsShownOnlyAsBefore(kind: String, words: String?) throws {
+        let row = Answered.row(221, ["answer": "look_again", "was": ["kind": kind, "reason": "an earlier why"]])
+        #expect(try Answered(answers: [row]).standing().was == words)
     }
 
     nonisolated static let standings: [(answer: String, line: String)] = [

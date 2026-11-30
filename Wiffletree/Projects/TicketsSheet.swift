@@ -89,6 +89,7 @@ struct TicketsSheet: View {
                 if case .ticket(let id) = route { TicketDetailView(ticketID: id) }
             }
         }
+        .modifier(ShowsTickets())
         // Leading to the Inbox from a ticket closes the sheet first.
         .environment(\.showSection, ShowSectionAction { [dismiss, showSection] section in
             dismiss()
@@ -211,7 +212,7 @@ struct StandingLine: View {
     var body: some View {
         Text(verbatim: standing.line)
             .font(.footnote)
-            .foregroundStyle(standing.kind == .ready ? Tidal.green : Tidal.subtle)
+            .foregroundStyle(standing.lineTone.color)
     }
 }
 
@@ -224,7 +225,7 @@ struct ReadyElsewhereRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: answer.title).foregroundStyle(Tidal.text)
+            Text(verbatim: answer.plainTitle).foregroundStyle(Tidal.text)
             NeedsYouMark(text: "Needs you")
             if let url = answer.githubURL {
                 Button { openURL(url) } label: {

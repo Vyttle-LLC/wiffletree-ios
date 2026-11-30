@@ -36,7 +36,7 @@ struct HostShell: View {
     }
 }
 
-/// Gives the tabs the host's "Only you can merge", and tells it what shows.
+/// Gives the tabs the host's pull requests that only the human can merge, and tells it what shows.
 struct WithHumanMerges: ViewModifier {
     let host: LiveHost
     let isInboxOpen: Bool

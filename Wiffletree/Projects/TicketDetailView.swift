@@ -18,6 +18,7 @@ struct TicketDetailView: View {
             }
         }
         .background(Tidal.base)
+        .modifier(ShowsTickets())
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -128,22 +129,21 @@ struct StandingSections: View {
         }
         if !standing.lifts.isEmpty {
             Section("What lifts it") {
-                ForEach(standing.lifts, id: \.self) { Text(verbatim: $0) }
+                ForEach(standing.lifts) { Text(verbatim: $0.words) }
             }
         }
     }
 
     private var tone: Tone {
         switch standing.kind {
-        case .ready: .green
         case .held, .lookAgain: .yellow
-        case .notSaid, .notYet, .unknown: .subtle
+        case .ready, .notSaid, .notYet, .unknown: standing.lineTone
         }
     }
 
     private var systemImage: String {
         switch standing.kind {
-        case .ready: "checkmark"
+        case .ready: standing.reviewPassed ? "checkmark" : "exclamationmark.triangle"
         case .held: "lock"
         case .lookAgain: "exclamationmark.triangle"
         case .notSaid, .notYet, .unknown: "questionmark.circle"

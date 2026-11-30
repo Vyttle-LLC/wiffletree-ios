@@ -36,7 +36,14 @@ public struct PullRequestAnswer: Sendable {
 
     /// The words of a mark that looks again: only what was said before.
     public struct SaidBefore: Decodable, Equatable, Sendable {
-        public let kind: String
+        public struct Kind: OpenValue {
+            public let rawValue: String
+            public init(rawValue: String) { self.rawValue = rawValue }
+            public static let ready = Self(rawValue: "ready")
+            public static let held = Self(rawValue: "held")
+        }
+
+        public let kind: Kind
         public let reason: String?
     }
 
@@ -158,6 +165,9 @@ extension PullRequestAnswer {
         answer == .unknown || (answer != .held && answer != .lookAgain && read != .fresh)
     }
 
+    /// The title as one line of plain text.
+    public var plainTitle: String { title.plainLine }
+
     /// Its page on github.com, as the host built it.
     public var githubURL: URL? { url.flatMap { URL(gitHubPage: $0, of: number) } }
 
@@ -211,8 +221,16 @@ extension PullRequestAnswer {
     /// How the ticket's row and its page word the answer. Only a ready one's has the words "ready"
     /// and "merge" of this app; agents' words are apart, in `reason`, `lifts` and `was`.
     public struct Standing: Equatable, Sendable {
+        /// Told apart by its place: two may have the same words.
+        public struct Lift: Equatable, Identifiable, Sendable {
+            public let id: Int
+            public let words: String
+        }
+
         public enum Kind: Sendable { case ready, held, lookAgain, notSaid, notYet, unknown }
         public let kind: Kind
+        /// The review of a ready one left nothing open.
+        public let reviewPassed: Bool
         /// Such as "Held".
         public let word: String
         /// What the row says after the word, as one line of plain text.
@@ -222,7 +240,7 @@ extension PullRequestAnswer {
         /// What was said before, for a mark that looks again.
         public let was: String?
         /// What lifts a hold.
-        public let lifts: [String]
+        public let lifts: [Lift]
 
         /// The row's third line, such as "Held: waiting for #221" or "Ready to merge · waived".
         public let line: String
@@ -232,12 +250,12 @@ extension PullRequestAnswer {
     public func standing(isConnected: Bool, at now: Date, titles: [String: String], time: (Date) -> String) -> Standing {
         func standing(
             _ kind: Standing.Kind, _ word: String, line: String? = nil, reason: String? = nil, said: String? = nil, was: String? = nil,
-            lifts: [String] = []
+            lifts: [Standing.Lift] = []
         ) -> Standing {
             let plain = reason.map(\.plainLine) ?? ""
             let reason = plain.isEmpty ? nil : plain.isolated
             return Standing(
-                kind: kind, word: word, reason: reason, said: said, was: was, lifts: lifts,
+                kind: kind, reviewPassed: reviewPassed, word: word, reason: reason, said: said, was: was, lifts: lifts,
                 line: line ?? reason.map { "\(word): \($0)" } ?? word)
         }
         let commit = shortHead.isEmpty ? "" : ", for commit \(shortHead)"
@@ -248,7 +266,11 @@ extension PullRequestAnswer {
         case .lookAgain:
             let words = was.flatMap { was in
                 let before = was.reason?.plainLine ?? ""
-                let kind = was.kind == "held" ? "held" : was.kind == "ready" ? "given the go-ahead, before this" : nil
+                let kind: String? = switch was.kind {
+                case .held: "held"
+                case .ready: "given the go-ahead, before this"
+                default: nil
+                }
                 return kind.map { before.isEmpty ? "Was: \($0)" : "Was: \($0), \(before.isolated)" }
             }
             return standing(.lookAgain, "Look again", reason: reason, was: words)
@@ -263,7 +285,7 @@ extension PullRequestAnswer {
         }
     }
 
-    private func liftWords(_ titles: [String: String]) -> [String] {
+    private func liftWords(_ titles: [String: String]) -> [Standing.Lift] {
         let words = lifts.map { lift in
             switch lift {
             case .merged(let name): "\(name.plainLine.isolated) merges"
@@ -274,7 +296,7 @@ extension PullRequestAnswer {
             }
         }
         let check = handCheck.map { "Your hand check: \($0.plainLine.isolated)" }
-        return words + [check].compactMap(\.self)
+        return (words + [check].compactMap(\.self)).enumerated().map { Standing.Lift(id: $0, words: $1) }
     }
 }
 

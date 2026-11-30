@@ -148,6 +148,11 @@ extension Ticket.StatusRole {
     }
 }
 
+extension PullRequestAnswer.Standing {
+    /// Green only for a ready one whose review left nothing open.
+    var lineTone: Tone { kind != .ready ? .subtle : reviewPassed ? .green : .yellow }
+}
+
 extension Session {
     /// The agent's state in words, with its glyph and tone.
     var statusLabel: (text: String, systemImage: String, tone: Tone) {
@@ -184,5 +189,4 @@ extension String {
     }
 
     var uppercasedFirst: String { prefix(1).uppercased() + dropFirst() }
-    var lowercasedFirst: String { prefix(1).lowercased() + dropFirst() }
 }

@@ -13,6 +13,8 @@ public struct HumanMergeList: Equatable, Sendable {
         public var asOf: Date?
         public var hostName: String
         public var isConnected: Bool
+        /// Whether the snapshot was asked for on this connection. None is ready from an earlier one.
+        public var hasAnswered: Bool
         /// The connection stopped for good, which the Inbox's banner says as "Not connected"
         /// before the first snapshot.
         public var isStopped: Bool
@@ -23,13 +25,15 @@ public struct HumanMergeList: Equatable, Sendable {
         public var time: @Sendable (Date) -> String
 
         public init(
-            snapshot: Snapshot?, asOf: Date?, hostName: String, isConnected: Bool, isStopped: Bool = false, hasControl: Bool,
+            snapshot: Snapshot?, asOf: Date?, hostName: String, isConnected: Bool, hasAnswered: Bool = true,
+            isStopped: Bool = false, hasControl: Bool,
             now: Date, time: @escaping @Sendable (Date) -> String
         ) {
             self.snapshot = snapshot
             self.asOf = asOf
             self.hostName = hostName
             self.isConnected = isConnected
+            self.hasAnswered = hasAnswered
             self.isStopped = isStopped
             self.hasControl = hasControl
             self.now = now
@@ -89,7 +93,7 @@ public struct HumanMergeList: Equatable, Sendable {
 
     public init(_ input: Input) {
         guard let snapshot = input.snapshot else {
-            let line = "Pull requests not known until \(input.hostName) answers."
+            let line = Self.notKnown(input)
             rows = []
             title = Self.unansweredTitle
             isAnswered = false
@@ -97,7 +101,7 @@ public struct HumanMergeList: Equatable, Sendable {
             home = line
             // An empty snapshot gives the sheet's words with no count or name.
             leftOut = [
-                Self.notCheckedNow(["\(input.hostName) hasn't answered yet, so none are shown."]), Self.shown(on: input.hostName),
+                Self.notCheckedNow([Self.notAnswered(input)]), Self.shown(on: input.hostName),
                 Builder(input, Snapshot(projects: [], sessions: [], attention: [], tickets: [])).leftOutSection,
             ]
             return
@@ -105,14 +109,15 @@ public struct HumanMergeList: Equatable, Sendable {
         let builder = Builder(input, snapshot)
         isAnswered = snapshot.pullRequestAnswers != nil
         title = isAnswered ? "Ready to merge" : Self.unansweredTitle
-        let rows = input.isConnected ? builder.rows : []
-        let unchecked = input.isConnected ? builder.uncheckedLine : nil
+        let waits = isAnswered && input.isConnected && !input.hasAnswered
+        let rows = input.isConnected && !waits ? builder.rows : []
+        let unchecked = waits ? Self.notKnown(input) : input.isConnected ? builder.uncheckedLine : nil
         self.rows = rows
         note = input.isConnected ? unchecked ?? (rows.isEmpty ? "No pull request to show." : nil) : nil
         home = rows.isEmpty || isAnswered
             ? (input.isConnected ? unchecked : "Pull requests not checked: not connected.")
             : "\(rows.count) only you can merge"
-        let reasons = input.isConnected
+        let reasons = waits ? [Self.notAnswered(input)] : input.isConnected
             ? builder.uncheckedReasons : ["This iPhone isn't connected to \(input.hostName), so none are shown."]
         leftOut = (reasons.isEmpty ? [] : [Self.notCheckedNow(reasons)])
             + [isAnswered ? Self.shownAsReady(by: input.hostName) : Self.shown(on: input.hostName), builder.leftOutSection]
@@ -140,6 +145,10 @@ public struct HumanMergeList: Equatable, Sendable {
         default: "\(minutes / (24 * 60)) days ago"
         }
     }
+
+    private static func notKnown(_ input: Input) -> String { "Pull requests not known until \(input.hostName) answers." }
+
+    private static func notAnswered(_ input: Input) -> String { "\(input.hostName) hasn't answered yet, so none are shown." }
 
     private static func notCheckedNow(_ reasons: [String]) -> Section {
         Section(title: "Not checked now", lines: reasons)
@@ -298,7 +307,7 @@ private struct Builder {
         let url = answer.githubURL
         let review = answer.reviewWords
         return HumanMergeList.Row(
-            id: answer.ticketID, projectID: answer.projectID, number: answer.number, title: answer.title.plainLine,
+            id: answer.ticketID, projectID: answer.projectID, number: answer.number, title: answer.plainTitle,
             place: "\(project) · \(answer.name) into \(answer.base.plainLine.isolated)",
             facts: url == nil ? "\(review) It has no GitHub address yet, so it can't be opened here." : review,
             tone: answer.reviewPassed ? .good : .caution, said: answer.saidWords(at: input.now, time: input.time),
@@ -351,7 +360,6 @@ private struct Builder {
     /// not read lately, or the host couldn't work the answer out.
     private struct Unread {
         let name: String
-        let answer: PullRequestAnswer
         let read: PullRequestAnswer.Read
     }
 
@@ -361,7 +369,7 @@ private struct Builder {
             let read = answer.read(at: input.now)
             let repository = repository(of: answer)
             guard answer.isUnknown(read), repository.map({ !unchecked.contains($0.id) }) ?? true else { return nil }
-            return Unread(name: repository?.name ?? answer.repositoryName ?? "a repository", answer: answer, read: read)
+            return Unread(name: repository?.name ?? answer.repositoryName ?? "a repository", read: read)
         }
     }
 

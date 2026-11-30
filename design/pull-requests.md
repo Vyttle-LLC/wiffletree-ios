@@ -1,8 +1,8 @@
 # Pull requests waiting for you
 
-Approved by Michael, both parts. Part A is built: the rule is `HumanMergeList` and `PullRequestFacts` in WiffletreeKit. Part B is not. The screens are [page 12](mockups/pull-requests.html). Facts about the host were read in Vyttle-LLC/wiffletree at `8387168a`.
+Approved by Michael, both parts, and built. Part A's rule is `HumanMergeList` and `PullRequestFacts` in WiffletreeKit, for a host that doesn't send its answers (v0.26.0 and older). Part B's is `PullRequestAnswer` and `ReadyPullRequests`, for one that does; see [what part B shows](#what-part-b-shows). The screens are [page 12](mockups/pull-requests.html). Facts about the host were read in Vyttle-LLC/wiffletree at `8387168a`.
 
-After using part A, Michael turned down its "Don't merge yet" section: it showed a pull request and said it wasn't ready. Their choice, "Show what passes", is [what part A shows](#what-part-a-shows) now. It holds for part B's Inbox too, which will show only what the host answers ready.
+After using part A, Michael turned down its "Don't merge yet" section: it showed a pull request and said it wasn't ready. Their choice, "Show what passes", is [what part A shows](#what-part-a-shows) now. It holds for part B's Inbox too, which shows only what the host answers ready.
 
 ## The answer
 
@@ -36,6 +36,17 @@ Its card has the title, where it is, "Review passed, checks passed.", Ask coordi
 - **Home** has "2 only you can merge" while there are rows. With none, it has the list's line when something can't be checked, and otherwise no row. Because the rows go by the last check, the phone fetches the snapshot while Home shows too.
 - **"What this list leaves out"**, under the list, always opens a sheet: the rules above, what is left out, and why a check can't be used. It names no pull request as waiting. A failed check's answer is shown as plain text, never as markup.
 
+## What part B shows
+
+The contract is "Marks and answers" in the host's `docs/host-protocol.md`. A list in the snapshot, even an empty or unreadable one, is part B's; part A's list is never shown beside it.
+
+- **The Inbox's "Ready to merge"** has a row only for `answer: ready` with a review that can be ready (`passed`, `waived` or `approved_blocked`), whose own `read_at` is under 10 minutes old and no more than a minute ahead of the phone's clock, while the phone is connected. There is no row, section or count for any other answer, and no "none found". With none it says "No pull request to show."
+- **A row** has the title, the repository and number, the review, "Coordinator said ready at 9:20" and "Open on GitHub", which is never "Merge": nothing merges from the phone. A waived review, or a blocked one you approved publishing, is in yellow with its open findings. The host's `url` opens only when it is that pull request's page on github.com; otherwise there is no button. "Opened 9:38" is only a note, kept while the app runs.
+- **Counting** takes the same rows everywhere: the Inbox badge, Home's Need you card, the project's badge and the ticket's "needs you" mark. When a row's read grows too old, all of them drop it at once. A ready one of a finished ticket that isn't in the snapshot has its own row under done, from the host's list. Home's quiet row has only what can't be checked.
+- **What can't be checked** keeps the lines below. A repository whose check works can still have a pull request that wasn't read: then it is "Some pull requests not checked since 9:24.", whose sheet says why by repository, without naming or counting one. A hold or a look that wasn't read says nothing: neither can be ready.
+- **The tickets sheet and Ticket detail** say a ticket's own answer: Ready to merge, Held with its reason and what lifts it, Look again with what changed and what was said before, Not said, Not yet, or Not checked now. Only a ready one has the words "ready" and "merge". The host's reason for not yet or unknown isn't shown, since it may have them.
+- **A hand check** is drawn from the item's `hand_check`, never from its `prompt`, in the Inbox, its Answered list and Home. Its text is the coordinator's, in the marked block agents' words have. The card says that dismissing it makes the coordinator look again too. One that leaves the Inbox may have been withdrawn, so it isn't called answered.
+
 ## Stale or unknown
 
 A repository's pull requests are not shown while it can't be checked. One line says so for all such repositories:
@@ -61,9 +72,9 @@ The time is the oldest of their last checks that worked. When any of them has no
 
 **The check time is the repository's.** It never stands on a row and never makes anything ready. A fresh check doesn't prove a fresh read, and the sheet says so. Times compare the host's clock with the phone's, and two clocks are rarely the same to the second, so a check up to a minute ahead counts as just now.
 
-In part B, ready is taken away, with Merge and its place in the Inbox and the badge, whenever a pull request's own read isn't fresh.
+In part B, ready is taken away, with its place in the Inbox and the badge, whenever a pull request's own read isn't fresh.
 
-**"None found" speaks only for what is watched now.** The host never removes a repository's `PullRequestCheck`, so one it stopped watching keeps an ever older record, and `watched` means only "is on github.com". Such a record is ignored, in both parts. A ticket is watched while its coordinator isn't archived and it is open, or it is finished with its saved pull request open. Part A knows only the snapshot's tickets and sessions, so it never says what is watched. In part B the host sends it: `pull_request_reads` needs a companion list of the branches watched now, so that a missing read means unknown. An unwatched **repository's** old record means nothing, but an unwatched **ticket** is not proof of none: a finished ticket leaves the watch when its saved pull request is closed, or was never saved, and the host never reads it again. Every finished ticket of an open project, except those whose saved pull request is merged or is open and so watched, is counted as no longer checked; part A can count so only those in the snapshot, and counts the rest as not read. Many never had a pull request; the count doesn't claim that they do. A repository watched now with no check record counts as unknown.
+**"None found" isn't built.** With only ready ones shown, one that isn't ready would take "none found" away, and so tell of itself. What it would have needed: the host never removes a repository's `PullRequestCheck`, so one it stopped watching keeps an ever older record, and `watched` means only "is on github.com". Such a record is ignored, in both parts. A ticket is watched while its coordinator isn't archived and it is open, or it is finished with its saved pull request open. Part A knows only the snapshot's tickets and sessions, so it never says what is watched. In part B the host sends it: `pull_request_reads` needs a companion list of the branches watched now, so that a missing read means unknown. An unwatched **repository's** old record means nothing, but an unwatched **ticket** is not proof of none: a finished ticket leaves the watch when its saved pull request is closed, or was never saved, and the host never reads it again. Every finished ticket of an open project, except those whose saved pull request is merged or is open and so watched, is counted as no longer checked; part A can count so only those in the snapshot, and counts the rest as not read. Many never had a pull request; the count doesn't claim that they do. A repository watched now with no check record counts as unknown.
 
 ## What the host already has
 
@@ -243,4 +254,4 @@ Two holes to close in the host: an **accepted** ticket's pull request is only re
 
 Part A gives no "needs you" mark or badge, on purpose: they would say "act now" about a pull request nobody has called ready. If you want a nudge before step 2, the quiet Home row is it.
 
-A view-only phone shows everything but Ask coordinator.
+A view-only phone shows everything but Ask coordinator, and answers no hand check.

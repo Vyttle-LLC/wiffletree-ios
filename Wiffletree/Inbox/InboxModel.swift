@@ -23,6 +23,8 @@ final class InboxModel {
             case answered(String)
             /// Gone from the Inbox while this iPhone watched, so answered on the Mac.
             case elsewhere
+            /// A hand check its coordinator's mark no longer waits for.
+            case withdrawn
             /// An answer or a dismissal was sent here, its reply lost, and the item is now decided:
             /// by it, or on the Mac.
             case alreadyAnswered
@@ -48,9 +50,11 @@ final class InboxModel {
             case .approved: "approved"
             case .denied: "denied"
             case .dismissed: "dismissed, not answered"
+            case .withdrawn: "withdrawn, not answered"
             case .answered(let answer): "answered “\(answer)”"
-            case .elsewhere: "answered on the Mac"
-            case .alreadyAnswered: "answered"
+            // The host also withdraws a hand check by itself, and a snapshot doesn't say which.
+            case .elsewhere: item.handCheck == nil ? "answered on the Mac" : "answered on the Mac or withdrawn"
+            case .alreadyAnswered: item.handCheck == nil ? "answered" : "answered or withdrawn"
             }
         }
     }
@@ -269,6 +273,11 @@ final class InboxModel {
     }
 
     private static func outcome(of answer: String, for item: InboxItem) -> Decided.Outcome {
+        switch item.handCheck?.unanswered {
+        case HandCheck.Unanswered.dismissed?: return .dismissed
+        case HandCheck.Unanswered.withdrawn?: return .withdrawn
+        default: break
+        }
         if answer == dismissedAnswer { return .dismissed }
         if item.isQuestion { return .answered(answer) }
         return answer == approved ? .approved : .denied

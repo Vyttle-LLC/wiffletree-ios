@@ -46,6 +46,7 @@ struct PinnedTicketsLine: View {
 /// ticket's detail inside the sheet. It follows the snapshot while open.
 struct TicketsSheet: View {
     @Environment(LiveHost.self) private var host
+    @Environment(HumanMerges.self) private var merges
     @Environment(\.dismiss) private var dismiss
     @Environment(\.showSection) private var showSection
     let coordinatorID: String
@@ -53,11 +54,11 @@ struct TicketsSheet: View {
 
     var body: some View {
         NavigationStack {
-            let table = host.snapshot?.ticketTable(of: coordinatorID)
+            let table = host.snapshot?.ticketTable(of: coordinatorID, ready: host.ready)
             TidalList {
                 if let table {
                     Section {
-                        ForEach(table.inProgress) { TicketRow(ticket: $0, needsYou: table.needsYou($0)) }
+                        ForEach(table.inProgress) { row($0, in: table) }
                         if table.doneCount > 0 && !isShowingDone {
                             doneToggle(table)
                         }
@@ -66,12 +67,13 @@ struct TicketsSheet: View {
                     }
                     if table.doneCount > 0 && isShowingDone {
                         Section {
-                            ForEach(table.done) { TicketRow(ticket: $0, needsYou: table.needsYou($0)) }
+                            ForEach(table.readyElsewhere, id: \.ticketID) { ReadyElsewhereRow(answer: $0, standing: merges.standing($0)) }
+                            ForEach(table.done) { row($0, in: table) }
                         } header: {
                             doneToggle(table)
                         } footer: {
-                            if table.done.count < table.doneCount {
-                                Text("\(table.doneCount - table.done.count) more in the archive on the Mac.")
+                            if table.archivedCount > 0 {
+                                Text("\(table.archivedCount) more in the archive on the Mac.")
                             }
                         }
                     }
@@ -95,6 +97,10 @@ struct TicketsSheet: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Tidal.base)
+    }
+
+    private func row(_ ticket: Ticket, in table: TicketTable) -> TicketRow {
+        TicketRow(ticket: ticket, needsYou: table.needsYou(ticket), standing: merges.standing(of: ticket))
     }
 
     /// "› 4 done", which unfolds the done tickets, saying when one of them needs you.
@@ -148,12 +154,13 @@ struct TicketsHeader: View {
 }
 
 /// One ticket: its title, then its status word in its colour and its pull request, one under the
-/// other at the accessibility sizes.
+/// other at the accessibility sizes, then the host's answer about the pull request.
 struct TicketRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.openURL) private var openURL
     let ticket: Ticket
     let needsYou: Bool
+    var standing: PullRequestAnswer.Standing?
 
     var body: some View {
         NavigationLink(value: ProjectRoute.ticket(id: ticket.id)) {
@@ -169,6 +176,7 @@ struct TicketRow: View {
                     pullRequest
                 }
                 .font(.subheadline)
+                if let standing { StandingLine(standing: standing) }
             }
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -193,6 +201,46 @@ struct TicketRow: View {
         } else {
             Text(ticket.pullRequestLabel).foregroundStyle(Tidal.subtle)
         }
+    }
+}
+
+/// Why a pull request is or isn't ready, under its ticket's row.
+struct StandingLine: View {
+    let standing: PullRequestAnswer.Standing
+
+    var body: some View {
+        Text(verbatim: standing.line)
+            .font(.footnote)
+            .foregroundStyle(standing.kind == .ready ? Tidal.green : Tidal.subtle)
+    }
+}
+
+/// A finished ticket the snapshot leaves out, whose pull request is ready to merge. It has no page
+/// of its own here.
+struct ReadyElsewhereRow: View {
+    @Environment(\.openURL) private var openURL
+    let answer: PullRequestAnswer
+    let standing: PullRequestAnswer.Standing
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(verbatim: answer.title).foregroundStyle(Tidal.text)
+            NeedsYouMark(text: "Needs you")
+            if let url = answer.githubURL {
+                Button { openURL(url) } label: {
+                    Text("\(Text(verbatim: "#\(answer.number) open").underline()) \(Text("↗").font(.caption))")
+                        .foregroundStyle(Tidal.blue)
+                }
+                .font(.subheadline)
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Pull request #\(answer.number)")
+                .accessibilityHint("Opens GitHub")
+            } else {
+                Text(verbatim: "#\(answer.number) open").font(.subheadline).foregroundStyle(Tidal.subtle)
+            }
+            StandingLine(standing: standing)
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

@@ -2,13 +2,15 @@ import Foundation
 import Observation
 import WiffletreeKit
 
-/// The shown host's "Only you can merge", and fetching its snapshot again while the list or Home's
+/// The shown host's pull requests that only the human can merge, and fetching its snapshot again while the list or Home's
 /// row shows. A check of GitHub that worked sends no event, so without that the pull requests
 /// would soon look unchecked. Nothing is fetched while the app isn't in front.
 @MainActor
 @Observable
 final class HumanMerges {
-    var host: LiveHost
+    var host: LiveHost { didSet { opened = [:] } }
+    /// When a row's page was opened, by its key. It changes nothing but the row's note.
+    private var opened: [String: Date] = [:]
 
     /// Whether the app is in front, the Inbox is the tab shown, the list is the half of it that
     /// is chosen, and Home is what shows.
@@ -55,7 +57,35 @@ final class HumanMerges {
         return true
     }
 
+    func noteOpened(_ row: HumanMergeList.Row) { opened[Self.key(row)] = now() }
+
+    /// "Opened 9:38", once the row's page was opened.
+    func openedText(_ row: HumanMergeList.Row) -> String? {
+        opened[Self.key(row)].map { "Opened \(Self.time(now: now())($0))" }
+    }
+
+    private static func key(_ row: HumanMergeList.Row) -> String { "\(row.id)#\(row.number)" }
+
+    /// How the host's answer about the ticket's pull request stands; nil when it gives none.
+    func standing(of ticket: Ticket) -> PullRequestAnswer.Standing? {
+        _ = host.ready
+        guard let snapshot = host.snapshot, let answer = snapshot.answer(of: ticket.id, number: ticket.pullRequest?.number) else {
+            return nil
+        }
+        return standing(answer)
+    }
+
+    func standing(_ answer: PullRequestAnswer) -> PullRequestAnswer.Standing {
+        let titles = (host.snapshot?.tickets ?? []).map { ($0.id, $0.title) }
+        let now = now()
+        return answer.standing(
+            isConnected: host.isConnected, at: now, titles: Dictionary(titles, uniquingKeysWith: { first, _ in first }),
+            time: Self.time(now: now))
+    }
+
     private var input: HumanMergeList.Input {
+        // Its rows change when one's read grows too old, as the badges do.
+        _ = host.ready
         let now = now()
         return HumanMergeList.Input(
             snapshot: host.snapshot, asOf: host.snapshotAt, hostName: host.name, isConnected: host.isConnected,

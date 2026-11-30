@@ -34,18 +34,25 @@ public struct Snapshot: Decodable, Sendable {
     public let meFacts: [String: MeFacts]?
     /// When each repository was last checked on GitHub. Nil from an older host, which doesn't say.
     public let pullRequestChecks: [PullRequestCheck]?
+    /// The open pull requests only the human can merge, each with the host's answer. Nil from a
+    /// host before v0.27.0; a list that can't be read is empty, so it never passes for one.
+    public let pullRequestAnswers: [PullRequestAnswer]?
+    /// By project, how many finished tickets the host no longer checks. Nil from an older host.
+    public let pullRequestsUnwatched: [String: Int]?
     /// Notes about the whole workspace. The host sends a device those it lists in its `Hello`.
     public let workspaceNotes: [WorkspaceNote]
 
     private enum CodingKeys: String, CodingKey {
         case projects, spaces, sessions, runtimes, attention, tickets, repositories, ticketsOwned, meFacts, pullRequestChecks,
-             workspaceNotes
+             pullRequestAnswers, pullRequestsUnwatched, workspaceNotes
     }
 
     public init(
         projects: [Project], spaces: [Space] = [], sessions: [Session], runtimes: [SessionRuntime] = [],
         attention: [Attention], tickets: [Ticket], repositories: [Repository] = [], ticketsOwned: [String: Int]? = nil,
-        meFacts: [String: MeFacts]? = nil, pullRequestChecks: [PullRequestCheck]? = nil, workspaceNotes: [WorkspaceNote] = []
+        meFacts: [String: MeFacts]? = nil, pullRequestChecks: [PullRequestCheck]? = nil,
+        pullRequestAnswers: [PullRequestAnswer]? = nil, pullRequestsUnwatched: [String: Int]? = nil,
+        workspaceNotes: [WorkspaceNote] = []
     ) {
         self.workspaceNotes = workspaceNotes
         self.projects = projects
@@ -58,6 +65,8 @@ public struct Snapshot: Decodable, Sendable {
         self.ticketsOwned = ticketsOwned
         self.meFacts = meFacts
         self.pullRequestChecks = pullRequestChecks
+        self.pullRequestAnswers = pullRequestAnswers
+        self.pullRequestsUnwatched = pullRequestsUnwatched
     }
 
     public init(from decoder: any Decoder) throws {
@@ -72,6 +81,8 @@ public struct Snapshot: Decodable, Sendable {
         ticketsOwned = try container.decodeIfPresent([String: Int].self, forKey: .ticketsOwned)
         meFacts = try container.decodeIfPresent([String: MeFacts].self, forKey: .meFacts)
         pullRequestChecks = try container.decodeIfPresent([PullRequestCheck].self, forKey: .pullRequestChecks)
+        pullRequestAnswers = try PullRequestAnswer.list(in: container, forKey: .pullRequestAnswers)
+        pullRequestsUnwatched = try? container.decodeIfPresent([String: Int].self, forKey: .pullRequestsUnwatched)
         workspaceNotes = WorkspaceNote.limited((try? container.decodeIfPresent([WorkspaceNote].self, forKey: .workspaceNotes)) ?? [])
     }
 
@@ -84,7 +95,7 @@ public struct Snapshot: Decodable, Sendable {
         return projects.filter { open.contains($0.id) }
     }
 
-    /// This snapshot without the closed projects, their sessions and their Inbox items. The host
+    /// This snapshot without the closed projects, their sessions, Inbox items and pull requests. The host
     /// still reports a closed project's open items and its open tickets' archived agents.
     public func withoutClosedProjects() -> Snapshot {
         let open = openProjects
@@ -93,7 +104,9 @@ public struct Snapshot: Decodable, Sendable {
             projects: open, spaces: spaces,
             sessions: sessions.filter { openIDs.contains($0.projectID) }, runtimes: runtimes,
             attention: attention.filter { openIDs.contains($0.projectID) }, tickets: tickets, repositories: repositories,
-            ticketsOwned: ticketsOwned, meFacts: meFacts, pullRequestChecks: pullRequestChecks, workspaceNotes: workspaceNotes
+            ticketsOwned: ticketsOwned, meFacts: meFacts, pullRequestChecks: pullRequestChecks,
+            pullRequestAnswers: pullRequestAnswers?.filter { openIDs.contains($0.projectID) },
+            pullRequestsUnwatched: pullRequestsUnwatched?.filter { openIDs.contains($0.key) }, workspaceNotes: workspaceNotes
         )
     }
 
@@ -331,12 +344,19 @@ public struct Attention: Decodable, Identifiable, Sendable {
     /// Suggested answers; free text is always allowed.
     public let options: [String]
     public internal(set) var answer: String?
+    /// What the human is to try by hand. An item with it is drawn from it, never from `prompt`,
+    /// which the host escapes for Markdown.
+    public let handCheck: HandCheck?
 
     private enum CodingKeys: String, CodingKey {
-        case id, projectID = "projectId", sessionID = "sessionId", operationID = "operationId", prompt, options, answer
+        case id, projectID = "projectId", sessionID = "sessionId", operationID = "operationId", prompt, options, answer, handCheck
     }
 
-    init(id: String, projectID: String, sessionID: String, operationID: String, prompt: String, options: [String] = [], answer: String? = nil) {
+    init(
+        id: String, projectID: String, sessionID: String, operationID: String, prompt: String, options: [String] = [],
+        answer: String? = nil, handCheck: HandCheck? = nil
+    ) {
+        self.handCheck = handCheck
         self.id = id
         self.projectID = projectID
         self.sessionID = sessionID
@@ -352,9 +372,10 @@ public struct Attention: Decodable, Identifiable, Sendable {
         case permission, publish, merge, retarget, repository
     }
 
-    /// The approval this item is, or nil for a question.
+    /// The approval this item is, or nil for a question, as a hand check always is.
     public var approval: Approval? {
-        Approval.allCases.first { operationID.hasPrefix("\($0.rawValue):") }
+        guard handCheck == nil else { return nil }
+        return Approval.allCases.first { operationID.hasPrefix("\($0.rawValue):") }
     }
 
     /// An approval is approved or denied, never dismissed.
@@ -369,6 +390,7 @@ public struct Attention: Decodable, Identifiable, Sendable {
         prompt = try container.decode(String.self, forKey: .prompt)
         options = try container.decodeIfPresent([String].self, forKey: .options) ?? []
         answer = try container.decodeIfPresent(String.self, forKey: .answer)
+        handCheck = try container.decodeIfPresent(HandCheck.self, forKey: .handCheck)
     }
 }
 

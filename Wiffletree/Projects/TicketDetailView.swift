@@ -23,6 +23,7 @@ struct TicketDetailView: View {
 }
 
 private struct TicketContent: View {
+    @Environment(HumanMerges.self) private var merges
     let ticket: Ticket
     let snapshot: Snapshot
 
@@ -52,6 +53,7 @@ private struct TicketContent: View {
             if let pullRequest = ticket.pullRequest {
                 PullRequestSection(pullRequest: pullRequest, label: ticket.pullRequestLabel, waitsInInbox: snapshot.mergeWaitsInInbox(ticket))
             }
+            if let standing = merges.standing(of: ticket) { StandingSections(standing: standing) }
             ReviewSections(ticket: ticket)
             AgentsSection(ticket: ticket, snapshot: snapshot)
         }
@@ -105,6 +107,46 @@ private struct PullRequestSection: View {
         case .failure: "Checks failed"
         case .pending: "Checks running"
         default: "No checks"
+        }
+    }
+}
+
+/// The host's answer about the pull request, whose words are the coordinator's or the host's, so
+/// they are shown as plain text.
+struct StandingSections: View {
+    let standing: PullRequestAnswer.Standing
+
+    var body: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 6) {
+                Chip(standing.word, systemImage: systemImage, tone: tone)
+                if let reason = standing.reason { Text(verbatim: reason) }
+                if let was = standing.was { Text(verbatim: was).font(.subheadline).foregroundStyle(Tidal.subtle) }
+                if let said = standing.said { Text(verbatim: said).font(.subheadline).foregroundStyle(Tidal.subtle) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        if !standing.lifts.isEmpty {
+            Section("What lifts it") {
+                ForEach(standing.lifts, id: \.self) { Text(verbatim: $0) }
+            }
+        }
+    }
+
+    private var tone: Tone {
+        switch standing.kind {
+        case .ready: .green
+        case .held, .lookAgain: .yellow
+        case .notSaid, .notYet, .unknown: .subtle
+        }
+    }
+
+    private var systemImage: String {
+        switch standing.kind {
+        case .ready: "checkmark"
+        case .held: "lock"
+        case .lookAgain: "exclamationmark.triangle"
+        case .notSaid, .notYet, .unknown: "questionmark.circle"
         }
     }
 }

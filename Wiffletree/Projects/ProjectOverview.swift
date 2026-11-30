@@ -9,12 +9,17 @@ struct ProjectOverview: Identifiable {
     /// The project's coordinator; nil only while a snapshot is incomplete.
     let coordinator: Session?
     let tickets: [Ticket]
-    /// Its Inbox items not yet answered: what its badge counts.
+    /// Its Inbox items not yet answered: what its badge counts first.
     let openItems: [Attention]
+    /// Its pull requests that are ready to merge, which its badge counts too.
+    let ready: [PullRequestAnswer]
 
     var id: String { project.id }
 
-    init(_ project: Project, in snapshot: Snapshot) {
+    var needYouCount: Int { openItems.count + ready.count }
+
+    init(_ project: Project, in snapshot: Snapshot, ready: ReadyPullRequests) {
+        self.ready = ready.of(project.id)
         self.project = project
         let coordinator = snapshot.sessions.first { $0.projectID == project.id && $0.role == .projectOrchestrator && !$0.archived }
         self.coordinator = coordinator
@@ -42,6 +47,7 @@ struct ProjectOverview: Identifiable {
     /// Home's line under the name, such as "Implementing · 1 of 3 tickets accepted".
     var summary: String {
         if openItems.contains(where: { !$0.isApproval }) { return "\(phase) · coordinator asked a question" }
+        if !ready.isEmpty { return "Ready to merge · " + ready.map { "#\($0.number)" }.joined(separator: ", ") }
         if tickets.isEmpty { return phase }
         if accepted == tickets.count { return "\(phase) · every ticket accepted" }
         return "\(phase) · \(accepted) of \(tickets.count) tickets accepted"
@@ -51,8 +57,8 @@ struct ProjectOverview: Identifiable {
 extension Snapshot {
     /// Home's projects grouped by Space in the order of `spaces`; projects in no known Space come
     /// last, under no heading.
-    var projectGroups: [(space: Space?, projects: [ProjectOverview])] {
-        let overviews = projects.map { ProjectOverview($0, in: self) }
+    func projectGroups(ready: ReadyPullRequests) -> [(space: Space?, projects: [ProjectOverview])] {
+        let overviews = projects.map { ProjectOverview($0, in: self, ready: ready) }
         var groups: [(space: Space?, projects: [ProjectOverview])] = spaces.compactMap { space in
             let members = overviews.filter { $0.project.space == space.id }
             return members.isEmpty ? nil : (space, members)
@@ -63,8 +69,8 @@ extension Snapshot {
         return groups
     }
 
-    func overview(of projectID: String) -> ProjectOverview? {
-        projects.first { $0.id == projectID }.map { ProjectOverview($0, in: self) }
+    func overview(of projectID: String, ready: ReadyPullRequests) -> ProjectOverview? {
+        projects.first { $0.id == projectID }.map { ProjectOverview($0, in: self, ready: ready) }
     }
 
     /// Agents taking a turn now.
@@ -92,14 +98,17 @@ extension Snapshot {
 
     /// The "Need you" card's sentence, such as "Station map asks “Which map tiles?”, and a
     /// publish and a merge wait for your approval."
-    var needsYouSummary: String {
+    func needsYouSummary(ready: ReadyPullRequests) -> String {
         let open = attention.filter { $0.answer == nil }
         let questions = open.filter { !$0.isApproval }
         let approvals = open.filter(\.isApproval)
         var parts: [String] = []
+        if ready.count > 0 {
+            parts.append(ready.count == 1 ? "a pull request is ready to merge" : "\(ready.count) pull requests are ready to merge")
+        }
         if let question = questions.first, questions.count == 1 {
             let asker = projects.first { $0.id == question.projectID }?.name ?? "A coordinator"
-            parts.append("\(asker) asks “\(question.prompt.firstLine)”")
+            parts.append("\(asker) asks “\(question.handCheck?.line ?? question.prompt.firstLine)”")
         } else if !questions.isEmpty {
             parts.append("\(questions.count) questions wait for your answer")
         }
@@ -107,8 +116,9 @@ extension Snapshot {
             let kinds = approvals.compactMap(\.approval?.phrase).formatted(.list(type: .and))
             parts.append("\(kinds) \(approvals.count == 1 ? "waits" : "wait") for your approval")
         }
-        guard let first = parts.first else { return "" }
-        let sentence = parts.count == 1 ? first : "\(first), and \(parts[1].lowercasedFirst)"
+        guard let first = parts.first, let last = parts.last else { return "" }
+        let between = parts.dropFirst().dropLast().map { ", \($0)" }.joined()
+        let sentence = parts.count == 1 ? first : "\(first)\(between), and \(last)"
         return sentence.uppercasedFirst + "."
     }
 }

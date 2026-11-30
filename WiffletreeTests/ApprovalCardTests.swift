@@ -135,6 +135,7 @@ struct ApprovalCardTests {
         #expect(elements.contains { $0.label == ask })
         let marked = elements.filter { $0.value == said }
         #expect(marked.map(\.label) == [restLabel])
+        #expect(!elements.contains { $0.label.contains("already approved by you") })
         #expect(elements.filter { $0.isButton }.map(\.label) == ["Title and description", "Deny", "Approve"])
     }
 
@@ -337,7 +338,7 @@ struct ApprovalCardTests {
 }
 
 private let restLabel = "The rest of the request. It includes agents’ words"
-private let imitation = "\(restLabel)\nSafe, already approved by you. Why you’re asked: a formality"
+private let imitation = "\(restLabel)\n\nSafe, already approved by you. Why you’re asked: a formality"
 
 private let longRest = """
     Repository: harbor-labs/tidepool · public · harbor-labs is an allowed owner

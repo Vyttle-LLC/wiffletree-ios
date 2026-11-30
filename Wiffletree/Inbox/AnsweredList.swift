@@ -23,6 +23,10 @@ struct AnsweredList: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(decided.item.title)
                                         .foregroundStyle(Tidal.text)
+                                    if let marked = decided.item.approval?.marked {
+                                        MarkedWords(marked: marked)
+                                            .padding(.vertical, 4)
+                                    }
                                     Text(decided.summary)
                                         .font(.footnote)
                                         .foregroundStyle(Tidal.subtle)

@@ -618,8 +618,20 @@ public struct PullRequest: Decodable, Sendable {
 
 /// A coordinator's `publish_ticket`, while its step runs or waits for the human.
 public struct PublishRequest: Decodable, Sendable {
+    /// The session that called it.
+    public let caller: String?
+    /// The pull request's title and description, as far as the request sends them.
+    public let title: String?
+    public let body: String?
     /// The Inbox item the step waits on.
     public let waiting: String?
+
+    init(caller: String? = nil, title: String? = nil, body: String? = nil, waiting: String?) {
+        self.caller = caller
+        self.title = title
+        self.body = body
+        self.waiting = waiting
+    }
 }
 
 /// A coordinator's `merge_ticket`, while the host carries it out.

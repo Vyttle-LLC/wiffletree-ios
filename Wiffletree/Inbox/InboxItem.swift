@@ -18,14 +18,19 @@ struct InboxItem: Identifiable {
     let projectName: String
     /// Who asks: "Coordinator" for a project's coordinator, else the agent's name.
     let asker: String
+    /// An approval's ask and its marked text; nil for a question.
+    let approval: ApprovalText?
+    /// A publish's title and description.
+    let words: PublishWords
 
     var id: String { attention.id }
 
-    /// The prompt's first paragraph, the question itself.
-    var title: String { paragraphs.first ?? attention.prompt }
+    /// An approval's ask, or a question's first paragraph, the question itself.
+    var title: String { approval?.ask ?? paragraphs.first ?? attention.prompt }
 
-    /// The rest of the prompt, the context.
+    /// The rest of a question, the context.
     var detail: String? {
+        guard approval == nil else { return nil }
         let rest = paragraphs.dropFirst().joined(separator: "\n\n")
         return rest.isEmpty ? nil : rest
     }
@@ -66,6 +71,8 @@ struct InboxItem: Identifiable {
 
     init(_ attention: Attention, in snapshot: Snapshot) {
         self.attention = attention
+        approval = ApprovalText(attention)
+        words = PublishWords(attention, in: snapshot)
         kind = Self.kind(of: attention, in: snapshot)
         projectName = snapshot.projects.first { $0.id == attention.projectID }?.name ?? "Project"
         let session = snapshot.sessions.first { $0.id == attention.sessionID }

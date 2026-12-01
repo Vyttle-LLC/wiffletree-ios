@@ -59,6 +59,19 @@ public enum ConnectionError: Error, Equatable, Sendable {
     /// The host does not offer terminals to this device, or a terminal's command came by another
     /// way than `TerminalAccess`. Nothing was sent.
     case terminalNotOffered
+    /// The host refused a command, with a sentence for a person and a code for the app. It did nothing.
+    case refused(String, RefusalCode)
+    /// The host does not offer Face ID for Control to this device, or a command for it came by
+    /// another way than `ControlAccess`. Nothing was sent.
+    case controlNotOffered
+}
+
+/// Why a host refused a command. A code this client does not know is a plain error.
+public enum RefusalCode: String, Sendable {
+    /// The connection is not checked, and the device's key is in force.
+    case faceIDNeeded = "face_id_needed"
+    /// The device has no key in force.
+    case faceIDNotSetUp = "face_id_not_set_up"
 }
 
 extension ConnectionError: LocalizedError {
@@ -67,7 +80,7 @@ extension ConnectionError: LocalizedError {
         case .otherKey: "Another machine answered at this address."
         case .keyChanged: "The host's key has changed. Wiffletree won't connect until you pair again."
         case .unpaired: "The host no longer accepts this iPhone. Pair again from the host."
-        case .pairingRefused(let reason), .commandFailed(let reason): reason
+        case .pairingRefused(let reason), .commandFailed(let reason), .refused(let reason, _): reason
         case .confirmationFailed: "The host could not confirm the pairing code. Scan a fresh code."
         case .unreachable(let reason): reason
         case .incompatible(let version): "The host runs Wiffletree \(version), which this app cannot talk to."
@@ -76,6 +89,7 @@ extension ConnectionError: LocalizedError {
         case .notConnected: "Not connected to the host. Try again."
         case .timedOut: "The host took too long to answer."
         case .terminalNotOffered: "This host does not offer Terminal to this iPhone."
+        case .controlNotOffered: "This host does not offer Face ID for Control to this iPhone."
         }
     }
 

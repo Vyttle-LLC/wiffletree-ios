@@ -60,6 +60,7 @@ struct TerminalNoteTests {
         for note in notes {
             switch note {
             case .terminal(let note): #expect(note.id.count == 256 && note.deviceName.count == 256 && note.turnedOffBy?.count == 256)
+            case .control: Issue.record("No note here is about Face ID")
             case .unknown(let kind): #expect(kind.count == 256)
             }
         }

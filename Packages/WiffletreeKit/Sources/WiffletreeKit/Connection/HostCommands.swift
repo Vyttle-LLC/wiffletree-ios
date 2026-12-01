@@ -2,7 +2,7 @@ import Foundation
 
 // The commands the first screens send, as `docs/host-protocol.md` lists them.
 
-/// A command that changes something, so a host may need Face ID for it. Only these can prompt.
+/// A command that changes something, so a host may need Face ID for it.
 public protocol ChangeCommand: HostCommand {}
 
 /// The live workspace: projects, agents, the Inbox and tickets.

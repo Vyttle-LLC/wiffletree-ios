@@ -313,9 +313,15 @@ struct ControlSetupTests {
              "standing": "not_required", "key_id": null, "pending_key_id": null, "ends_in_ms": 1500, "code_made": true, "later": {}}
             """
         let status = try HostJSON.decoder.decode(ControlStatus.self, from: Data(json.utf8))
-        #expect(status.required && status.switchNumber == 9 && status.switchChange == String(repeating: "0f", count: 16))
-        #expect(!status.available && status.standing == .notRequired && status.keyID == nil && status.pendingKeyID == nil)
-        #expect(status.endsIn == .milliseconds(1500) && status.codeMade)
+        #expect(status.required)
+        #expect(status.switchNumber == 9)
+        #expect(status.switchChange == String(repeating: "0f", count: 16))
+        #expect(!status.available)
+        #expect(status.standing == .notRequired)
+        #expect(status.keyID == nil)
+        #expect(status.pendingKeyID == nil)
+        #expect(status.endsIn == Duration.milliseconds(1500))
+        #expect(status.codeMade)
     }
 
     @Test(arguments: [
@@ -410,8 +416,29 @@ struct ControlRecoveryTests {
         #expect(keys == [bench.keyring.made[1]])
     }
 
+    /// The host never answers, or the connection drops before it ran it: lost, and not refused. The
+    /// status that follows names the old key, or fails.
+    @Test(arguments: [FakeControl.Fault.ignore, .dropBefore], [true, false])
+    func aRecoveryThatWasReallyLostKeepsTheNewKey(_ fault: FakeControl.Fault, _ statusFails: Bool) async throws {
+        let bench = ControlBench(limit: .milliseconds(500))
+        let connection = try await bench.required()
+        defer { connection.close() }
+        await bench.host.setControl { [bytes] in $0.code = bytes }
+        await bench.host.fault("control_recover", fault)
+        if statusFails { for _ in 0..<2 { await bench.host.fault("control_status", .refuse("The store could not be read", code: nil)) } }
+        let made = { bench.keyring.made }
+        #expect(try await bench.access.recover(typed: typed) == .unconfirmed(made()[1]))
+        #expect(bench.keyring.keys(for: bench.hostID) == made())
+        try await bench.afterReconnect(connection)
+        await bench.host.setControl { $0.faults["control_status"] = nil }
+        // Once a status names the old key, they are both still here.
+        #expect(try await bench.access.status().status.keyID == made()[0])
+        #expect(bench.keyring.keys(for: bench.hostID) == made())
+        #expect(await bench.count("control_recover") == 1)
+    }
+
     /// The host may yet run it, so the new key stays, and nothing is said of the code.
-    @Test func aLostReplyAndAStatusThatNamesTheOldKeyIsUnconfirmed() async throws {
+    @Test func anUnreadableReplyAndAStatusThatNamesTheOldKeyIsUnconfirmed() async throws {
         let connection = try await connect()
         defer { connection.close() }
         await bench.host.fault("control_recover", .answer("7"))

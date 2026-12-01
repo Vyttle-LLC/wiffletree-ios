@@ -57,7 +57,8 @@ public final class ControlAccess: Sendable {
         let deviceID: KeyID
         /// The connection that was checked.
         let checked: ObjectIdentifier
-        /// When the check it continues has certainly ended.
+        /// When it is let go: counted from when the check was sent, so no later than the host's own
+        /// deadline, and up to a round trip before it.
         var until: ContinuousClock.Instant
     }
 
@@ -152,8 +153,8 @@ public final class ControlAccess: Sendable {
 
     // MARK: - A new connection
 
-    /// Continues a check on a new connection, before anything else is sent on it. Refused, the
-    /// token goes and nothing is shown.
+    /// Continues a check on a new connection, before anything else is sent on it.
+    /// `face_id_needed` drops the token, any other refusal keeps it, and nothing is shown.
     func resume(on session: HostSession) async throws(ConnectionError) {
         let asked = elapsed()
         let token = shared.withLock { shared in

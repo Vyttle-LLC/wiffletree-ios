@@ -690,7 +690,9 @@ struct ControlLostReplyTests {
         #expect(bench.prompts == 2)
         // Four pieces, and the third once more after its refusal.
         let offsets = await bench.received("upload_attachment")
-        #expect(offsets.count == 5 && Set(offsets).count == 4 && offsets[2] == offsets[3])
+        try #require(offsets.count == 5)
+        #expect(Set(offsets).count == 4)
+        #expect(offsets[2] == offsets[3])
     }
 
     @Test func anUploadPromptsForItsTapOnlyOnce() async throws {
@@ -860,6 +862,61 @@ struct ControlResumeTests {
         #expect(await !other.commands.contains("control_resume"))
     }
 
+    /// Paired again: the same host and access, and another device key.
+    @Test func theTokenGoesToNoOtherDevicesConnection() async throws {
+        let connection = try await bench.checked()
+        connection.close()
+        let device = DeviceKey()
+        await bench.host.pairDevice(device)
+        let paired = PairedHost(name: "S", publicKey: bench.host.publicKey, addresses: [HostAddress(host: "studio.local")], level: .control)
+        let second = RemoteHostConnection(
+            host: paired, deviceKey: device, store: InMemoryPairedHostStore([paired]), appVersion: "1.0",
+            dialer: FakeDialer(["studio.local": .answer], host: bench.host), control: bench.access)
+        defer { second.close() }
+        _ = try await second.request(SnapshotCommand())
+        #expect(bench.access.holdsToken)
+        #expect(await bench.count("control_resume") == 0)
+    }
+
+    /// A check on its way for 100 s: what it gives ends 300 s after it was sent.
+    @Test func aChecksLifeCountsFromWhenItWasSent() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        let (gate, hold) = AsyncStream<Void>.makeStream()
+        defer { hold.finish() }
+        await bench.host.fault("control_check", .late(gate))
+        let change = Task { _ = try await connection.request(AnyChange(), from: ControlTap()) }
+        try await eventually { await bench.count("control_check") == 1 }
+        bench.clock.advance(.seconds(100))
+        hold.finish()
+        try await change.value
+        bench.clock.advance(.seconds(199))
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(bench.access.holdsToken)
+        bench.clock.advance(.seconds(1))
+        try await eventually { !bench.access.holdsToken }
+    }
+
+    /// 100 s were left when the resume was sent, and it was 50 s on its way.
+    @Test func aResumesLifeCountsFromWhenItWasSent() async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        let (gate, hold) = AsyncStream<Void>.makeStream()
+        defer { hold.finish() }
+        await bench.host.setControl { $0.now += .seconds(200) }
+        await bench.host.fault("control_resume", .late(gate))
+        await bench.host.dropConnections()
+        try await eventually { await bench.count("control_resume") == 1 }
+        bench.clock.advance(.seconds(50))
+        hold.finish()
+        try await bench.afterReconnect(connection)
+        bench.clock.advance(.seconds(49))
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(bench.access.holdsToken)
+        bench.clock.advance(.seconds(1))
+        try await eventually { !bench.access.holdsToken }
+    }
+
     /// The Mac updated back to one without the check.
     @Test func aHostThatStoppedOfferingTheCheckIsSentNoToken() async throws {
         let connection = try await bench.checked()
@@ -894,21 +951,67 @@ struct ControlResumeTests {
         }
         for hidden in [token, nonce, secret, code.bytes.data, setupSecret] {
             for form in [hidden.base64EncodedString(), hidden.hex, "\(Array(hidden))", String(decoding: hidden, as: UTF8.self)] {
-                #expect(!described.contains(form) && !described.contains(form.replacingOccurrences(of: "/", with: "\\/")))
+                #expect(!described.contains(form))
+                #expect(!described.contains(form.replacingOccurrences(of: "/", with: "\\/")))
             }
         }
     }
 
-    /// Nothing of a refusal quotes what was sent, and nothing kept holds it.
-    @Test func noErrorOrRecordHoldsTheToken() async throws {
-        let connection = try await bench.checked()
+    /// A secret as it is written plainly, and as JSON writes it, which escapes a slash.
+    private func forms(of secret: Data) -> [String] {
+        let plain = secret.base64EncodedString()
+        return [plain, plain.replacingOccurrences(of: "/", with: "\\/"), secret.hex]
+    }
+
+    /// Whatever goes wrong with a command that carries a secret, or a reply that does, no words of it
+    /// say the secret.
+    @Test(arguments: [
+        FakeControl.Fault.refuse("No", code: nil), .garble, .answer("{}"), .ignore, .dropAfter,
+        .answer(#"{"checked": {"resume_token": "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eX2A/", "ends_in_ms": "soon"}}"#)
+    ])
+    func noErrorSaysASecret(_ fault: FakeControl.Fault) async throws {
+        let connection = try await bench.required()
         defer { connection.close() }
-        let token = try #require(await bench.host.control.token).base64EncodedString()
-        await bench.host.fault("control_resume", .garble)
-        try await bench.reconnect(connection)
-        let record = try #require(bench.records.kept(of: bench.hostID))
-        #expect(!String(decoding: try JSONEncoder().encode(record), as: UTF8.self).contains(token))
-        #expect(record.change != token)
+        // One whose base64 has slashes, and the one in the last reply.
+        let secret = Data((0..<32).map { $0 % 2 == 0 ? 255 : 254 })
+        let answered = try #require(Data(base64Encoded: "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eX2A/"))
+        #expect(secret.base64EncodedString().contains("/"))
+        let bytes = TerminalBytes(secret)
+        let commands: [any ControlCommand] = [
+            ControlResumeCommand(resumeToken: bytes), ControlCheckCommand(nonce: bytes, signature: bytes),
+            ControlRecoverCommand(code: bytes, publicKey: bytes), ControlEnrollCommand(publicKey: bytes, proof: bytes)
+        ]
+        for command in commands {
+            await bench.host.fault(type(of: command).type, fault)
+            let error = await failure(of: command, on: connection)
+            let words = String(reflecting: error) + String(describing: error) + (error?.errorDescription ?? "")
+            for form in forms(of: secret) + forms(of: answered) { #expect(!words.contains(form)) }
+            #expect(error != nil)
+            try await bench.afterReconnect(connection)
+        }
+    }
+
+    private func failure(of command: some ControlCommand, on connection: RemoteHostConnection) async -> ConnectionError? {
+        do {
+            _ = try await connection.controlLink().controlRequest(command, within: .milliseconds(300))
+            return nil
+        } catch {
+            return error as? ConnectionError
+        }
+    }
+
+    @Test func noRecordHoldsTheToken() async throws {
+        for _ in 0..<20 {
+            let bench = ControlBench()
+            let connection = try await bench.checked()
+            defer { connection.close() }
+            let token = try #require(await bench.host.control.token)
+            bench.clock.advance(.seconds(1))
+            _ = try await bench.access.status()
+            let record = try #require(bench.records.kept(of: bench.hostID))
+            let written = String(decoding: try JSONEncoder().encode(record), as: UTF8.self) + String(reflecting: record)
+            for form in forms(of: token) { #expect(!written.contains(form)) }
+        }
     }
 
     /// What Face ID's code may not name, so that no secret reaches a file, a default or a log.

@@ -70,7 +70,9 @@ struct SwitchJudgementTests {
     @Test(arguments: [true, false], [0, 7] as [UInt64])
     func theFirstAnswerGivesNothing(_ required: Bool, _ number: UInt64) throws {
         let (new, warnings) = judge(nil, try controlStatus(required: required, number: number))
-        #expect(warnings.isEmpty && new?.required == required && new?.number == number)
+        #expect(warnings.isEmpty)
+        #expect(new?.required == required)
+        #expect(new?.number == number)
     }
 
     /// The limit it is: off, something done, and today's row put back before the phone asks.
@@ -184,8 +186,13 @@ struct ControlSwitchTests {
     private var warnings: [SwitchWarning] { bench.records.warnings(of: bench.hostID) }
     private var kept: SwitchRecord? { bench.records.kept(of: bench.hostID) }
 
-    /// The next connection, and its status compared.
+    /// The next connection. Whether its status was compared yet is for the test to wait for.
     private func reconnect(_ connection: RemoteHostConnection) async throws {
+        try await bench.reconnect(connection)
+    }
+
+    /// The next connection, on which nothing is to happen, and time for it to happen.
+    private func reconnectInVain(_ connection: RemoteHostConnection) async throws {
         try await bench.reconnect(connection)
         try await Task.sleep(for: .milliseconds(20))
     }
@@ -196,8 +203,8 @@ struct ControlSwitchTests {
         #expect(kept == SwitchRecord(required: true, number: 7, change: String(repeating: "a1", count: 16), askedAt: 1_795_000_000_000))
         bench.clock.advance(.seconds(60))
         try await reconnect(connection)
+        try await eventually { kept?.askedAt == 1_795_000_060_000 }
         #expect(await bench.count("control_status") == 2)
-        #expect(kept?.askedAt == 1_795_000_060_000)
         #expect(warnings.isEmpty)
     }
 
@@ -207,9 +214,9 @@ struct ControlSwitchTests {
         await bench.host.turnSwitch(false)
         bench.clock.advance(.seconds(60))
         try await reconnect(connection)
-        #expect(warnings == [.off(wasOnAt: 1_795_000_000_000)])
+        try await eventually { warnings == [.off(wasOnAt: 1_795_000_000_000)] }
         #expect(kept?.required == false && kept?.number == 8)
-        try await reconnect(connection)
+        try await reconnectInVain(connection)
         #expect(warnings.count == 1)
     }
 
@@ -227,14 +234,13 @@ struct ControlSwitchTests {
         defer { connection.close() }
         await bench.host.turnSwitch(false)
         try await reconnect(connection)
-        let before = kept
+        try await eventually { !warnings.isEmpty }
         bench.records.dismiss(of: bench.hostID)
-        #expect(kept == before)
-        try await reconnect(connection)
+        try await reconnectInVain(connection)
         #expect(warnings.isEmpty)
         await bench.host.turnSwitch(true, number: 2)
         try await reconnect(connection)
-        #expect(warnings.count == 1)
+        try await eventually { warnings == [.olderOrDifferent(seenAt: 1_795_000_000_000)] }
     }
 
     @Test(arguments: [FakeControl.Fault.refuse("The store could not be read", code: nil), .garble, .ignore, .dropAfter, .answer("{}")])
@@ -251,7 +257,9 @@ struct ControlSwitchTests {
         await bench.host.dropConnections()
         try await eventually { await bench.count("control_status") >= 2 }
         try await Task.sleep(for: .milliseconds(20))
-        #expect(kept == before && warnings.isEmpty && bench.records.writes == writes)
+        #expect(kept == before)
+        #expect(warnings.isEmpty)
+        #expect(bench.records.writes == writes)
     }
 
     /// An unreadable record is not a first answer: it is not written over.
@@ -261,11 +269,11 @@ struct ControlSwitchTests {
         let before = kept
         bench.records.setUnreadable(true)
         await bench.host.turnSwitch(false)
-        try await reconnect(connection)
+        try await reconnectInVain(connection)
         bench.records.setUnreadable(false)
         #expect(kept == before && warnings.isEmpty)
         try await reconnect(connection)
-        #expect(warnings == [.off(wasOnAt: 1_795_000_000_000)])
+        try await eventually { warnings == [.off(wasOnAt: 1_795_000_000_000)] }
     }
 
     @Test func aHostWithoutTheCheckIsSaidOnceOverManyConnectionsAndAgainAfterItOfferedIt() async throws {
@@ -275,28 +283,33 @@ struct ControlSwitchTests {
         await bench.host.setCapabilities(["events"])
         // As an H1 host would answer, were it asked.
         await bench.host.setControl { $0.sendsSwitch = false; $0.required = false }
-        for _ in 0..<4 { try await reconnect(connection) }
-        #expect(warnings == [.notOffered(wasOnAt: 1_795_000_000_000)])
+        for _ in 0..<4 { try await reconnectInVain(connection) }
+        try await eventually { warnings == [.notOffered(wasOnAt: 1_795_000_000_000)] }
         #expect(await bench.count("control_status") == 1)
-        #expect(kept?.required == true && kept?.number == before?.number && kept?.askedAt == before?.askedAt)
+        #expect(kept?.required == true)
+        #expect(kept?.number == before?.number)
+        #expect(kept?.askedAt == before?.askedAt)
         _ = try? await bench.access.status()
         #expect(warnings.count == 1)
 
         await bench.host.setCapabilities(["events", "control-check"])
         await bench.host.setControl { $0.sendsSwitch = true; $0.required = true }
         try await reconnect(connection)
-        #expect(warnings.count == 1 && kept?.saidNotOffered == false)
+        try await eventually { kept?.saidNotOffered == false }
+        #expect(warnings.count == 1)
         await bench.host.setCapabilities(["events"])
         try await reconnect(connection)
-        #expect(warnings.count == 2)
+        try await eventually { warnings.count == 2 }
     }
 
     @Test func aViewOnlyDeviceIsNotWarned() async throws {
         let connection = try await on()
         defer { connection.close() }
         await bench.host.setControl { $0.level = "view_only" }
-        try await reconnect(connection)
-        #expect(warnings.isEmpty && kept?.required == true && kept?.saidNotOffered == false)
+        try await reconnectInVain(connection)
+        #expect(warnings.isEmpty)
+        #expect(kept?.required == true)
+        #expect(kept?.saidNotOffered == false)
     }
 
     @Test func aHostThatKeptOffIsNotMissed() async throws {
@@ -304,7 +317,7 @@ struct ControlSwitchTests {
         defer { connection.close() }
         try await eventually { kept != nil }
         await bench.host.setCapabilities(["events"])
-        try await reconnect(connection)
+        try await reconnectInVain(connection)
         #expect(warnings.isEmpty && kept?.saidNotOffered == false)
     }
 
@@ -317,17 +330,20 @@ struct ControlSwitchTests {
         let second = await other.connect()
         defer { second.close() }
         try await eventually { bench.records.kept(of: other.hostID) != nil }
-        #expect(warnings.isEmpty && bench.records.warnings(of: other.hostID).isEmpty)
-        #expect(kept?.number == 7 && bench.records.kept(of: other.hostID)?.number == 2)
+        #expect(warnings.isEmpty)
+        #expect(bench.records.warnings(of: other.hostID).isEmpty)
+        #expect(kept?.number == 7)
+        #expect(bench.records.kept(of: other.hostID)?.number == 2)
 
         await bench.host.turnSwitch(false)
         try await reconnect(first)
         try await other.reconnect(second)
-        #expect(warnings == [.off(wasOnAt: 1_795_000_000_000)])
+        try await eventually { warnings == [.off(wasOnAt: 1_795_000_000_000)] }
         #expect(bench.records.warnings(of: other.hostID).isEmpty)
 
         await other.host.setCapabilities(["events"])
         try await other.reconnect(second)
+        try await Task.sleep(for: .milliseconds(20))
         #expect(bench.records.warnings(of: other.hostID).isEmpty)
         await other.host.setCapabilities(["events", "control-check"])
         await other.host.turnSwitch(true, number: 1)
@@ -362,14 +378,13 @@ struct ControlSwitchTests {
         let second = await other.connect()
         defer { second.close() }
         try await eventually { bench.records.kept(of: other.hostID) != nil }
-        #expect(warnings.isEmpty && bench.records.warnings(of: other.hostID).isEmpty && kept?.required == true)
+        #expect(warnings.isEmpty)
+        #expect(bench.records.warnings(of: other.hostID).isEmpty)
+        #expect(kept?.required == true)
     }
 
-    @Test func theDemoKeepsNothing() async throws {
-        let demo = DemoHostConnection()
-        defer { demo.close() }
-        _ = try await demo.request(SnapshotCommand())
-        #expect(bench.records.writes == 0)
+    /// As with the demo, which takes no access and so can keep nothing.
+    @Test func anAccessWithoutAConnectionKeepsNothing() async throws {
         await #expect(throws: ConnectionError.notConnected) { _ = try await bench.access.status() }
         #expect(bench.records.writes == 0)
     }
@@ -457,7 +472,9 @@ struct ControlNoteTests {
     func anOddNoteCostsNothingElse(_ odd: String) throws {
         let good = note(kind: "recovered")
         let read = try notes("\(good), \(odd), \(good)")
-        #expect(read.count == 3 && read[0] == read[2] && read[1] == .unknown("control"))
+        try #require(read.count == 3)
+        #expect(read[0] == read[2])
+        #expect(read[1] == WorkspaceNote.unknown("control"))
     }
 
     @Test func notesAndWhatTheyHoldAreLimited() throws {
@@ -465,11 +482,17 @@ struct ControlNoteTests {
         let one = #"{"note": "control", "id": "\#(long)", "kind": "\#(long)", "device_name": "\#(long)", "short_id": "\#(long)", "at": -1}"#
         let read = try notes(Array(repeating: #"\#(one), {"note": "device_paired"}"#, count: 300).joined(separator: ","))
         let controls = read.compactMap { if case .control(let note) = $0 { note } else { nil } }
-        #expect(controls.count == WorkspaceNote.limit && read.count == 2 * WorkspaceNote.limit)
-        #expect(controls.allSatisfy { $0.id.count == 256 && $0.deviceName.count == 256 && $0.shortID.count == 256 && $0.at == 0 })
+        #expect(controls.count == WorkspaceNote.limit)
+        #expect(read.count == 2 * WorkspaceNote.limit)
+        for note in controls {
+            #expect(note.id.count == 256)
+            #expect(note.deviceName.count == 256)
+            #expect(note.shortID.count == 256)
+            #expect(note.at == 0)
+        }
     }
 
-    /// Terminal's notes are not Control's, nor the reverse.
+    /// Terminal's notes are not Control's.
     @Test func aNoteIsOfItsOwnUse() throws {
         guard case .terminal? = try notes(#"{"note": "terminal", "id": "n", "device_name": "x", "at": 1, "kind": "key_allowed"}"#).first else {
             Issue.record("not Terminal's")

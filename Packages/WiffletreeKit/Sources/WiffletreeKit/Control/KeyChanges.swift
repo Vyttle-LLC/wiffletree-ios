@@ -10,6 +10,7 @@ final class KeyChanges: Sendable {
         /// The keys there were when the change that runs began. One beyond them is that change's.
         var before: Set<KeyID>?
         /// Keys sent to the host that it has not been heard to have or refuse, so it may take them yet.
+        /// Not kept over the app's end, which closes the connection: what that still held the host refuses.
         var unanswered: Set<KeyID> = []
     }
 
@@ -17,7 +18,7 @@ final class KeyChanges: Sendable {
 
     /// Throws `keyChangeRunning` while another runs: a second one that waited would prompt, or
     /// delete a key, long after the person asked for it.
-    func begin(for host: KeyID, keys: () throws -> [KeyID]) throws {
+    func begin(for host: KeyID, keys: @Sendable () throws -> [KeyID]) throws {
         try hosts.withLock { hosts in
             guard hosts[host]?.before == nil else { throw ControlError.keyChangeRunning }
             hosts[host, default: Host()].before = Set(try keys())

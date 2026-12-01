@@ -73,8 +73,8 @@ actor HostSession {
         }
     }
 
-    /// Whether the host offers this device Face ID for Control. Without it nothing about Face ID is
-    /// asked, prompted or said.
+    /// Whether the host offers this device Face ID for Control. Without it nothing of Face ID is asked
+    /// or prompted, and only warning 3 is said.
     nonisolated var offersControlCheck: Bool { level == .control && welcome.capabilities.contains("control-check") }
 
     /// Sends `command` and waits for the response with its id. Refuses a command of a terminal or of

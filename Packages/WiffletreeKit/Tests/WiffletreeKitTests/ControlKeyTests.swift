@@ -416,7 +416,10 @@ struct ControlKeyOverlapTests {
         print("overlap: replaced \(tally.replaced), forgotten \(tally.forgotten), refused turns \(tally.refusedTurns), app ended \(tally.ended)")
         #expect(tally.lockOuts.isEmpty, "seeds \(tally.lockOuts.prefix(20)), \(tally.lockOuts.count) of \(seeds)")
         #expect(tally.twoPrompts.isEmpty, "seeds \(tally.twoPrompts.prefix(20))")
-        #expect(tally.replaced > seeds / 10 && tally.forgotten > seeds / 50 && tally.refusedTurns > seeds / 20 && tally.ended > seeds / 4)
+        #expect(tally.replaced > seeds / 10)
+        #expect(tally.forgotten > seeds / 50)
+        #expect(tally.refusedTurns > seeds / 20)
+        #expect(tally.ended > seeds / 4)
     }
 
     /// One phone and one host, over two runs of the app.

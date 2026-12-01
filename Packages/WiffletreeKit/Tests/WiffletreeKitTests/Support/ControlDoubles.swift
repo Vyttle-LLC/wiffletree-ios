@@ -12,10 +12,8 @@ final class SoftwareKeyring: ControlKeyring {
         var keys: [KeyID: [P256.Signing.PrivateKey]] = [:]
         var active = true
         var cancels = false
-        var refusesToMake = false
-        var prompts: [(key: KeyID, host: KeyID, message: Data)] = []
+        var promptedKeys: [KeyID] = []
         var made: [KeyID] = []
-        var deleted: [KeyID] = []
         var before: (@Sendable () async -> Void)?
         var whileMaking: (@Sendable () async -> Void)?
         var prompting = 0
@@ -25,10 +23,9 @@ final class SoftwareKeyring: ControlKeyring {
     private let state = Mutex(State())
 
     var isAppActive: Bool { state.withLock { $0.active } }
-    var promptCount: Int { state.withLock { $0.prompts.count } }
-    var promptedKeys: [KeyID] { state.withLock { $0.prompts.map(\.key) } }
+    var promptCount: Int { promptedKeys.count }
+    var promptedKeys: [KeyID] { state.withLock { $0.promptedKeys } }
     var made: [KeyID] { state.withLock { $0.made } }
-    var deleted: [KeyID] { state.withLock { $0.deleted } }
 
     func setActive(_ active: Bool) { state.withLock { $0.active = active } }
     func cancel(_ cancels: Bool) { state.withLock { $0.cancels = cancels } }
@@ -67,7 +64,7 @@ final class SoftwareKeyring: ControlKeyring {
 
     func sign(_ message: Data, with key: KeyID, for host: KeyID) async throws -> Data {
         let (found, cancels, before) = state.withLock { state in
-            state.prompts.append((key, host, message))
+            state.promptedKeys.append(key)
             state.prompting += 1
             state.mostPrompting = max(state.mostPrompting, state.prompting)
             let found = state.keys[host, default: []].first { KeyID(publicKey: $0.publicKey.x963Representation) == key }
@@ -81,7 +78,6 @@ final class SoftwareKeyring: ControlKeyring {
 
     func delete(_ key: KeyID, for host: KeyID) {
         state.withLock { state in
-            state.deleted.append(key)
             state.keys[host]?.removeAll { KeyID(publicKey: $0.publicKey.x963Representation) == key }
         }
     }
@@ -138,7 +134,6 @@ final class MemoryRecords: SwitchRecordStore {
     var writes: Int { state.withLock { $0.writes } }
     func warnings(of host: KeyID) -> [SwitchWarning] { state.withLock { $0.warnings[host, default: []] } }
     func kept(of host: KeyID) -> SwitchRecord? { state.withLock { $0.records[host] } }
-    func keep(_ record: SwitchRecord, of host: KeyID) { state.withLock { $0.records[host] = record } }
     func setUnreadable(_ unreadable: Bool) { state.withLock { $0.isUnreadable = unreadable } }
     /// The person dismisses what is shown.
     func dismiss(of host: KeyID) { state.withLock { $0.warnings[host] = nil } }
@@ -179,7 +174,8 @@ final class HandClock: Sendable {
     }
 }
 
-/// A change Kit has no command for, whatever type it is given.
+// Changes Kit has no command for.
+
 struct AssistantCommand: ChangeCommand {
     typealias Reply = NoReply
     static let type = "send_to_assistant"
@@ -225,7 +221,7 @@ final class ControlBench: Sendable {
     var hostID: KeyID { host.id }
     var prompts: Int { keyring.promptCount }
 
-    /// Connects, and waits until the status that a new connection asks for was answered and kept.
+    /// Connects. Nothing is waited for.
     func connect(capabilities: [String] = ["events", "uploads", "control-check"], level: AccessLevel = .control) async -> RemoteHostConnection {
         await host.pairDevice(device)
         await host.setCapabilities(capabilities)
@@ -269,7 +265,7 @@ final class ControlBench: Sendable {
 
     func count(_ type: String) async -> Int { await received(type).count }
 
-    /// Drops the connection and waits for the next, whose status was answered.
+    /// Drops the connection and waits for the next, whose status the host was asked for.
     func reconnect(_ connection: RemoteHostConnection) async throws {
         let hellos = await host.control.hellos.count
         let statuses = await count("control_status")
@@ -289,10 +285,11 @@ final class ControlBench: Sendable {
 
 struct TookTooLong: Error {}
 
-func eventually(_ holds: @Sendable () async throws -> Bool) async throws {
+func eventually(sourceLocation: SourceLocation = #_sourceLocation, _ holds: @Sendable () async throws -> Bool) async throws {
     for _ in 0..<5000 {
         if try await holds() { return }
         try await Task.sleep(for: .milliseconds(1))
     }
+    Issue.record("It never came true", sourceLocation: sourceLocation)
     throw TookTooLong()
 }

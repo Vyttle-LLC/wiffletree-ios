@@ -74,10 +74,9 @@ extension FakeHost {
     }
 
     /// The human at the host turns the switch.
-    func turnSwitch(_ required: Bool, number: UInt64? = nil, change: String? = nil) {
+    func turnSwitch(_ required: Bool, number: UInt64? = nil) {
         control.required = required
         control.number = number ?? control.number + 1
-        control.change = change ?? control.change
     }
 
     /// The host shows a setup code for `device`.

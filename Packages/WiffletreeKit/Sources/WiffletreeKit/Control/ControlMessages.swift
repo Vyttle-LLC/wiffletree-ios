@@ -109,6 +109,8 @@ public enum ControlError: Error, Equatable, Sendable {
     case notARecoveryCode
     /// The key the host has for this device is not on it, so Face ID was not asked.
     case keyNotHere
+    /// Another setup, recovery or forgetting of this host's key still runs. Nothing was made or sent.
+    case keyChangeRunning
 }
 
 extension ControlError: LocalizedError {
@@ -119,6 +121,7 @@ extension ControlError: LocalizedError {
         case .setupCodeForAnotherDevice: "That code is for another device."
         case .notARecoveryCode: "That isn't a recovery code."
         case .keyNotHere: "This iPhone doesn't have the key the Mac expects."
+        case .keyChangeRunning: "The last change of this iPhone's key is still finishing. Try again in a moment."
         }
     }
 }

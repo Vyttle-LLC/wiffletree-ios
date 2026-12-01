@@ -17,6 +17,9 @@ final class SoftwareKeyring: ControlKeyring {
         var made: [KeyID] = []
         var deleted: [KeyID] = []
         var before: (@Sendable () async -> Void)?
+        var whileMaking: (@Sendable () async -> Void)?
+        var prompting = 0
+        var mostPrompting = 0
     }
 
     private let state = Mutex(State())
@@ -33,6 +36,12 @@ final class SoftwareKeyring: ControlKeyring {
     /// What happens while the person is asked.
     func whileAsking(_ work: (@Sendable () async -> Void)?) { state.withLock { $0.before = work } }
 
+    /// What happens while a new key, already kept, is tried against the face.
+    func whileMaking(_ work: (@Sendable () async -> Void)?) { state.withLock { $0.whileMaking = work } }
+
+    /// The most prompts there ever were at once.
+    var mostPrompting: Int { state.withLock { $0.mostPrompting } }
+
     func keys(for host: KeyID) -> [KeyID] {
         state.withLock { $0.keys[host, default: []].map { KeyID(publicKey: $0.publicKey.x963Representation) } }
     }
@@ -40,20 +49,32 @@ final class SoftwareKeyring: ControlKeyring {
     func make(for host: KeyID) async throws -> Data {
         let key = P256.Signing.PrivateKey()
         let publicKey = key.publicKey.x963Representation
-        state.withLock { state in
+        let trying = state.withLock { state in
             state.keys[host, default: []].append(key)
             state.made.append(KeyID(publicKey: publicKey))
+            return state.whileMaking
         }
+        await trying?()
         return publicKey
+    }
+
+    /// A key kept before all the others, as if the keyring had lost their order.
+    func makeOldest(for host: KeyID) async throws -> KeyID {
+        let key = P256.Signing.PrivateKey()
+        state.withLock { $0.keys[host, default: []].insert(key, at: 0) }
+        return KeyID(publicKey: key.publicKey.x963Representation)
     }
 
     func sign(_ message: Data, with key: KeyID, for host: KeyID) async throws -> Data {
         let (found, cancels, before) = state.withLock { state in
             state.prompts.append((key, host, message))
+            state.prompting += 1
+            state.mostPrompting = max(state.mostPrompting, state.prompting)
             let found = state.keys[host, default: []].first { KeyID(publicKey: $0.publicKey.x963Representation) == key }
             return (found, state.cancels, state.before)
         }
         await before?()
+        state.withLock { $0.prompting -= 1 }
         guard let found, !cancels else { throw Cancelled() }
         return try found.signature(for: message).rawRepresentation
     }
@@ -63,6 +84,41 @@ final class SoftwareKeyring: ControlKeyring {
             state.deleted.append(key)
             state.keys[host]?.removeAll { KeyID(publicKey: $0.publicKey.x963Representation) == key }
         }
+    }
+}
+
+/// The keys as one run of the app sees them. They outlive it, and once it has ended it does nothing more.
+final class RunKeyring: ControlKeyring {
+    private let keys: SoftwareKeyring
+    private let ended = Latch()
+
+    init(_ keys: SoftwareKeyring) {
+        self.keys = keys
+    }
+
+    func end() { ended.set() }
+
+    var isAppActive: Bool { !ended.isSet }
+
+    func keys(for host: KeyID) throws -> [KeyID] {
+        guard !ended.isSet else { throw CancellationError() }
+        return keys.keys(for: host)
+    }
+
+    func make(for host: KeyID) async throws -> Data {
+        guard !ended.isSet else { throw CancellationError() }
+        let key = try await keys.make(for: host)
+        guard !ended.isSet else { throw CancellationError() }
+        return key
+    }
+
+    func sign(_ message: Data, with key: KeyID, for host: KeyID) async throws -> Data {
+        guard !ended.isSet else { throw CancellationError() }
+        return try await keys.sign(message, with: key, for: host)
+    }
+
+    func delete(_ key: KeyID, for host: KeyID) {
+        if !ended.isSet { keys.delete(key, for: host) }
     }
 }
 
@@ -116,6 +172,11 @@ final class HandClock: Sendable {
             state.milliseconds += duration.components.seconds * 1000
         }
     }
+
+    /// Until the hand reaches it, or this clock is let go.
+    static func sleep(until deadline: ContinuousClock.Instant, on clock: @Sendable () -> HandClock?) async {
+        while let instant = clock()?.instant, instant < deadline, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(1)) }
+    }
 }
 
 /// A change Kit has no command for, whatever type it is given.
@@ -146,9 +207,19 @@ final class ControlBench: Sendable {
     let clock = HandClock()
     let access: ControlAccess
 
-    init(records: MemoryRecords = MemoryRecords()) {
+    init(records: MemoryRecords = MemoryRecords(), limit: Duration = .seconds(30)) {
         self.records = records
-        access = ControlAccess(keyring: keyring, records: records, now: { [clock] in clock.date }, elapsed: { [clock] in clock.instant })
+        access = Self.access(keyring, records, clock, limit, KeyChanges())
+    }
+
+    /// One more access to the host, in the same run of the app when `changes` are the same.
+    static func access(
+        _ keyring: any ControlKeyring, _ records: MemoryRecords, _ clock: HandClock, _ limit: Duration, _ changes: KeyChanges
+    ) -> ControlAccess {
+        ControlAccess(
+            keyring: keyring, records: records, now: { clock.date }, elapsed: { clock.instant },
+            sleep: { deadline in await HandClock.sleep(until: deadline, on: { [weak clock] in clock }) },
+            limit: limit, changes: changes)
     }
 
     var hostID: KeyID { host.id }
@@ -162,14 +233,14 @@ final class ControlBench: Sendable {
         return open(level: level)
     }
 
-    func open(level: AccessLevel = .control) -> RemoteHostConnection {
+    func open(level: AccessLevel = .control, access: ControlAccess? = nil) -> RemoteHostConnection {
         let paired = PairedHost(name: host.name, publicKey: host.publicKey, addresses: [HostAddress(host: "studio.local")], level: level)
         var options = RemoteHostConnection.Options()
         options.backoff = Backoff(first: .milliseconds(1), longest: .milliseconds(5))
         options.heartbeat = .seconds(3600)
         return RemoteHostConnection(
             host: paired, deviceKey: device, store: InMemoryPairedHostStore([paired]), appVersion: "1.0",
-            dialer: FakeDialer(["studio.local": .answer], host: host), options: options, control: access
+            dialer: FakeDialer(["studio.local": .answer], host: host), options: options, control: access ?? self.access
         )
     }
 

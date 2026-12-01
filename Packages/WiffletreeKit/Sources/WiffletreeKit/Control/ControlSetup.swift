@@ -73,3 +73,11 @@ public enum ControlRecovery: Equatable, Sendable {
     /// It has recovered once a status names this key. Until then say nothing of the code.
     case unconfirmed(KeyID)
 }
+
+/// How a forgetting ended, when the host did not refuse it.
+public enum ControlForgetting: Equatable, Sendable {
+    /// The host has no key of this device's, and they are gone here.
+    case forgotten
+    /// The host did not say so, or still names a key that is here, so every key is kept.
+    case unconfirmed
+}

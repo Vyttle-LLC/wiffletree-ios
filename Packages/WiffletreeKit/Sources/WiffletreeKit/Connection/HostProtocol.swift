@@ -10,11 +10,24 @@ enum HostJSON {
         return encoder
     }()
 
-    static let decoder: JSONDecoder = {
+    static let decoder = makeDecoder()
+
+    /// For what comes over a connection that offers Face ID for Control: only its notes about that are read.
+    static let controlDecoder: JSONDecoder = {
+        let decoder = makeDecoder()
+        decoder.userInfo[.readsControlNotes] = true
+        return decoder
+    }()
+
+    private static func makeDecoder() -> JSONDecoder {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         return decoder
-    }()
+    }
+}
+
+extension CodingUserInfoKey {
+    static let readsControlNotes = CodingUserInfoKey(rawValue: "readsControlNotes")!
 }
 
 /// The protocol version this client speaks; the host accepts its own and the one before.

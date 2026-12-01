@@ -38,7 +38,7 @@ public enum WorkspaceNote: Decodable, Equatable, Sendable {
         let kind = (try? container?.decode(String.self, forKey: .note)) ?? ""
         if kind == "terminal", let note = try? TerminalNote(from: decoder) {
             self = .terminal(note)
-        } else if kind == "control", let note = try? ControlNote(from: decoder) {
+        } else if kind == "control", decoder.userInfo[.readsControlNotes] as? Bool == true, let note = try? ControlNote(from: decoder) {
             self = .control(note)
         } else {
             self = .unknown(kind.shortened)

@@ -157,6 +157,20 @@ struct ControlRecoverCommand: ControlCommand {
 
 /// Forgets this device's key, recovery code and request. Needs a check, even while the switch is off.
 struct ControlForgetCommand: ControlCommand {
-    typealias Reply = NoReply
+    /// `{}`, and nothing else.
+    struct Reply: Decodable, Sendable {
+        private struct AnyKey: CodingKey {
+            let stringValue: String
+            let intValue: Int? = nil
+            init(stringValue: String) { self.stringValue = stringValue }
+            init?(intValue: Int) { nil }
+        }
+
+        init(from decoder: any Decoder) throws {
+            guard try decoder.container(keyedBy: AnyKey.self).allKeys.isEmpty else {
+                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Not an empty reply"))
+            }
+        }
+    }
     static let type = "control_forget"
 }

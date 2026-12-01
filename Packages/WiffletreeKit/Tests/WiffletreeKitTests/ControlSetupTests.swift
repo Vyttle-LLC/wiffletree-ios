@@ -232,7 +232,7 @@ struct ControlSetupTests {
     @Test func forgettingIsCheckedAndThenTheKeysGo() async throws {
         let connection = try await bench.required()
         defer { connection.close() }
-        try await bench.access.forget(from: ControlTap())
+        #expect(try await bench.access.forget(from: ControlTap()) == .forgotten)
         #expect(bench.prompts == 1)
         #expect(await bench.count("control_forget") == 2)
         #expect(await bench.host.control.key == nil)
@@ -249,11 +249,60 @@ struct ControlSetupTests {
         await #expect(throws: SoftwareKeyring.Cancelled.self) { try await bench.access.forget(from: ControlTap()) }
         bench.keyring.cancel(false)
         await bench.host.fault("control_forget", .refuse(FakeControl.words, code: "\"face_id_needed\""), .dropAfter)
-        await #expect(throws: ConnectionError.self) { try await bench.access.forget(from: ControlTap()) }
+        #expect(try await bench.access.forget(from: ControlTap()) == .unconfirmed)
         try await bench.afterReconnect(connection)
         try await Task.sleep(for: .milliseconds(20))
         #expect(await bench.count("control_forget") == 3)
         #expect(bench.keyring.keys(for: bench.hostID).count == 1)
+    }
+
+    /// Only `{}` is the contract's reply, though the host has forgotten.
+    @Test(arguments: ["7", "[]", #"{"forgotten": true}"#, "null", #""""#, "true", "[{}]"])
+    func anyOtherReplyForgetsNothingHere(_ reply: String) async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        await bench.host.setControl { $0.key = nil }
+        await bench.host.fault("control_forget", .answer(reply))
+        #expect(try await bench.access.forget(from: ControlTap()) == .unconfirmed)
+        #expect(bench.keyring.keys(for: bench.hostID).count == 1)
+    }
+
+    /// The reply is right, and the host has the key still.
+    @Test func aForgettingTheStatusContradictsKeepsTheKeys() async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        await bench.host.fault("control_forget", .answer("{}"))
+        #expect(try await bench.access.forget(from: ControlTap()) == .unconfirmed)
+        #expect(bench.keyring.keys(for: bench.hostID).count == 1)
+    }
+
+    @Test func aForgettingThatLeavesARequestKeepsTheKeys() async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        _ = try await bench.access.setUp(scanned: await code())
+        await bench.host.setControl { $0.key = nil }
+        await bench.host.fault("control_forget", .answer("{}"))
+        #expect(try await bench.access.forget(from: ControlTap()) == .unconfirmed)
+        #expect(bench.keyring.keys(for: bench.hostID).count == 2)
+    }
+
+    @Test(arguments: [FakeControl.Fault.refuse("The store could not be read", code: nil), .garble])
+    func aForgettingWhoseStatusFailsKeepsTheKeys(_ fault: FakeControl.Fault) async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        await bench.host.fault("control_status", fault)
+        #expect(try await bench.access.forget(from: ControlTap()) == .unconfirmed)
+        #expect(bench.keyring.keys(for: bench.hostID).count == 1)
+    }
+
+    /// The host has another device's key by now, which is none of these.
+    @Test func aStatusThatNamesAnotherKeyHasForgottenThese() async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        await bench.host.setControl { $0.key = DeviceKey().publicKey }
+        await bench.host.fault("control_forget", .answer("{}"))
+        #expect(try await bench.access.forget(from: ControlTap()) == .forgotten)
+        #expect(bench.keyring.keys(for: bench.hostID).isEmpty)
     }
 
     // MARK: - The status

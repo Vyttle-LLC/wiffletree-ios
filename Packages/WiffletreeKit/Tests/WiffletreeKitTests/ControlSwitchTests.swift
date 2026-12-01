@@ -395,9 +395,32 @@ struct ControlSwitchTests {
 
 /// Control's notes in the Inbox.
 struct ControlNoteTests {
+    private func snapshot(_ json: String) -> String {
+        #"{"projects": [{"id": "p", "name": "Open"}], "sessions": [], "attention": [], "workspace_notes": [\#(json)]}"#
+    }
+
     private func notes(_ json: String) throws -> [WorkspaceNote] {
-        let json = #"{"projects": [{"id": "p", "name": "Open"}], "sessions": [], "attention": [], "workspace_notes": [\#(json)]}"#
-        return try HostJSON.decoder.decode(Snapshot.self, from: Data(json.utf8)).workspaceNotes
+        try HostJSON.controlDecoder.decode(Snapshot.self, from: Data(snapshot(json).utf8)).workspaceNotes
+    }
+
+    /// Without `control-check` in `welcome`, or for a View only device, a note is of no kind.
+    @Test(arguments: [(["events"], .control, false), (["events", "control-check"], .control, true), (["events", "control-check"], .viewOnly, false)]
+        as [([String], AccessLevel, Bool)])
+    func aNoteIsReadOnlyFromAHostThatOffersTheCheck(_ capabilities: [String], _ level: AccessLevel, _ isRead: Bool) async throws {
+        let bench = ControlBench()
+        let connection = await bench.connect(capabilities: capabilities, level: level)
+        defer { connection.close() }
+        await bench.host.fault("snapshot", .answer(snapshot(note(kind: "recovered"))))
+        let read = try await connection.request(SnapshotCommand()).workspaceNotes
+        guard isRead else {
+            #expect(read == [.unknown("control")])
+            return
+        }
+        guard case .control(let note)? = read.first else {
+            Issue.record("not read")
+            return
+        }
+        #expect(note.kind == .recovered)
     }
 
     private func note(kind: String, fields: String = "", more: String = "null") -> String {

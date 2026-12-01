@@ -86,13 +86,17 @@ actor HostSession {
         return try await send(line)
     }
 
-    /// Sends a command of Face ID for Control, only to a host that offers it. With a `limit`, closes
-    /// the connection if the host takes longer to answer.
-    func controlRequest<Command: ControlCommand>(_ command: Command, within limit: Duration? = nil) async throws(ConnectionError) -> Command.Reply {
+    /// Sends a command of Face ID for Control, only to a host that offers it. It ends with `timedOut`
+    /// after `limit`, and the connection stays for everything else.
+    func controlRequest<Command: ControlCommand>(_ command: Command, within limit: Duration) async throws(ConnectionError) -> Command.Reply {
         guard offersControlCheck else { throw .controlNotOffered }
         let line = requestLine(command)
-        guard let limit else { return try await send(line) }
-        return try await answered(within: limit) { () async throws(ConnectionError) in try await self.send(line) }
+        let timer = Task {
+            try await Task.sleep(for: limit)
+            resolve(line.id, with: .failure(.timedOut))
+        }
+        defer { timer.cancel() }
+        return try await send(line)
     }
 
     /// Sends a terminal's command, only to a host that offers terminals. `inbox` is told where
@@ -135,7 +139,8 @@ actor HostSession {
         } catch {
             throw error as? ConnectionError ?? .closed
         }
-        guard let box = try? HostJSON.decoder.decode(ResultBox<Command.Reply>.self, from: response) else {
+        let decoder = offersControlCheck ? HostJSON.controlDecoder : HostJSON.decoder
+        guard let box = try? decoder.decode(ResultBox<Command.Reply>.self, from: response) else {
             throw .unexpectedMessage("the reply to \(Command.type)")
         }
         if let result = box.result { return result }
@@ -145,10 +150,6 @@ actor HostSession {
 
     /// `request`, closing the connection if the host takes longer than `limit` to answer.
     func request<Command: HostCommand>(_ command: Command, within limit: Duration) async throws(ConnectionError) -> Command.Reply {
-        try await answered(within: limit) { () async throws(ConnectionError) in try await self.request(command) }
-    }
-
-    private func answered<Reply>(within limit: Duration, _ send: () async throws(ConnectionError) -> Reply) async throws(ConnectionError) -> Reply {
         let timedOut = Latch()
         let timer = Task { [channel] in
             try await Task.sleep(for: limit)
@@ -157,7 +158,7 @@ actor HostSession {
         }
         defer { timer.cancel() }
         do {
-            return try await send()
+            return try await request(command)
         } catch {
             throw timedOut.isSet ? .timedOut : error
         }

@@ -33,8 +33,21 @@ public final class ControlAccess: Sendable {
     private struct Shared {
         weak var connection: RemoteHostConnection?
         var token: Token?
-        /// The prompt in progress on a connection.
-        var proofs: [ObjectIdentifier: Task<Void, any Error>] = [:]
+        /// The proof in progress on a connection.
+        var proofs: [ObjectIdentifier: Proof] = [:]
+    }
+
+    private struct Proof {
+        enum Outcome {
+            case checked
+            /// The tap it was for had prompted before, so it asked no one.
+            case tapSpent
+        }
+
+        let id = UUID()
+        let task: Task<Outcome, any Error>
+        /// The changes that wait for it. With none left it is cancelled.
+        var waiting = 1
     }
 
     private struct Token {
@@ -52,6 +65,10 @@ public final class ControlAccess: Sendable {
     private let records: any SwitchRecordStore
     private let now: @Sendable () -> Date
     private let elapsed: @Sendable () -> ContinuousClock.Instant
+    private let sleep: @Sendable (ContinuousClock.Instant) async -> Void
+    /// How long a host may take to answer a command of Face ID.
+    private let limit: Duration
+    private let changes: KeyChanges
     private let shared = Mutex(Shared())
     /// When the latest answer compared with a record was asked for. Held while one is compared, so
     /// answers are, one at a time.
@@ -63,17 +80,25 @@ public final class ControlAccess: Sendable {
 
     init(
         keyring: any ControlKeyring, records: any SwitchRecordStore,
-        now: @escaping @Sendable () -> Date, elapsed: @escaping @Sendable () -> ContinuousClock.Instant
+        now: @escaping @Sendable () -> Date, elapsed: @escaping @Sendable () -> ContinuousClock.Instant,
+        sleep: @escaping @Sendable (ContinuousClock.Instant) async -> Void = { try? await Task.sleep(until: $0, clock: .continuous) },
+        limit: Duration = handshakeStepLimit, changes: KeyChanges = .shared
     ) {
         self.keyring = keyring
         self.records = records
         self.now = now
         self.elapsed = elapsed
+        self.sleep = sleep
+        self.limit = limit
+        self.changes = changes
     }
 
     func run(over connection: RemoteHostConnection) {
         shared.withLock { $0.connection = connection }
     }
+
+    /// Whether a resume token is held.
+    var holdsToken: Bool { shared.withLock { $0.token != nil } }
 
     // MARK: - What the host says
 
@@ -89,14 +114,18 @@ public final class ControlAccess: Sendable {
     }
 
     private func status(on session: HostSession) async throws(ConnectionError) -> ControlAnswer {
+        let host = session.hostID
+        // What a deletion may take is settled before the request goes: a key made after it is none of its business.
+        let deletable = changes.deletable((try? keyring.keys(for: host)) ?? [], of: host)
         let answer = try await askStatus(session)
-        deleteReplacedKeys(answer.status, for: session.hostID)
+        deleteReplacedKeys(answer.status, among: deletable, for: host)
+        for key in [answer.status.keyID, answer.status.pendingKeyID].compactMap(\.self) { changes.settled(key, for: host) }
         return answer
     }
 
     private func askStatus(_ session: HostSession) async throws(ConnectionError) -> ControlAnswer {
         let asked = elapsed()
-        let answer = ControlAnswer(status: try await session.controlRequest(ControlStatusCommand()), askedAt: asked)
+        let answer = ControlAnswer(status: try await session.controlRequest(ControlStatusCommand(), within: limit), askedAt: asked)
         compare(answer, of: session)
         return answer
     }
@@ -134,19 +163,32 @@ public final class ControlAccess: Sendable {
         guard session.offersControlCheck, let token,
               token.hostID == session.hostID, token.deviceID == session.deviceID else { return }
         do throws(ConnectionError) {
-            let reply = try await session.controlRequest(ControlResumeCommand(resumeToken: token.bytes), within: handshakeStepLimit)
-            shared.withLock { shared in
-                guard shared.token?.id == token.id else { return }
+            let reply = try await session.controlRequest(ControlResumeCommand(resumeToken: token.bytes), within: limit)
+            let until = shared.withLock { shared -> ContinuousClock.Instant? in
+                guard shared.token?.id == token.id else { return nil }
                 switch reply {
                 case .checked(_, let endsIn): shared.token?.until = min(token.until, asked + endsIn)
                 case .faceIDNeeded: shared.token = nil
                 }
+                return shared.token?.until
             }
+            if let until { expire(token.id, at: until) }
         } catch {
             // A connection that only refused this one is still good for everything else.
             switch error {
             case .commandFailed, .refused, .unexpectedMessage: return
             default: throw error
+            }
+        }
+    }
+
+    /// Lets the token go at its deadline, with the connection open or not.
+    private func expire(_ token: UUID, at until: ContinuousClock.Instant) {
+        Task { [weak self, sleep] in
+            await sleep(until)
+            self?.shared.withLock { shared in
+                guard shared.token?.id == token, let deadline = shared.token?.until, deadline <= until else { return }
+                shared.token = nil
             }
         }
     }
@@ -172,50 +214,88 @@ public final class ControlAccess: Sendable {
         } catch {
             guard case .refused(_, .faceIDNeeded) = error else { throw error }
             try await prove(on: session, for: tap, refused: error, unlessCheckedSince: token)
+            // Whoever asked for it may have gone while the face was asked.
+            try Task.checkCancellation()
             return try await send()
         }
     }
 
     /// Checks the connection, joining a prompt already shown for it. One checked since the change
-    /// was first sent needs no prompt.
+    /// was first sent needs no prompt. A proof that asked no one, or that everyone left, is waited
+    /// out, and then this tap has its own.
     private func prove(
         on session: HostSession, for tap: ControlTap, refused: ConnectionError, unlessCheckedSince before: UUID?
     ) async throws {
         let id = ObjectIdentifier(session)
-        let proof = shared.withLock { shared -> Task<Void, any Error>? in
-            if let token = shared.token, token.checked == id, token.id != before { return nil }
-            if let proof = shared.proofs[id] { return proof }
-            let proof = Task {
-                defer { self.shared.withLock { $0.proofs[id] = nil } }
-                try await self.prompt(on: session, for: tap, refused: refused)
+        while true {
+            let (proof, isOwn) = shared.withLock { shared -> (Proof?, Bool) in
+                if let token = shared.token, token.checked == id, token.id != before { return (nil, false) }
+                if let running = shared.proofs[id] {
+                    if running.waiting > 0 { shared.proofs[id]?.waiting += 1 }
+                    return (running, false)
+                }
+                let proof = Proof(task: Task {
+                    defer { self.shared.withLock { $0.proofs[id] = nil } }
+                    return try await self.prompt(on: session, for: tap, refused: refused)
+                })
+                shared.proofs[id] = proof
+                return (proof, true)
             }
-            shared.proofs[id] = proof
-            return proof
+            guard let proof else { return }
+            guard proof.waiting > 0 else {
+                _ = await proof.task.result
+                try Task.checkCancellation()
+                continue
+            }
+            let outcome = try await withTaskCancellationHandler {
+                try await proof.task.value
+            } onCancel: {
+                leave(proof.id, on: id)
+            }
+            switch outcome {
+            case .checked: return
+            case .tapSpent where isOwn: throw refused
+            case .tapSpent: continue
+            }
         }
-        try await proof?.value
     }
 
-    private func prompt(on session: HostSession, for tap: ControlTap, refused: ConnectionError) async throws {
+    /// A change that waited for a proof was cancelled.
+    private func leave(_ proof: UUID, on session: ObjectIdentifier) {
+        let abandoned = shared.withLock { shared -> Task<Proof.Outcome, any Error>? in
+            guard shared.proofs[session]?.id == proof else { return nil }
+            shared.proofs[session]?.waiting -= 1
+            return shared.proofs[session]?.waiting == 0 ? shared.proofs[session]?.task : nil
+        }
+        // Outside the lock: the keyring hears of it.
+        abandoned?.cancel()
+    }
+
+    private func prompt(on session: HostSession, for tap: ControlTap, refused: ConnectionError) async throws -> Proof.Outcome {
         do {
             // Two keys are kept during a replacement, and only one is in force.
             guard let key = try await status(on: session).status.keyID, try keyring.keys(for: session.hostID).contains(key) else {
                 throw ControlError.keyNotHere
             }
-            let nonce = try await session.controlRequest(ControlNonceCommand()).nonce
-            guard await keyring.isAppActive, tap.prompts() else { throw refused }
+            let nonce = try await session.controlRequest(ControlNonceCommand(), within: limit).nonce
+            guard await keyring.isAppActive else { throw refused }
+            try Task.checkCancellation()
+            guard tap.prompts() else { return .tapSpent }
             let message = ControlSignature.message(nonce: nonce.data, hostID: session.hostID, deviceID: session.deviceID)
             let signature = try await keyring.sign(message, with: key, for: session.hostID)
+            try Task.checkCancellation()
             let asked = elapsed()
-            let reply = try await session.controlRequest(ControlCheckCommand(nonce: nonce, signature: TerminalBytes(signature)))
-            guard case .checked(let token, let endsIn) = reply else { throw refused }
-            shared.withLock { shared in
-                shared.token = Token(
-                    bytes: token, hostID: session.hostID, deviceID: session.deviceID, checked: ObjectIdentifier(session),
-                    until: asked + endsIn)
-            }
+            let check = ControlCheckCommand(nonce: nonce, signature: TerminalBytes(signature))
+            guard case .checked(let bytes, let endsIn) = try await session.controlRequest(check, within: limit) else { throw refused }
+            let token = Token(
+                bytes: bytes, hostID: session.hostID, deviceID: session.deviceID, checked: ObjectIdentifier(session),
+                until: asked + endsIn)
+            shared.withLock { $0.token = token }
+            expire(token.id, at: token.until)
+            return .checked
         } catch let error as ConnectionError where error.mayHaveArrived {
             // Of these only the check may have arrived. The change was refused, and did nothing.
-            throw error.isLost ? ConnectionError.notConnected : refused
+            throw error.isLost && error != .timedOut ? ConnectionError.notConnected : refused
         }
     }
 
@@ -230,22 +310,45 @@ public final class ControlAccess: Sendable {
         let code = try ControlSetupCode(scanned: scanned)
         let session = try await offeringLink()
         try code.check(hostID: session.hostID, deviceID: session.deviceID)
-        let publicKey = try await keyring.make(for: session.hostID)
-        let key = KeyID(publicKey: publicKey)
+        let host = session.hostID
+        try changes.begin(for: host) { try keyring.keys(for: host) }
+        defer { changes.end(for: host) }
+        let (publicKey, key) = try await makeKey(for: host)
         let command = ControlEnrollCommand(publicKey: TerminalBytes(publicKey), proof: TerminalBytes(code.proof(publicKey: publicKey)))
         do throws(ConnectionError) {
-            switch try await session.controlRequest(command) {
+            switch try await session.controlRequest(command, within: limit) {
             case .waiting:
+                changes.settled(key, for: host)
                 return ControlSetup(keyID: key, codeWasUsed: false)
             case .alreadyUsed:
-                keyring.delete(key, for: session.hostID)
+                letGo(key, of: host, saying: try? await status().status)
                 return ControlSetup(keyID: key, codeWasUsed: true)
             }
         } catch {
             // After a lost reply the human may allow it yet.
-            if error.refusal != nil { keyring.delete(key, for: session.hostID) }
+            if error.refusal != nil { letGo(key, of: host, saying: try? await status().status) }
             throw error
         }
+    }
+
+    /// A new key, about to be sent. One whose asker has gone meanwhile is not sent, nor kept.
+    private func makeKey(for host: KeyID) async throws -> (publicKey: Data, id: KeyID) {
+        let publicKey = try await keyring.make(for: host)
+        let key = KeyID(publicKey: publicKey)
+        guard !Task.isCancelled else {
+            keyring.delete(key, for: host)
+            throw CancellationError()
+        }
+        changes.sends(key, to: host)
+        return (publicKey, key)
+    }
+
+    /// Deletes a key the host refused, if its status then names it neither in force nor waiting.
+    /// Without one it stays.
+    private func letGo(_ key: KeyID, of host: KeyID, saying status: ControlStatus?) {
+        guard let status, status.keyID != key, status.pendingKeyID != key else { return }
+        keyring.delete(key, for: host)
+        changes.settled(key, for: host)
     }
 
     /// Replaces the key in force with a new one, with the recovery code a person typed. What is
@@ -253,42 +356,58 @@ public final class ControlAccess: Sendable {
     public func recover(typed: String) async throws -> ControlRecovery {
         let code = try ControlRecoveryCode(typed: typed)
         let session = try await offeringLink()
-        let publicKey = try await keyring.make(for: session.hostID)
-        let key = KeyID(publicKey: publicKey)
+        let host = session.hostID
+        try changes.begin(for: host) { try keyring.keys(for: host) }
+        defer { changes.end(for: host) }
+        let (publicKey, key) = try await makeKey(for: host)
         var refusal: String?
         do throws(ConnectionError) {
-            _ = try await session.controlRequest(ControlRecoverCommand(code: code.bytes, publicKey: TerminalBytes(publicKey)))
+            let command = ControlRecoverCommand(code: code.bytes, publicKey: TerminalBytes(publicKey))
+            _ = try await session.controlRequest(command, within: limit)
         } catch {
             refusal = error.refusal
         }
         // Whatever it answered, only what it then has says whether the code is spent.
-        guard let inForce = try? await status().status.keyID else {
-            return refusal.map(ControlRecovery.refused) ?? .unconfirmed(key)
-        }
-        if inForce == key {
+        let status = try? await status().status
+        if status?.keyID == key {
             shared.withLock { $0.token = nil }
             return .recovered(key)
         }
         guard let refusal else { return .unconfirmed(key) }
-        keyring.delete(key, for: session.hostID)
+        letGo(key, of: host, saying: status)
         return .refused(refusal)
     }
 
-    /// Forgets this device's key at the host, and once it has, all that are here.
-    public func forget(from tap: ControlTap) async throws {
+    /// Forgets this device's key at the host. Those that are here go once it answered and a status
+    /// names none of them.
+    public func forget(from tap: ControlTap) async throws -> ControlForgetting {
         let session = try await offeringLink()
-        _ = try await change(on: session, from: tap) { () async throws(ConnectionError) in
-            try await session.controlRequest(ControlForgetCommand())
+        let host = session.hostID
+        try changes.begin(for: host) { try keyring.keys(for: host) }
+        defer { changes.end(for: host) }
+        let deletable = changes.deletable(try keyring.keys(for: host), of: host)
+        do {
+            _ = try await change(on: session, from: tap) { [limit] () async throws(ConnectionError) in
+                try await session.controlRequest(ControlForgetCommand(), within: limit)
+            }
+        } catch let error as ConnectionError where error.mayHaveArrived {
+            return .unconfirmed
         }
         shared.withLock { $0.token = nil }
-        for key in try keyring.keys(for: session.hostID) { keyring.delete(key, for: session.hostID) }
+        guard let status = try? await status().status, let keys = try? keyring.keys(for: host),
+              !keys.contains(where: { $0 == status.keyID || $0 == status.pendingKeyID })
+        else { return .unconfirmed }
+        for key in keys where deletable.contains(key) { keyring.delete(key, for: host) }
+        return .forgotten
     }
 
-    /// Deletes the keys made before the one in force. One that waits at the host, or was made
-    /// after it, may yet be allowed.
-    private func deleteReplacedKeys(_ status: ControlStatus, for host: KeyID) {
+    /// Deletes those of `deletable` that were made before the key in force. One that waits at the
+    /// host may yet be allowed.
+    private func deleteReplacedKeys(_ status: ControlStatus, among deletable: Set<KeyID>, for host: KeyID) {
         guard let key = status.keyID, let keys = try? keyring.keys(for: host), let index = keys.firstIndex(of: key) else { return }
-        for replaced in keys[..<index] where replaced != status.pendingKeyID { keyring.delete(replaced, for: host) }
+        for replaced in keys[..<index] where deletable.contains(replaced) && replaced != status.pendingKeyID {
+            keyring.delete(replaced, for: host)
+        }
     }
 
     private func link() async throws -> HostSession {

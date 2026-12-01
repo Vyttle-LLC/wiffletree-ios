@@ -132,7 +132,9 @@ struct ControlCheckTests {
         await #expect(throws: ConnectionError.controlNotOffered) { _ = try await bench.access.setUp(scanned: code) }
         await #expect(throws: ConnectionError.controlNotOffered) { _ = try await bench.access.recover(typed: "TMTP-N2N9-FJVY-0BMF-XDKP-ME9Y-YR") }
         await #expect(throws: ConnectionError.controlNotOffered) { try await bench.access.forget(from: ControlTap()) }
-        await #expect(throws: ConnectionError.controlNotOffered) { try await connection.controlLink().controlRequest(ControlNonceCommand()) }
+        await #expect(throws: ConnectionError.controlNotOffered) { 
+            try await connection.controlLink().controlRequest(ControlNonceCommand(), within: .seconds(5))
+        }
         #expect(await !bench.host.commands.contains { $0.hasPrefix("control_") })
         #expect(bench.keyring.made.isEmpty)
     }
@@ -316,6 +318,231 @@ struct ControlCheckTests {
         defer { connection.close() }
         try await bench.afterReconnect(connection)
         #expect(await bench.host.control.hellos == [["terminal", "control-check"]])
+    }
+}
+
+/// Who waits for a prompt, who has gone, and a host that does not answer.
+@Suite(.timeLimit(.minutes(1)))
+struct ControlProofTests {
+    private let bench = ControlBench()
+    private let hasty = ControlBench(limit: .milliseconds(500))
+
+    private func send(_ connection: RemoteHostConnection, id: String = "m1", tap: ControlTap = ControlTap()) async throws -> Message {
+        try await connection.request(SendCommand(id: id, recipient: "c1", body: "Hi"), from: tap)
+    }
+
+    // MARK: - A fresh tap beside a spent one
+
+    /// The spent tap's proof is still asking the host when the fresh tap's change is refused.
+    @Test func aFreshTapThatJoinedASpentOnesProofHasItsOwnPrompt() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        let spent = ControlTap()
+        #expect(spent.prompts())
+        let (gate, hold) = AsyncStream<Void>.makeStream()
+        await bench.host.fault("control_nonce", .late(gate))
+        let first = Task { try await send(connection, id: "m1", tap: spent) }
+        defer { hold.finish() }
+        try await eventually { await bench.count("control_nonce") == 1 }
+        let second = Task { try await send(connection, id: "m2") }
+        try await eventually { await bench.count("send") == 2 }
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(bench.prompts == 0)
+        hold.finish()
+        #expect(try await second.value.id == "m2")
+        await #expect(throws: refusedForFaceID) { _ = try await first.value }
+        #expect(bench.prompts == 1 && bench.keyring.mostPrompting == 1)
+        #expect(await bench.host.control.ran == ["send"])
+    }
+
+    @Test func manyFreshTapsBesideASpentOneShareOnePrompt() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        let spent = ControlTap()
+        #expect(spent.prompts())
+        let (gate, hold) = AsyncStream<Void>.makeStream()
+        await bench.host.fault("control_nonce", .late(gate))
+        let first = Task { try await send(connection, id: "m0", tap: spent) }
+        defer { hold.finish() }
+        try await eventually { await bench.count("control_nonce") == 1 }
+        let others = (1...5).map { index in Task { try await send(connection, id: "m\(index)") } }
+        try await eventually { await bench.count("send") == 6 }
+        try await Task.sleep(for: .milliseconds(20))
+        hold.finish()
+        for other in others { _ = try await other.value }
+        await #expect(throws: refusedForFaceID) { _ = try await first.value }
+        #expect(bench.prompts == 1 && bench.keyring.mostPrompting == 1)
+    }
+
+    // MARK: - A caller that has gone
+
+    @Test func aCallerThatWentDuringThePromptSendsNothingAfterTheFace() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        let (gate, hold) = AsyncStream<Void>.makeStream()
+        bench.keyring.whileAsking { await Task { for await _ in gate {} }.value }
+        let task = Task { try await send(connection) }
+        try await eventually { bench.prompts == 1 }
+        task.cancel()
+        hold.finish()
+        await #expect(throws: CancellationError.self) { _ = try await task.value }
+        #expect(await bench.count("control_check") == 0)
+        #expect(await bench.count("send") == 1)
+    }
+
+    /// One of two goes: the other's change is made, with the one face.
+    @Test(arguments: [true, false])
+    func aCallerThatStaysHasItsChange(_ firstGoes: Bool) async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        let (gate, hold) = AsyncStream<Void>.makeStream()
+        bench.keyring.whileAsking { await Task { for await _ in gate {} }.value }
+        let first = Task { try await send(connection, id: "m1") }
+        try await eventually { bench.prompts == 1 }
+        let second = Task { try await send(connection, id: "m2") }
+        try await eventually { await bench.count("send") == 2 }
+        try await Task.sleep(for: .milliseconds(20))
+        (firstGoes ? first : second).cancel()
+        hold.finish()
+        await #expect(throws: CancellationError.self) { _ = try await (firstGoes ? first : second).value }
+        _ = try await (firstGoes ? second : first).value
+        #expect(bench.prompts == 1)
+        #expect(await bench.host.control.messages.keys.sorted() == [firstGoes ? "m2" : "m1"])
+    }
+
+    /// Everyone left, and the prompt still shows: a new tap waits it out, and then has its own.
+    @Test func aTapAfterEveryoneLeftWaitsForThePromptAndHasItsOwn() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        let (gate, hold) = AsyncStream<Void>.makeStream()
+        bench.keyring.whileAsking { [bench] in
+            bench.keyring.whileAsking(nil)
+            await Task { for await _ in gate {} }.value
+        }
+        let gone = Task { try await send(connection, id: "m1") }
+        try await eventually { bench.prompts == 1 }
+        gone.cancel()
+        let next = Task { try await send(connection, id: "m2") }
+        try await eventually { await bench.count("send") == 2 }
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(bench.prompts == 1)
+        hold.finish()
+        _ = try await next.value
+        await #expect(throws: CancellationError.self) { _ = try await gone.value }
+        #expect(bench.prompts == 2 && bench.keyring.mostPrompting == 1)
+        #expect(await bench.host.control.ran == ["send"])
+    }
+
+    @Test func aCallerThatWentBeforeThePromptIsNotPrompted() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        let (gate, hold) = AsyncStream<Void>.makeStream()
+        await bench.host.fault("control_nonce", .late(gate))
+        let tap = ControlTap()
+        let task = Task { try await send(connection, tap: tap) }
+        try await eventually { await bench.count("control_nonce") == 1 }
+        task.cancel()
+        hold.finish()
+        await #expect(throws: CancellationError.self) { _ = try await task.value }
+        #expect(bench.prompts == 0 && tap.prompts())
+    }
+
+    // MARK: - A host that does not answer
+
+    @Test(arguments: ["control_status", "control_nonce", "control_check"])
+    func anUnansweredCheckEndsAsTheRefusalAndTheConnectionStays(_ command: String) async throws {
+        let connection = try await hasty.required()
+        defer { connection.close() }
+        await hasty.host.fault(command, .ignore)
+        let error = await #expect(throws: ConnectionError.self) { _ = try await send(connection) }
+        #expect(error == refusedForFaceID && error?.mayHaveArrived == false)
+        #expect(await hasty.count("send") == 1)
+        #expect(await hasty.host.control.hellos.count == 1)
+        // Nor does it hold the next tap's change.
+        #expect(try await send(connection, id: "m2").id == "m2")
+        #expect(await hasty.host.control.hellos.count == 1)
+    }
+
+    @Test func anUnansweredForgettingIsUnconfirmed() async throws {
+        let connection = try await hasty.checked()
+        defer { connection.close() }
+        await hasty.host.fault("control_forget", .ignore)
+        #expect(try await hasty.access.forget(from: ControlTap()) == .unconfirmed)
+        #expect(hasty.keyring.keys(for: hasty.hostID).count == 1)
+        #expect(try await hasty.access.forget(from: ControlTap()) == .forgotten)
+    }
+
+    @Test func anUnansweredResumeEndsTheTryAndKeepsTheToken() async throws {
+        let connection = try await hasty.checked()
+        defer { connection.close() }
+        await hasty.host.fault("control_resume", .ignore)
+        try await hasty.reconnect(connection)
+        #expect(await hasty.count("control_resume") == 2)
+        #expect(hasty.access.holdsToken)
+    }
+
+    /// What the app has when it says nothing of it.
+    @Test func anAnswerAfterTheLimitIsNoAnswer() async throws {
+        let connection = try await hasty.required()
+        defer { connection.close() }
+        let (gate, hold) = AsyncStream<Void>.makeStream()
+        await hasty.host.fault("control_check", .late(gate))
+        await #expect(throws: refusedForFaceID) { _ = try await send(connection) }
+        hold.finish()
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(!hasty.access.holdsToken)
+        #expect(await hasty.count("send") == 1)
+    }
+
+    // MARK: - The token's deadline
+
+    @Test func theTokenGoesAtItsDeadlineWithTheConnectionOpen() async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        #expect(bench.access.holdsToken)
+        bench.clock.advance(.seconds(299))
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(bench.access.holdsToken)
+        bench.clock.advance(.seconds(1))
+        try await eventually { !bench.access.holdsToken }
+    }
+
+    @Test func aShorterDeadlineFromAResumeIsKeptToo() async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        await bench.host.setControl { $0.now += .seconds(290) }
+        try await bench.reconnect(connection)
+        bench.clock.advance(.seconds(10))
+        try await eventually { !bench.access.holdsToken }
+    }
+
+    @Test func anOldDeadlineDoesNotTakeANewToken() async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        await bench.host.setControl { $0.now += FakeControl.life }
+        bench.clock.advance(.seconds(200))
+        _ = try await send(connection)
+        bench.clock.advance(.seconds(100))
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(bench.access.holdsToken)
+        bench.clock.advance(.seconds(200))
+        try await eventually { !bench.access.holdsToken }
+    }
+
+    /// By the phone's own clock, as in the app.
+    @Test func theRealClockTakesItToo() async throws {
+        let access = ControlAccess(keyring: bench.keyring, records: bench.records)
+        let key = try await bench.keyring.make(for: bench.hostID)
+        await bench.host.setControl { $0.required = true; $0.key = key }
+        let unused = await bench.connect()
+        unused.close()
+        let connection = bench.open(access: access)
+        defer { connection.close() }
+        let token = Data(count: 32).base64EncodedString()
+        await bench.host.fault("control_check", .answer(#"{"checked": {"resume_token": "\#(token)", "ends_in_ms": 300}}"#))
+        _ = try? await send(connection)
+        #expect(access.holdsToken)
+        try await eventually { !access.holdsToken }
     }
 }
 

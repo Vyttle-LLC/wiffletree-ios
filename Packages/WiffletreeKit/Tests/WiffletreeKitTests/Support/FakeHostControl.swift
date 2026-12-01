@@ -19,6 +19,10 @@ struct FakeControl {
         case ignore
         /// Runs it, and answers a result no one can read.
         case garble
+        /// Runs it, and answers a refusal.
+        case runThenRefuse
+        /// Answers nothing, and runs it once the stream ends.
+        case lost(AsyncStream<Void>)
     }
 
     static let life = Duration.seconds(300)
@@ -84,6 +88,13 @@ extension FakeHost {
         return Self.line(["control_secret": secret.base64EncodedString(), "host_id": (host ?? id).hex, "device_id": device.hex])
     }
 
+    /// Another code for the same setup, leaving the request that waits: one more proof is another key's.
+    func reopenControlSetup(for device: KeyID) -> String {
+        let pending = control.pendingKey
+        defer { control.pendingKey = pending }
+        return openControlSetup(for: device)
+    }
+
     /// The human clicks Allow.
     func allowPendingControl() {
         control.key = control.pendingKey
@@ -91,6 +102,10 @@ extension FakeHost {
         control.code = nil
         control.mark = nil
         control.token = nil
+    }
+
+    func allowPendingControlIfAny() {
+        if control.pendingKey != nil { allowPendingControl() }
     }
 
     func setCapabilities(_ capabilities: [String]) {
@@ -119,15 +134,26 @@ extension FakeHost {
         case .answer(let json):
             try await channel.send(#"{"version": 2, "id": "\#(id)", "result": \#(json), "error": null}"#)
             return true
+        case .lost(let gate):
+            let channelID = ObjectIdentifier(channel)
+            Task {
+                for await _ in gate {}
+                await self.runLost(text, id: id, from: device, on: channelID)
+            }
+            return true
         default: break
         }
         guard type.hasPrefix("control_") || FakeControl.checked.contains(type) else { return false }
+        // Once the connection is closed, whatever it still holds is refused and not run.
+        if channel.isClosed, type != "control_forget" { return true }
         let line = answer(type, command, id: id, from: device, on: ObjectIdentifier(channel))
         switch fault {
         case .dropAfter:
             channel.close()
         case .garble:
             try await channel.send(#"{"version": 2, "id": "\#(id)", "result": 7, "error": null}"#)
+        case .runThenRefuse:
+            try await channel.send(Self.refusal(id, "Something went wrong", code: nil))
         case .late(let gate):
             Task {
                 for await _ in gate {}
@@ -137,6 +163,11 @@ extension FakeHost {
             try await channel.send(line)
         }
         return true
+    }
+
+    private func runLost(_ text: String, id: String, from device: KeyID, on channel: ObjectIdentifier) {
+        let command = try! JSONSerialization.jsonObject(with: Data(text.utf8)) as! [String: Any]
+        _ = answer(command["type"] as! String, command, id: id, from: device, on: channel)
     }
 
     private static func refusal(_ id: String, _ words: String, code: String?) -> String {

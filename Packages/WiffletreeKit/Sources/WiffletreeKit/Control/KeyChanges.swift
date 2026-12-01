@@ -2,7 +2,7 @@ import Synchronization
 
 /// What is being changed of each host's Control keys: one setup, recovery or forgetting of a host at
 /// a time, and which keys nothing may delete meanwhile. One for the whole app, since two accesses
-/// to a host would share its keys.
+/// to a host would share its keys. It never calls the keyring, which may not answer.
 final class KeyChanges: Sendable {
     static let shared = KeyChanges()
 
@@ -12,16 +12,20 @@ final class KeyChanges: Sendable {
         /// Keys sent to the host that it has not been heard to have or refuse, so it may take them yet.
         /// Not kept over the app's end, which closes the connection: what that still held the host refuses.
         var unanswered: Set<KeyID> = []
+        /// Keys to delete once the host says that it has none, after a forgetting it did not confirm.
+        var forgetting: Set<KeyID> = []
+        /// Keys sent with a recovery code whose outcome was never told to the person.
+        var recovering: Set<KeyID> = []
     }
 
     private let hosts = Mutex<[KeyID: Host]>([:])
 
-    /// Throws `keyChangeRunning` while another runs: a second one that waited would prompt, or
-    /// delete a key, long after the person asked for it.
-    func begin(for host: KeyID, keys: @Sendable () throws -> [KeyID]) throws {
+    /// Takes the host's turn, its keys being `keys`. Throws `keyChangeRunning` while another change
+    /// runs: a second one that waited would prompt, or delete a key, long after the person asked for it.
+    func begin(for host: KeyID, keys: [KeyID]) throws {
         try hosts.withLock { hosts in
             guard hosts[host]?.before == nil else { throw ControlError.keyChangeRunning }
-            hosts[host, default: Host()].before = Set(try keys())
+            hosts[host, default: Host()].before = Set(keys)
         }
     }
 
@@ -45,5 +49,33 @@ final class KeyChanges: Sendable {
             let state = hosts[host] ?? Host()
             return Set(keys).intersection(state.before ?? Set(keys)).subtracting(state.unanswered)
         }
+    }
+
+    /// A forgetting was sent, and may have been done.
+    func forgets(_ keys: Set<KeyID>, of host: KeyID) {
+        hosts.withLock { $0[host, default: Host()].forgetting.formUnion(keys) }
+    }
+
+    /// Those of `keys` that a forgetting left to delete, once a status says that the host has none.
+    func takeForgetting(_ keys: Set<KeyID>, of host: KeyID) -> Set<KeyID> {
+        hosts.withLock { hosts in
+            let taken = hosts[host]?.forgetting.intersection(keys) ?? []
+            hosts[host]?.forgetting.subtract(taken)
+            return taken
+        }
+    }
+
+    /// The key is about to be sent with a recovery code.
+    func recovers(with key: KeyID, of host: KeyID) {
+        hosts.withLock { _ = $0[host, default: Host()].recovering.insert(key) }
+    }
+
+    func isRecovering(with key: KeyID, of host: KeyID) -> Bool {
+        hosts.withLock { $0[host]?.recovering.contains(key) ?? false }
+    }
+
+    /// The person was told, or the host has made another code since.
+    func recoveryIsOver(with key: KeyID, of host: KeyID) {
+        hosts.withLock { _ = $0[host]?.recovering.remove(key) }
     }
 }

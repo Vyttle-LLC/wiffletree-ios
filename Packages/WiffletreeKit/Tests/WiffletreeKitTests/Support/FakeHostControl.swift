@@ -30,6 +30,7 @@ struct FakeControl {
     static let notSetUpWords = "Studio Mac needs Face ID for this, and this device isn't set up for it. Set it up on Studio Mac"
 
     var level = "control"
+    var runsWhatAClosedConnectionHeld = false
     var required = false
     var number: UInt64 = 1
     var change: String? = String(repeating: "a1", count: 16)
@@ -87,6 +88,12 @@ extension FakeHost {
         return Self.line(["control_secret": secret.base64EncodedString(), "host_id": (host ?? id).hex, "device_id": device.hex])
     }
 
+    /// The code that shows, or a new one once its request was allowed.
+    func shownControlSetup(for device: KeyID) -> String {
+        guard let secret = control.setupSecret else { return openControlSetup(for: device) }
+        return Self.line(["control_secret": secret.base64EncodedString(), "host_id": id.hex, "device_id": device.hex])
+    }
+
     /// Another code for the same setup, leaving the request that waits: one more proof is another key's.
     func reopenControlSetup(for device: KeyID) -> String {
         let pending = control.pendingKey
@@ -137,6 +144,8 @@ extension FakeHost {
             let channelID = ObjectIdentifier(channel)
             Task {
                 for await _ in gate {}
+                // As the contract has it, unless a test says that this host does not keep to it.
+                if channel.isClosed, await !self.control.runsWhatAClosedConnectionHeld { return }
                 await self.runLost(text, id: id, from: device, on: channelID)
             }
             return true

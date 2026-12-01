@@ -65,7 +65,8 @@ public struct ControlSetup: Equatable, Sendable {
 
 /// How a recovery ended.
 public enum ControlRecovery: Equatable, Sendable {
-    /// The host has the new key. Tell the person to destroy the code.
+    /// The host has this key, the new one or that of an earlier try whose outcome was not heard. Tell
+    /// the person to destroy the code.
     case recovered(KeyID)
     /// The host refused, in its words, and the key before stays in force.
     case refused(String)
@@ -76,8 +77,11 @@ public enum ControlRecovery: Equatable, Sendable {
 
 /// How a forgetting ended, when the host did not refuse it.
 public enum ControlForgetting: Equatable, Sendable {
-    /// The host has no key of this device's, and they are gone here.
+    /// The host has no key of this device's, and none is here.
     case forgotten
-    /// The host did not say so, or still names a key that is here, so every key is kept.
+    /// The host has no key of this device's. One is kept here, such as one it may yet take.
+    case forgottenOnHost
+    /// The host did not say so, or still names a key that is here or one that waits, so every key is
+    /// kept. The first status that names neither deletes them.
     case unconfirmed
 }

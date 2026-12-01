@@ -2,6 +2,10 @@ import Foundation
 import Synchronization
 
 /// The device's Control keys, one host apart from another, and the prompt to sign with one.
+///
+/// `make`, `sign` and `keys` must end when their Task is cancelled, the prompt with them: until
+/// `make` or `sign` ends, no other prompt shows, and until `make` ends, the host's keys can't be
+/// changed otherwise.
 public protocol ControlKeyring: Sendable {
     /// Whether the app is active, so a prompt would be seen.
     var isAppActive: Bool { get async }
@@ -70,6 +74,7 @@ public final class ControlAccess: Sendable {
     /// How long a host may take to answer a command of Face ID.
     private let limit: Duration
     private let changes: KeyChanges
+    private let prompts: PromptTurn
     private let shared = Mutex(Shared())
     /// When the latest answer compared with a record was asked for. Held while one is compared, so
     /// answers are, one at a time.
@@ -83,7 +88,7 @@ public final class ControlAccess: Sendable {
         keyring: any ControlKeyring, records: any SwitchRecordStore,
         now: @escaping @Sendable () -> Date, elapsed: @escaping @Sendable () -> ContinuousClock.Instant,
         sleep: @escaping @Sendable (ContinuousClock.Instant) async -> Void = { try? await Task.sleep(until: $0, clock: .continuous) },
-        limit: Duration = handshakeStepLimit, changes: KeyChanges = .shared
+        limit: Duration = handshakeStepLimit, changes: KeyChanges = .shared, prompts: PromptTurn = .shared
     ) {
         self.keyring = keyring
         self.records = records
@@ -92,6 +97,7 @@ public final class ControlAccess: Sendable {
         self.sleep = sleep
         self.limit = limit
         self.changes = changes
+        self.prompts = prompts
     }
 
     func run(over connection: RemoteHostConnection) {
@@ -120,6 +126,8 @@ public final class ControlAccess: Sendable {
         let deletable = changes.deletable((try? keyring.keys(for: host)) ?? [], of: host)
         let answer = try await askStatus(session)
         deleteReplacedKeys(answer.status, among: deletable, for: host)
+        finishForgetting(answer.status, among: deletable, for: host)
+        if answer.status.codeMade, let key = answer.status.keyID { changes.recoveryIsOver(with: key, of: host) }
         for key in [answer.status.keyID, answer.status.pendingKeyID].compactMap(\.self) { changes.settled(key, for: host) }
         return answer
     }
@@ -209,6 +217,8 @@ public final class ControlAccess: Sendable {
     func change<Reply: Sendable>(
         on session: HostSession, from tap: ControlTap, _ send: @Sendable () async throws(ConnectionError) -> Reply
     ) async throws -> Reply {
+        // Whoever asked for it may have gone while the connection was waited for.
+        try Task.checkCancellation()
         let token = shared.withLock { $0.token?.id }
         do {
             return try await send()
@@ -244,12 +254,12 @@ public final class ControlAccess: Sendable {
             }
             guard let proof else { return }
             guard proof.waiting > 0 else {
-                _ = await proof.task.result
+                _ = try? await Self.value(of: proof.task)
                 try Task.checkCancellation()
                 continue
             }
             let outcome = try await withTaskCancellationHandler {
-                try await proof.task.value
+                try await Self.value(of: proof.task)
             } onCancel: {
                 leave(proof.id, on: id)
             }
@@ -259,6 +269,21 @@ public final class ControlAccess: Sendable {
             case .tapSpent: continue
             }
         }
+    }
+
+    /// What the proof came to. Cancelled, its waiter is let go at once, though the proof goes on for others.
+    private static func value(of proof: Task<Proof.Outcome, any Error>) async throws -> Proof.Outcome {
+        let (outcomes, sink) = AsyncThrowingStream<Proof.Outcome, any Error>.makeStream()
+        Task {
+            do {
+                sink.yield(try await proof.value)
+                sink.finish()
+            } catch {
+                sink.finish(throwing: error)
+            }
+        }
+        for try await outcome in outcomes { return outcome }
+        throw CancellationError()
     }
 
     /// A change that waited for a proof was cancelled.
@@ -272,7 +297,12 @@ public final class ControlAccess: Sendable {
         abandoned?.cancel()
     }
 
+    /// Prompts in the phone's turn, taken before the nonce is asked for, which lives only a minute.
     private func prompt(on session: HostSession, for tap: ControlTap, refused: ConnectionError) async throws -> Proof.Outcome {
+        try await prompts.hold { try await self.promptInTurn(on: session, for: tap, refused: refused) }
+    }
+
+    private func promptInTurn(on session: HostSession, for tap: ControlTap, refused: ConnectionError) async throws -> Proof.Outcome {
         do {
             // Two keys are kept during a replacement, and only one is in force.
             guard let key = try await status(on: session).status.keyID, try keyring.keys(for: session.hostID).contains(key) else {
@@ -312,7 +342,7 @@ public final class ControlAccess: Sendable {
         let session = try await offeringLink()
         try code.check(hostID: session.hostID, deviceID: session.deviceID)
         let host = session.hostID
-        try changes.begin(for: host) { try keyring.keys(for: host) }
+        try changes.begin(for: host, keys: try keyring.keys(for: host))
         defer { changes.end(for: host) }
         let (publicKey, key) = try await makeKey(for: host)
         let command = ControlEnrollCommand(publicKey: TerminalBytes(publicKey), proof: TerminalBytes(code.proof(publicKey: publicKey)))
@@ -332,9 +362,13 @@ public final class ControlAccess: Sendable {
         }
     }
 
-    /// A new key, about to be sent. One whose asker has gone meanwhile is not sent, nor kept.
+    /// A new key, about to be sent. No face is tried for an asker who has gone, and a key made
+    /// meanwhile is not sent, nor kept.
     private func makeKey(for host: KeyID) async throws -> (publicKey: Data, id: KeyID) {
-        let publicKey = try await keyring.make(for: host)
+        let publicKey = try await prompts.hold { [keyring] in
+            try Task.checkCancellation()
+            return try await keyring.make(for: host)
+        }
         let key = KeyID(publicKey: publicKey)
         guard !Task.isCancelled else {
             keyring.delete(key, for: host)
@@ -358,9 +392,10 @@ public final class ControlAccess: Sendable {
         let code = try ControlRecoveryCode(typed: typed)
         let session = try await offeringLink()
         let host = session.hostID
-        try changes.begin(for: host) { try keyring.keys(for: host) }
+        try changes.begin(for: host, keys: try keyring.keys(for: host))
         defer { changes.end(for: host) }
         let (publicKey, key) = try await makeKey(for: host)
+        changes.recovers(with: key, of: host)
         var refusal: String?
         do throws(ConnectionError) {
             let command = ControlRecoverCommand(code: code.bytes, publicKey: TerminalBytes(publicKey))
@@ -370,36 +405,52 @@ public final class ControlAccess: Sendable {
         }
         // Whatever it answered, only what it then has says whether the code is spent.
         let status = try? await status().status
-        if status?.keyID == key {
-            shared.withLock { $0.token = nil }
-            return .recovered(key)
+        if refusal != nil {
+            letGo(key, of: host, saying: status)
+            if let status, status.keyID != key { changes.recoveryIsOver(with: key, of: host) }
         }
-        guard let refusal else { return .unconfirmed(key) }
-        letGo(key, of: host, saying: status)
-        return .refused(refusal)
+        // The key of this try, or of one before it that had worked unheard and spent the code.
+        if let inForce = status?.keyID, changes.isRecovering(with: inForce, of: host) {
+            shared.withLock { $0.token = nil }
+            changes.recoveryIsOver(with: inForce, of: host)
+            return .recovered(inForce)
+        }
+        return refusal.map(ControlRecovery.refused) ?? .unconfirmed(key)
     }
 
     /// Forgets this device's key at the host. Those that are here go once it answered and a status
-    /// names none of them.
+    /// names none of them and none that waits: this one's, or the first that does.
     public func forget(from tap: ControlTap) async throws -> ControlForgetting {
         let session = try await offeringLink()
         let host = session.hostID
-        try changes.begin(for: host) { try keyring.keys(for: host) }
+        let before = try keyring.keys(for: host)
+        try changes.begin(for: host, keys: before)
         defer { changes.end(for: host) }
-        let deletable = changes.deletable(try keyring.keys(for: host), of: host)
+        let deletable = changes.deletable(before, of: host)
         do {
             _ = try await change(on: session, from: tap) { [limit] () async throws(ConnectionError) in
                 try await session.controlRequest(ControlForgetCommand(), within: limit)
             }
         } catch let error as ConnectionError where error.mayHaveArrived {
+            changes.forgets(deletable, of: host)
             return .unconfirmed
         }
         shared.withLock { $0.token = nil }
-        guard let status = try? await status().status, let keys = try? keyring.keys(for: host),
-              !keys.contains(where: { $0 == status.keyID || $0 == status.pendingKeyID })
+        changes.forgets(deletable, of: host)
+        // Deletes them, if it names none.
+        guard let status = try? await status().status, let keys = try? keyring.keys(for: host), hasNone(of: keys, status)
         else { return .unconfirmed }
-        for key in keys where deletable.contains(key) { keyring.delete(key, for: host) }
-        return .forgotten
+        return keys.isEmpty ? .forgotten : .forgottenOnHost
+    }
+
+    /// Whether the host has none of these keys in force, and none waits.
+    private func hasNone(of keys: [KeyID], _ status: ControlStatus) -> Bool {
+        status.pendingKeyID == nil && !(status.keyID.map(keys.contains) ?? false)
+    }
+
+    private func finishForgetting(_ status: ControlStatus, among deletable: Set<KeyID>, for host: KeyID) {
+        guard let keys = try? keyring.keys(for: host), hasNone(of: keys, status) else { return }
+        for key in changes.takeForgetting(deletable, of: host) { keyring.delete(key, for: host) }
     }
 
     /// Deletes those of `deletable` that were made before the key in force. One that waits at the

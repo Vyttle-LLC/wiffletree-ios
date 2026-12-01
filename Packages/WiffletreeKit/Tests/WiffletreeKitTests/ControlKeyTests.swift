@@ -99,19 +99,18 @@ struct ControlKeyTests {
     @Test func theTurnIsTheHostsAndNotTheAccesses() async throws {
         let changes = KeyChanges()
         let host = DeviceKey().id
-        try changes.begin(for: host) { [] }
-        #expect(throws: ControlError.keyChangeRunning) { try changes.begin(for: host) { [] } }
-        #expect(throws: Never.self) { try changes.begin(for: DeviceKey().id) { [] } }
+        try changes.begin(for: host, keys: [])
+        #expect(throws: ControlError.keyChangeRunning) { try changes.begin(for: host, keys: []) }
+        #expect(throws: Never.self) { try changes.begin(for: DeviceKey().id, keys: []) }
         changes.end(for: host)
-        #expect(throws: Never.self) { try changes.begin(for: host) { [] } }
-        #expect(throws: SoftwareKeyring.Cancelled.self) { try changes.begin(for: DeviceKey().id) { throw SoftwareKeyring.Cancelled() } }
+        #expect(throws: Never.self) { try changes.begin(for: host, keys: []) }
         // The app's accesses all have the one.
         let first = ControlAccess(keyring: bench.keyring, records: bench.records)
         let connection = await bench.connect()
         connection.close()
         let opened = bench.open(access: first)
         defer { opened.close() }
-        try KeyChanges.shared.begin(for: bench.hostID) { [] }
+        try KeyChanges.shared.begin(for: bench.hostID, keys: [])
         defer { KeyChanges.shared.end(for: bench.hostID) }
         await #expect(throws: ControlError.keyChangeRunning) { _ = try await first.recover(typed: typedCode) }
     }
@@ -125,6 +124,192 @@ struct ControlKeyTests {
         await #expect(throws: SoftwareKeyring.Cancelled.self) { _ = try await bench.access.forget(from: ControlTap()) }
         bench.keyring.cancel(false)
         await #expect(throws: Never.self) { _ = try await bench.access.setUp(scanned: await code()) }
+    }
+
+    /// Waiting for another tap's prompt, or for its turn to prompt, it holds the host's turn. Cancelled,
+    /// it lets go at once, though that prompt still shows.
+    @Test(arguments: ["forget", "setUp", "recover"])
+    func aChangeThatWaitsForAPromptLetsGoOfItsTurnAtOnce(_ name: String) async throws {
+        let unused = try await connect()
+        unused.close()
+        let changes = KeyChanges()
+        let access = ControlBench.access(bench.keyring, bench.records, bench.clock, .seconds(30), changes)
+        let connection = bench.open(access: access)
+        defer { connection.close() }
+        let (gate, hold) = AsyncStream<Void>.makeStream()
+        defer { hold.finish() }
+        bench.keyring.whileAsking { await Task { for await _ in gate {} }.value }
+        let other = Task { _ = try await connection.request(AnyChange(), from: ControlTap()) }
+        try await eventually { bench.prompts == 1 }
+        let scanned = await code()
+        let waiting = Task { try await Self.change(name, scanned, access) }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(throws: ControlError.keyChangeRunning) { try changes.begin(for: bench.hostID, keys: []) }
+        waiting.cancel()
+        await #expect(throws: CancellationError.self) { try await waiting.value }
+        #expect(throws: Never.self) { try changes.begin(for: bench.hostID, keys: []) }
+        #expect(bench.keyring.made.count == 1)
+        hold.finish()
+        try await other.value
+        #expect(await bench.count("control_forget") == (name == "forget" ? 1 : 0))
+    }
+
+    /// A keyring that does not answer for one host holds neither its turn nor another host's.
+    @Test func aKeyringThatDoesNotAnswerHoldsNoTurn() async throws {
+        let changes = KeyChanges()
+        let blocked = BlockedKeyring()
+        let unused = await bench.connect()
+        unused.close()
+        let access = ControlBench.access(blocked, bench.records, bench.clock, .seconds(30), changes)
+        let connection = bench.open(access: access)
+        defer { connection.close() }
+        try await eventually { (try? await access.status()) != nil }
+        blocked.block()
+        let stuck = Task { _ = try? await access.recover(typed: typedCode) }
+        try await eventually { blocked.isWaitedFor }
+        #expect(throws: Never.self) { try changes.begin(for: bench.hostID, keys: []) }
+        #expect(throws: Never.self) { try changes.begin(for: DeviceKey().id, keys: []) }
+        #expect(changes.deletable([], of: DeviceKey().id).isEmpty)
+        blocked.letGo()
+        await stuck.value
+    }
+
+    // MARK: - What a forgetting leaves
+
+    /// One the host may yet take stays, so it is not said that none is here.
+    @Test func aForgettingThatLeavesAKeyHereSaysSo() async throws {
+        let unused = try await connect()
+        unused.close()
+        let short = ControlBench.access(bench.keyring, bench.records, bench.clock, .milliseconds(500), KeyChanges())
+        let connection = bench.open(access: short)
+        defer { connection.close() }
+        await bench.host.fault("control_enroll", .ignore)
+        await #expect(throws: ConnectionError.timedOut) { _ = try await short.setUp(scanned: await code()) }
+        #expect(try await short.forget(from: ControlTap()) == .forgottenOnHost)
+        #expect(keys == [bench.keyring.made[1]])
+    }
+
+    /// The host did it, and was not heard: the first status that names none deletes what it would have.
+    @Test(arguments: [FakeControl.Fault.garble, .runThenRefuse, .dropAfter])
+    func anUnconfirmedForgettingIsFinishedByTheNextStatus(_ fault: FakeControl.Fault) async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        await bench.host.fault("control_forget", fault)
+        if case .runThenRefuse = fault {
+            // Refused, so the person was told that it is not done, and nothing is deleted.
+            await #expect(throws: ConnectionError.self) { _ = try await bench.access.forget(from: ControlTap()) }
+            _ = try await bench.access.status()
+            #expect(keys.count == 1)
+            return
+        }
+        #expect(try await bench.access.forget(from: ControlTap()) == .unconfirmed)
+        try await bench.afterReconnect(connection)
+        _ = try await bench.access.status()
+        try await eventually { keys.isEmpty }
+    }
+
+    @Test func anUnconfirmedForgettingWhoseStatusFailedIsFinishedByTheNext() async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        await bench.host.fault("control_status", .refuse("The store could not be read", code: nil))
+        #expect(try await bench.access.forget(from: ControlTap()) == .unconfirmed)
+        #expect(keys.count == 1)
+        _ = try await bench.access.status()
+        #expect(keys.isEmpty)
+    }
+
+    /// The host never had it: each status names the key, which stays, and works.
+    @Test func anUnconfirmedForgettingThatWasNotDoneDeletesNothing() async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        await bench.host.fault("control_forget", .dropBefore)
+        #expect(try await bench.access.forget(from: ControlTap()) == .unconfirmed)
+        try await bench.afterReconnect(connection)
+        for _ in 0..<3 { _ = try await bench.access.status() }
+        #expect(keys.count == 1)
+        // With any other key in force, too, none of ours is, and it goes.
+        await bench.host.setControl { $0.key = DeviceKey().publicKey }
+        _ = try await bench.access.status()
+        #expect(keys.isEmpty)
+    }
+
+    /// While one waits nothing goes, and a key made after the forgetting is not its.
+    @Test func anUnconfirmedForgettingTakesNoKeyMadeSince() async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        await bench.host.fault("control_forget", .garble)
+        #expect(try await bench.access.forget(from: ControlTap()) == .unconfirmed)
+        let setup = try await bench.access.setUp(scanned: await code())
+        _ = try await bench.access.status()
+        #expect(keys == [bench.keyring.made[0], setup.keyID])
+        // The human declines.
+        await bench.host.setControl { $0.pendingKey = nil }
+        _ = try await bench.access.status()
+        #expect(keys == [setup.keyID])
+    }
+
+    /// Without a forgetting a host that names none deletes nothing: the key may be denied for a while.
+    @Test func aStatusThatNamesNoneDeletesNothingByItself() async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        await bench.host.setControl { $0.key = nil }
+        for _ in 0..<3 { _ = try await bench.access.status() }
+        #expect(keys.count == 1)
+    }
+
+    // MARK: - A recovery that worked unheard
+
+    /// Recovered with the first try, whose reply and status were lost.
+    private func recoverUnheard() async throws -> KeyID {
+        await bench.host.fault("control_recover", .garble)
+        await bench.host.fault("control_status", .refuse("The store could not be read", code: nil))
+        let key = bench.keyring.made.count
+        #expect(try await bench.access.recover(typed: typedCode) == .unconfirmed(bench.keyring.made[key]))
+        return bench.keyring.made[key]
+    }
+
+    @Test(arguments: [false, true])
+    func aRecoveryTriedAgainAfterOneThatWorkedIsToldAsRecovered(_ statusCameMeanwhile: Bool) async throws {
+        let connection = try await connect()
+        defer { connection.close() }
+        let first = try await recoverUnheard()
+        if statusCameMeanwhile { _ = try await bench.access.status() }
+        #expect(try await bench.access.recover(typed: typedCode) == .recovered(first))
+        #expect(keys == [first])
+        // Told once: what is typed after that is a code that doesn't work.
+        #expect(try await bench.access.recover(typed: typedCode) == .refused("That recovery code doesn't work"))
+        #expect(keys == [first])
+    }
+
+    /// Another code was made since, so one that is refused now is not the one that was spent.
+    @Test func aCodeMadeSinceIsNotToldAsTheSpentOne() async throws {
+        let connection = try await connect()
+        defer { connection.close() }
+        let first = try await recoverUnheard()
+        await bench.host.setControl { $0.code = Data(count: 16) }
+        #expect(try await bench.access.recover(typed: typedCode) == .refused("That recovery code doesn't work"))
+        #expect(keys == [first])
+    }
+
+    /// The first try did not work: the second is refused as it is.
+    @Test func aRecoveryTriedAgainAfterOneThatDidNotWorkIsRefused() async throws {
+        let connection = try await connect()
+        defer { connection.close() }
+        await bench.host.fault("control_recover", .answer("7"))
+        _ = try await bench.access.recover(typed: typedCode)
+        await bench.host.setControl { $0.code = nil }
+        #expect(try await bench.access.recover(typed: typedCode) == .refused("That recovery code doesn't work"))
+        #expect(await hasTheHostsKey)
+    }
+
+    /// Refused though it ran, with no status to say so: the next try's says it.
+    @Test func aRecoveryRefusedThoughItRanIsToldByTheNext() async throws {
+        let connection = try await connect()
+        defer { connection.close() }
+        await bench.host.fault("control_recover", .runThenRefuse)
+        await bench.host.fault("control_status", .refuse("The store could not be read", code: nil))
+        #expect(try await bench.access.recover(typed: typedCode) == .refused("Something went wrong"))
+        #expect(try await bench.access.recover(typed: typedCode) == .recovered(bench.keyring.made[1]))
     }
 
     // MARK: - What a deletion may take
@@ -247,6 +432,7 @@ struct ControlKeyTests {
         connection.close()
         let (gate, hold) = AsyncStream<Void>.makeStream()
         defer { hold.finish() }
+        await bench.host.setControl { $0.runsWhatAClosedConnectionHeld = true }
         await bench.host.fault("control_enroll", .lost(gate))
         let first = ControlBench.access(bench.keyring, bench.records, bench.clock, .milliseconds(500), KeyChanges())
         let opened = bench.open(access: first)
@@ -392,9 +578,10 @@ struct ControlKeyOverlapTests {
         print("overlap, \(isFaulty ? "faulty" : "honest") host: seeds from \(first), CONTROL_SEED=\(first) to repeat")
         let total = Mutex(Tally())
         try await withThrowingTaskGroup(of: Void.self) { group in
-            for lane in 0..<8 {
+            let lanes = 64
+            for lane in 0..<lanes {
                 group.addTask {
-                    for offset in stride(from: lane, to: seeds, by: 8) {
+                    for offset in stride(from: lane, to: seeds, by: lanes) {
                         let seed = first &+ UInt64(offset)
                         let world = World(seed: seed, isFaulty: isFaulty)
                         try await world.run()
@@ -440,17 +627,26 @@ struct ControlKeyOverlapTests {
             for _ in 0 ..< pick(12) { await Task.yield() }
         }
 
+        /// Long enough for whole commands to run meanwhile.
+        private func takeTime() async {
+            // A prompt goes on when its caller has gone.
+            let length = pick(8)
+            if length > 0 { await Task { try? await Task.sleep(for: .milliseconds(length)) }.value }
+        }
+
         func run() async throws {
             let host = bench.host
             let key = try await bench.keyring.make(for: bench.hostID)
             await host.pairDevice(bench.device)
             await host.setCapabilities(["events", "control-check"])
-            await host.setControl { $0.key = key; $0.code = codeBytes }
-            bench.keyring.whileMaking { [self] in await pause() }
+            await host.setControl { $0.key = key; $0.code = codeBytes; $0.required = true }
+            bench.keyring.whileMaking { [self] in await takeTime() }
+            bench.keyring.whileAsking { [self] in await takeTime() }
             for _ in 0..<2 { try await runOfTheApp() }
             // Whatever waits is allowed, and the app has its last word.
             await host.allowPendingControlIfAny()
             bench.keyring.whileMaking(nil)
+            bench.keyring.whileAsking(nil)
         }
 
         private func runOfTheApp() async throws {
@@ -459,15 +655,23 @@ struct ControlKeyOverlapTests {
             let connection = bench.open(access: access)
             let endsEarly = pick(2) == 0
             await withTaskGroup(of: Void.self) { group in
-                for _ in 0 ..< 2 + pick(3) {
-                    let operation = pick(4)
-                    group.addTask { await self.perform(operation, access) }
+                for _ in 0 ..< 3 + pick(4) {
+                    let operation = pick(8)
+                    let goes = pick(8) == 0
+                    group.addTask {
+                        let task = Task { await self.perform(operation, access, connection) }
+                        if goes {
+                            await self.takeTime()
+                            task.cancel()
+                        }
+                        await task.value
+                    }
                 }
                 group.addTask { await self.human() }
                 if isFaulty { group.addTask { await self.faults() } }
                 if endsEarly {
                     group.addTask {
-                        for _ in 0 ..< 1 + self.pick(6) { await self.pause() }
+                        for _ in 0 ..< self.pick(4) { await self.takeTime() }
                         keyring.end()
                         connection.close()
                         self.counts.withLock { $0.ended += 1 }
@@ -479,13 +683,17 @@ struct ControlKeyOverlapTests {
             connection.close()
         }
 
-        private func perform(_ operation: Int, _ access: ControlAccess) async {
-            await pause()
+        private func perform(_ operation: Int, _ access: ControlAccess, _ connection: RemoteHostConnection) async {
+            if pick(2) == 0 { await takeTime() } else { await pause() }
             do {
                 switch operation {
-                case 0: _ = try await access.setUp(scanned: await bench.host.openControlSetup(for: bench.device.id))
-                case 1: _ = try await access.recover(typed: typedCode)
-                case 2:
+                case 0, 1: _ = try await access.setUp(scanned: await bench.host.shownControlSetup(for: bench.device.id))
+                case 2, 3:
+                    // A code made at the Mac for whichever key it has.
+                    await bench.host.setControl { if $0.key != nil { $0.code = codeBytes } }
+                    _ = try await access.recover(typed: typedCode)
+                case 4: _ = try await connection.request(AnyChange(), from: ControlTap())
+                case 5:
                     if try await access.forget(from: ControlTap()) == .forgotten { counts.withLock { $0.forgotten += 1 } }
                 default: _ = try await access.status()
                 }
@@ -494,12 +702,11 @@ struct ControlKeyOverlapTests {
             } catch {}
         }
 
-        /// Allows whatever waits, without looking at the phone, and makes new recovery codes.
+        /// Allows whatever waits, without looking at the phone.
         private func human() async {
-            for _ in 0..<4 {
-                await pause()
-                await bench.host.allowPendingControlIfAny()
-                if pick(2) == 0 { await bench.host.setControl { if $0.key != nil { $0.code = codeBytes } } }
+            for _ in 0..<8 {
+                if pick(3) == 0 { await pause() } else { await takeTime() }
+                if pick(3) == 0 { await bench.host.allowPendingControlIfAny() }
             }
         }
 
@@ -526,11 +733,11 @@ struct ControlKeyOverlapTests {
         private func late(_ command: String) -> FakeControl.Fault {
             let (gate, hold) = AsyncStream<Void>.makeStream()
             Task {
-                for _ in 0..<4 { await pause() }
+                for _ in 0 ..< 1 + pick(20) { await takeTime() }
                 hold.finish()
             }
-            // Not across the app's end, when the host refuses what a closed connection still held.
-            return .late(gate)
+            // Lost, it runs even after the phone gave up on it, though not over a closed connection.
+            return pick(2) == 0 ? .late(gate) : .lost(gate)
         }
 
         func outcome() async -> (lockedOut: Bool, most: Int, replaced: Int, forgotten: Int, refused: Int, ended: Int) {

@@ -49,9 +49,12 @@ final class SoftwareKeyring: ControlKeyring {
         let trying = state.withLock { state in
             state.keys[host, default: []].append(key)
             state.made.append(KeyID(publicKey: publicKey))
+            state.prompting += 1
+            state.mostPrompting = max(state.mostPrompting, state.prompting)
             return state.whileMaking
         }
         await trying?()
+        state.withLock { $0.prompting -= 1 }
         return publicKey
     }
 
@@ -81,6 +84,35 @@ final class SoftwareKeyring: ControlKeyring {
             state.keys[host]?.removeAll { KeyID(publicKey: $0.publicKey.x963Representation) == key }
         }
     }
+}
+
+/// A keyring with no keys, which can be made not to answer.
+final class BlockedKeyring: ControlKeyring {
+    private let state = Mutex((isBlocked: false, isWaitedFor: false))
+    private let gate = DispatchSemaphore(value: 0)
+
+    var isAppActive: Bool { true }
+    var isWaitedFor: Bool { state.withLock { $0.isWaitedFor } }
+
+    func block() { state.withLock { $0.isBlocked = true } }
+
+    func letGo() {
+        state.withLock { $0.isBlocked = false }
+        gate.signal()
+    }
+
+    func keys(for host: KeyID) -> [KeyID] {
+        let isBlocked = state.withLock { state in
+            if state.isBlocked { state.isWaitedFor = true }
+            return state.isBlocked
+        }
+        if isBlocked { gate.wait() }
+        return []
+    }
+
+    func make(for host: KeyID) async throws -> Data { throw CancellationError() }
+    func sign(_ message: Data, with key: KeyID, for host: KeyID) async throws -> Data { throw CancellationError() }
+    func delete(_ key: KeyID, for host: KeyID) {}
 }
 
 /// The keys as one run of the app sees them. They outlive it, and once it has ended it does nothing more.
@@ -156,21 +188,44 @@ final class MemoryRecords: SwitchRecordStore {
 
 /// The phone's two clocks, moved by hand.
 final class HandClock: Sendable {
-    private let state = Mutex((instant: ContinuousClock.now, milliseconds: Int64(1_795_000_000_000)))
+    private struct State {
+        var instant = ContinuousClock.now
+        var milliseconds = Int64(1_795_000_000_000)
+        var sleepers: [(deadline: ContinuousClock.Instant, continuation: CheckedContinuation<Void, Never>)] = []
+    }
+
+    private let state = Mutex(State())
+
+    deinit {
+        for sleeper in state.withLock({ $0.sleepers }) { sleeper.continuation.resume() }
+    }
 
     var instant: ContinuousClock.Instant { state.withLock { $0.instant } }
     var date: Date { state.withLock { Date(timeIntervalSince1970: Double($0.milliseconds) / 1000) } }
 
     func advance(_ duration: Duration) {
-        state.withLock { state in
+        let due = state.withLock { state in
             state.instant += duration
             state.milliseconds += duration.components.seconds * 1000
+            let instant = state.instant
+            let due = state.sleepers.filter { $0.deadline <= instant }
+            state.sleepers.removeAll { $0.deadline <= instant }
+            return due.map(\.continuation)
         }
+        for continuation in due { continuation.resume() }
     }
 
-    /// Until the hand reaches it, or this clock is let go.
+    /// Waits until the hand reaches it, or this clock is let go, which a sleeper does not keep.
     static func sleep(until deadline: ContinuousClock.Instant, on clock: @Sendable () -> HandClock?) async {
-        while let instant = clock()?.instant, instant < deadline, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(1)) }
+        await withCheckedContinuation { continuation in
+            guard let clock = clock() else { return continuation.resume() }
+            let isDue = clock.state.withLock { state in
+                if state.instant >= deadline { return true }
+                state.sleepers.append((deadline, continuation))
+                return false
+            }
+            if isDue { continuation.resume() }
+        }
     }
 }
 
@@ -208,14 +263,15 @@ final class ControlBench: Sendable {
         access = Self.access(keyring, records, clock, limit, KeyChanges())
     }
 
-    /// One more access to the host, in the same run of the app when `changes` are the same.
+    /// One more access to the host, in the same run of the app when `changes` and `prompts` are the same.
     static func access(
-        _ keyring: any ControlKeyring, _ records: MemoryRecords, _ clock: HandClock, _ limit: Duration, _ changes: KeyChanges
+        _ keyring: any ControlKeyring, _ records: MemoryRecords, _ clock: HandClock, _ limit: Duration, _ changes: KeyChanges,
+        _ prompts: PromptTurn = PromptTurn()
     ) -> ControlAccess {
         ControlAccess(
             keyring: keyring, records: records, now: { clock.date }, elapsed: { clock.instant },
             sleep: { deadline in await HandClock.sleep(until: deadline, on: { [weak clock] in clock }) },
-            limit: limit, changes: changes)
+            limit: limit, changes: changes, prompts: prompts)
     }
 
     var hostID: KeyID { host.id }

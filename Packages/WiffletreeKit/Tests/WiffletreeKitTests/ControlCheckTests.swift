@@ -386,8 +386,146 @@ struct ControlProofTests {
         task.cancel()
         hold.finish()
         await #expect(throws: CancellationError.self) { _ = try await task.value }
+        // The prompt ends after its caller is let go.
+        try await Task.sleep(for: .milliseconds(50))
         #expect(await bench.count("control_check") == 0)
         #expect(await bench.count("send") == 1)
+    }
+
+    /// Before the link is there, and so before anything was sent.
+    @Test(arguments: ["change", "forget", "setUp", "recover"])
+    func aCallerThatWentWhileTheLinkWasWaitedForSendsNothing(_ name: String) async throws {
+        await bench.host.pairDevice(bench.device)
+        await bench.host.setCapabilities(["events", "control-check"])
+        let scanned = await bench.host.openControlSetup(for: bench.device.id)
+        let paired = PairedHost(name: "S", publicKey: bench.host.publicKey, addresses: [HostAddress(host: "studio.local")], level: .control)
+        let connection = RemoteHostConnection(
+            host: paired, deviceKey: bench.device, store: InMemoryPairedHostStore([paired]), appVersion: "1.0",
+            dialer: FakeDialer(["studio.local": .slow(.milliseconds(150))], host: bench.host), control: bench.access)
+        defer { connection.close() }
+        let task = Task { [bench] in
+            switch name {
+            case "change": _ = try await connection.request(TicketCommand(), from: ControlTap())
+            case "forget": _ = try await bench.access.forget(from: ControlTap())
+            case "setUp": _ = try await bench.access.setUp(scanned: scanned)
+            default: _ = try await bench.access.recover(typed: "TMTP-N2N9-FJVY-0BMF-XDKP-ME9Y-YR")
+            }
+        }
+        try await Task.sleep(for: .milliseconds(20))
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        try await bench.afterReconnect(connection)
+        #expect(await bench.count("create_ticket") == 0)
+        #expect(await bench.count("control_forget") == 0)
+        #expect(await bench.count("control_enroll") == 0)
+        #expect(await bench.count("control_recover") == 0)
+        #expect(bench.keyring.made.isEmpty)
+        #expect(bench.prompts == 0)
+    }
+
+    // MARK: - One prompt for the phone
+
+    /// The connection drops while its prompt shows, and a change on the next one is refused.
+    @Test func aPromptThatOutlivesItsConnectionHasNoOtherOverIt() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        let (gate, hold) = AsyncStream<Void>.makeStream()
+        defer { hold.finish() }
+        bench.keyring.whileAsking { [bench] in
+            bench.keyring.whileAsking(nil)
+            await Task { for await _ in gate {} }.value
+        }
+        let first = Task { try await send(connection, id: "m1") }
+        try await eventually { bench.prompts == 1 }
+        try await bench.reconnect(connection)
+        let second = Task { try await send(connection, id: "m2") }
+        try await eventually { await bench.count("send") == 2 }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(bench.prompts == 1)
+        hold.finish()
+        await #expect(throws: ConnectionError.notConnected) { _ = try await first.value }
+        #expect(try await second.value.id == "m2")
+        #expect(bench.prompts == 2)
+        #expect(bench.keyring.mostPrompting == 1)
+    }
+
+    /// Two hosts, one phone: a setup's face waits for a change's, and goes away with its asker.
+    @Test(arguments: [true, false])
+    func anotherHostsPromptWaitsForThisOnes(_ isCancelled: Bool) async throws {
+        let turn = PromptTurn()
+        let other = ControlBench()
+        let mine = ControlBench.access(bench.keyring, bench.records, bench.clock, .seconds(30), KeyChanges(), turn)
+        let theirs = ControlBench.access(bench.keyring, other.records, other.clock, .seconds(30), KeyChanges(), turn)
+        let key = try await bench.keyring.make(for: bench.hostID)
+        await bench.host.pairDevice(bench.device)
+        await bench.host.setCapabilities(["control-check"])
+        await bench.host.setControl { $0.required = true; $0.key = key }
+        await other.host.pairDevice(other.device)
+        await other.host.setCapabilities(["control-check"])
+        let connection = bench.open(access: mine)
+        let second = other.open(access: theirs)
+        defer { connection.close(); second.close() }
+        let (gate, hold) = AsyncStream<Void>.makeStream()
+        defer { hold.finish() }
+        bench.keyring.whileAsking { await Task { for await _ in gate {} }.value }
+        let change = Task { try await send(connection) }
+        try await eventually { bench.prompts == 1 }
+        let scanned = await other.host.openControlSetup(for: other.device.id)
+        let setUp = Task { try await theirs.setUp(scanned: scanned) }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(bench.keyring.made.count == 1)
+        if isCancelled {
+            setUp.cancel()
+            // At once, though the prompt still shows.
+            await #expect(throws: CancellationError.self) { _ = try await setUp.value }
+        }
+        hold.finish()
+        _ = try await change.value
+        if !isCancelled { _ = try await setUp.value }
+        #expect(bench.keyring.made.count == (isCancelled ? 1 : 2))
+        #expect(bench.keyring.mostPrompting == 1)
+    }
+
+    @Test func theAppsAccessesShareOneTurn() async throws {
+        let access = ControlAccess(keyring: bench.keyring, records: bench.records)
+        let key = try await bench.keyring.make(for: bench.hostID)
+        await bench.host.setControl { $0.required = true; $0.key = key }
+        let unused = await bench.connect()
+        unused.close()
+        let connection = bench.open(access: access)
+        defer { connection.close() }
+        let change = try await PromptTurn.shared.hold { [bench] in
+            let change = Task { try await send(connection) }
+            try await eventually { await bench.count("send") == 1 }
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(bench.prompts == 0)
+            return change
+        }
+        _ = try await change.value
+        #expect(bench.prompts == 1)
+    }
+
+    /// In order, one at a time, and a waiter that goes is passed over.
+    @Test func theTurnGoesRoundInOrder() async throws {
+        let turn = PromptTurn()
+        let order = Mutex<[Int]>([])
+        let (gate, hold) = AsyncStream<Void>.makeStream()
+        let first = Task { try await turn.hold { await Task { for await _ in gate {} }.value } }
+        try await Task.sleep(for: .milliseconds(20))
+        var waiting: [Task<Void, any Error>] = []
+        for index in 0..<6 {
+            waiting.append(Task { try await turn.hold { order.withLock { $0.append(index) } } })
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        waiting[2].cancel()
+        await #expect(throws: CancellationError.self) { try await waiting[2].value }
+        hold.finish()
+        try await first.value
+        for (index, waiter) in waiting.enumerated() where index != 2 { try await waiter.value }
+        #expect(order.withLock { $0 } == [0, 1, 3, 4, 5])
+        // Free again, also after work that throws.
+        await #expect(throws: TookTooLong.self) { try await turn.hold { throw TookTooLong() } }
+        #expect(try await turn.hold { 7 } == 7)
     }
 
     /// One of two goes: the other's change is made, with the one face.
@@ -444,6 +582,7 @@ struct ControlProofTests {
         task.cancel()
         hold.finish()
         await #expect(throws: CancellationError.self) { _ = try await task.value }
+        try await Task.sleep(for: .milliseconds(50))
         #expect(bench.prompts == 0 && tap.prompts())
     }
 

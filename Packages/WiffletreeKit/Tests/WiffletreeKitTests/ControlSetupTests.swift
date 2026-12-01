@@ -242,18 +242,19 @@ struct ControlSetupTests {
         #expect(await bench.count("control_resume") == 0)
     }
 
-    @Test func forgettingRefusedOrCancelledOrLostKeepsTheKeys() async throws {
+    @Test func forgettingRefusedOrCancelledKeepsTheKeysAndLostIsSentOnce() async throws {
         let connection = try await bench.required()
         defer { connection.close() }
         bench.keyring.cancel(true)
         await #expect(throws: SoftwareKeyring.Cancelled.self) { try await bench.access.forget(from: ControlTap()) }
         bench.keyring.cancel(false)
+        #expect(bench.keyring.keys(for: bench.hostID).count == 1)
         await bench.host.fault("control_forget", .refuse(FakeControl.words, code: "\"face_id_needed\""), .dropAfter)
         #expect(try await bench.access.forget(from: ControlTap()) == .unconfirmed)
         try await bench.afterReconnect(connection)
-        try await Task.sleep(for: .milliseconds(20))
+        // The host had done it, which the next connection's status says.
+        try await eventually { bench.keyring.keys(for: bench.hostID).isEmpty }
         #expect(await bench.count("control_forget") == 3)
-        #expect(bench.keyring.keys(for: bench.hostID).count == 1)
     }
 
     /// Only `{}` is the contract's reply, though the host has forgotten.

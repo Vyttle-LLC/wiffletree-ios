@@ -245,10 +245,7 @@ public final class ControlAccess: Sendable {
                     if running.waiting > 0 { shared.proofs[id]?.waiting += 1 }
                     return (running, false)
                 }
-                let proof = Proof(task: Task {
-                    defer { self.shared.withLock { $0.proofs[id] = nil } }
-                    return try await self.prompt(on: session, for: tap, refused: refused)
-                })
+                let proof = Proof(task: proving(on: session, for: tap, refused: refused))
                 shared.proofs[id] = proof
                 return (proof, true)
             }
@@ -268,6 +265,14 @@ public final class ControlAccess: Sendable {
             case .tapSpent where isOwn: throw refused
             case .tapSpent: continue
             }
+        }
+    }
+
+    /// Called under the lock, which its end waits for, so it ends no sooner than it is kept.
+    private func proving(on session: HostSession, for tap: ControlTap, refused: ConnectionError) -> Task<Proof.Outcome, any Error> {
+        Task {
+            defer { shared.withLock { $0.proofs[ObjectIdentifier(session)] = nil } }
+            return try await prompt(on: session, for: tap, refused: refused)
         }
     }
 

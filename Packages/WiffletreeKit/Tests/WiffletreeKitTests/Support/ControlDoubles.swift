@@ -339,6 +339,27 @@ final class ControlBench: Sendable {
     }
 }
 
+/// A value that closures share. A local `Mutex` can't be captured by one that escapes: it is not
+/// copied, and the capture is of the variable itself.
+final class Locked<Value: Sendable>: Sendable {
+    private let mutex: Mutex<Value>
+
+    init(_ value: Value) {
+        mutex = Mutex(value)
+    }
+
+    var value: Value { mutex.withLock { $0 } }
+
+    func change(_ change: @Sendable (inout Value) -> Void) {
+        mutex.withLock { change(&$0) }
+    }
+}
+
+/// Waits until the gate opens, also in a task that was cancelled, which `for await` would end at once.
+func outlast(_ gate: AsyncStream<Void>) async {
+    await Task { for await _ in gate {} }.value
+}
+
 struct TookTooLong: Error {}
 
 func eventually(sourceLocation: SourceLocation = #_sourceLocation, _ holds: @Sendable () async throws -> Bool) async throws {

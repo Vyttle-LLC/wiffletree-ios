@@ -173,7 +173,7 @@ struct SwitchJudgementTests {
 
 /// The same over connections: when it is asked, whose answer is kept, and what is raised.
 @Suite(.timeLimit(.minutes(1)))
-struct ControlSwitchTests {
+struct ControlSwitchTests: Sendable {
     private let bench = ControlBench()
 
     private func on() async throws -> RemoteHostConnection {

@@ -142,11 +142,11 @@ extension FakeHost {
             return true
         case .lost(let gate):
             let channelID = ObjectIdentifier(channel)
-            Task {
+            Task { [self, gate, channel, text, id, device, channelID] in
                 for await _ in gate {}
                 // As the contract has it, unless a test says that this host does not keep to it.
-                if channel.isClosed, await !self.control.runsWhatAClosedConnectionHeld { return }
-                await self.runLost(text, id: id, from: device, on: channelID)
+                if channel.isClosed, !control.runsWhatAClosedConnectionHeld { return }
+                runLost(text, id: id, from: device, on: channelID)
             }
             return true
         default: break
@@ -163,7 +163,7 @@ extension FakeHost {
         case .runThenRefuse:
             try await channel.send(Self.refusal(id, "Something went wrong", code: nil))
         case .late(let gate):
-            Task {
+            Task { [gate, channel, line] in
                 for await _ in gate {}
                 try? await channel.send(line)
             }

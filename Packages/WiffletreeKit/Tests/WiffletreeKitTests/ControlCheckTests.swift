@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 import Testing
 @testable import WiffletreeKit
 
@@ -8,7 +7,7 @@ private let refusedForFaceID = ConnectionError.refused(FakeControl.words, .faceI
 
 /// The check: prompted for a tap alone, once, and the change sent once more.
 @Suite(.timeLimit(.minutes(1)))
-struct ControlCheckTests {
+struct ControlCheckTests: Sendable {
     private let bench = ControlBench()
 
     private func send(_ connection: RemoteHostConnection, id: String = "m1", tap: ControlTap = ControlTap()) async throws -> Message {
@@ -323,12 +322,16 @@ struct ControlCheckTests {
 
 /// Who waits for a prompt, who has gone, and a host that does not answer.
 @Suite(.timeLimit(.minutes(1)))
-struct ControlProofTests {
+struct ControlProofTests: Sendable {
     private let bench = ControlBench()
     private let hasty = ControlBench(limit: .milliseconds(500))
 
     private func send(_ connection: RemoteHostConnection, id: String = "m1", tap: ControlTap = ControlTap()) async throws -> Message {
         try await connection.request(SendCommand(id: id, recipient: "c1", body: "Hi"), from: tap)
+    }
+
+    private func sending(_ connection: RemoteHostConnection, id: String) -> Task<Message, any Error> {
+        Task { try await send(connection, id: id) }
     }
 
     // MARK: - A fresh tap beside a spent one
@@ -365,7 +368,8 @@ struct ControlProofTests {
         let first = Task { try await send(connection, id: "m0", tap: spent) }
         defer { hold.finish() }
         try await eventually { await bench.count("control_nonce") == 1 }
-        let others = (1...5).map { index in Task { try await send(connection, id: "m\(index)") } }
+        var others: [Task<Message, any Error>] = []
+        for index in 1...5 { others.append(sending(connection, id: "m\(index)")) }
         try await eventually { await bench.count("send") == 6 }
         try await Task.sleep(for: .milliseconds(20))
         hold.finish()
@@ -380,7 +384,7 @@ struct ControlProofTests {
         let connection = try await bench.required()
         defer { connection.close() }
         let (gate, hold) = AsyncStream<Void>.makeStream()
-        bench.keyring.whileAsking { await Task { for await _ in gate {} }.value }
+        bench.keyring.whileAsking { await outlast(gate) }
         let task = Task { try await send(connection) }
         try await eventually { bench.prompts == 1 }
         task.cancel()
@@ -433,7 +437,7 @@ struct ControlProofTests {
         defer { hold.finish() }
         bench.keyring.whileAsking { [bench] in
             bench.keyring.whileAsking(nil)
-            await Task { for await _ in gate {} }.value
+            await outlast(gate)
         }
         let first = Task { try await send(connection, id: "m1") }
         try await eventually { bench.prompts == 1 }
@@ -467,7 +471,7 @@ struct ControlProofTests {
         defer { connection.close(); second.close() }
         let (gate, hold) = AsyncStream<Void>.makeStream()
         defer { hold.finish() }
-        bench.keyring.whileAsking { await Task { for await _ in gate {} }.value }
+        bench.keyring.whileAsking { await outlast(gate) }
         let change = Task { try await send(connection) }
         try await eventually { bench.prompts == 1 }
         let scanned = await other.host.openControlSetup(for: other.device.id)
@@ -495,7 +499,7 @@ struct ControlProofTests {
         let connection = bench.open(access: access)
         defer { connection.close() }
         let change = try await PromptTurn.shared.hold { [bench] in
-            let change = Task { try await send(connection) }
+            let change = sending(connection, id: "m1")
             try await eventually { await bench.count("send") == 1 }
             try await Task.sleep(for: .milliseconds(50))
             #expect(bench.prompts == 0)
@@ -505,16 +509,20 @@ struct ControlProofTests {
         #expect(bench.prompts == 1)
     }
 
+    private static func hold(_ turn: PromptTurn, _ work: @escaping @Sendable () async -> Void) -> Task<Void, any Error> {
+        Task { try await turn.hold(work) }
+    }
+
     /// In order, one at a time, and a waiter that goes is passed over.
     @Test func theTurnGoesRoundInOrder() async throws {
         let turn = PromptTurn()
-        let order = Mutex<[Int]>([])
+        let order = Locked<[Int]>([])
         let (gate, hold) = AsyncStream<Void>.makeStream()
-        let first = Task { try await turn.hold { await Task { for await _ in gate {} }.value } }
+        let first = Self.hold(turn) { await outlast(gate) }
         try await Task.sleep(for: .milliseconds(20))
         var waiting: [Task<Void, any Error>] = []
         for index in 0..<6 {
-            waiting.append(Task { try await turn.hold { order.withLock { $0.append(index) } } })
+            waiting.append(Self.hold(turn) { order.change { $0.append(index) } })
             try await Task.sleep(for: .milliseconds(20))
         }
         waiting[2].cancel()
@@ -522,7 +530,7 @@ struct ControlProofTests {
         hold.finish()
         try await first.value
         for (index, waiter) in waiting.enumerated() where index != 2 { try await waiter.value }
-        #expect(order.withLock { $0 } == [0, 1, 3, 4, 5])
+        #expect(order.value == [0, 1, 3, 4, 5])
         // Free again, also after work that throws.
         await #expect(throws: TookTooLong.self) { try await turn.hold { throw TookTooLong() } }
         #expect(try await turn.hold { 7 } == 7)
@@ -534,7 +542,7 @@ struct ControlProofTests {
         let connection = try await bench.required()
         defer { connection.close() }
         let (gate, hold) = AsyncStream<Void>.makeStream()
-        bench.keyring.whileAsking { await Task { for await _ in gate {} }.value }
+        bench.keyring.whileAsking { await outlast(gate) }
         let first = Task { try await send(connection, id: "m1") }
         try await eventually { bench.prompts == 1 }
         let second = Task { try await send(connection, id: "m2") }
@@ -555,7 +563,7 @@ struct ControlProofTests {
         let (gate, hold) = AsyncStream<Void>.makeStream()
         bench.keyring.whileAsking { [bench] in
             bench.keyring.whileAsking(nil)
-            await Task { for await _ in gate {} }.value
+            await outlast(gate)
         }
         let gone = Task { try await send(connection, id: "m1") }
         try await eventually { bench.prompts == 1 }
@@ -687,7 +695,7 @@ struct ControlProofTests {
 
 /// A reply that was lost is no refusal: the change may have been made.
 @Suite(.timeLimit(.minutes(1)))
-struct ControlLostReplyTests {
+struct ControlLostReplyTests: Sendable {
     private let bench = ControlBench()
 
     private func settle(_ connection: RemoteHostConnection) async throws {
@@ -866,7 +874,7 @@ struct ControlLostReplyTests {
 
 /// The resume token: before anything else on a new connection, and in memory only.
 @Suite(.timeLimit(.minutes(1)))
-struct ControlResumeTests {
+struct ControlResumeTests: Sendable {
     private let bench = ControlBench()
 
     private func change(_ connection: RemoteHostConnection) async throws {

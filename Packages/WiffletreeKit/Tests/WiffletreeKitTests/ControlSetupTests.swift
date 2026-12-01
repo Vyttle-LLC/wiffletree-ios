@@ -87,7 +87,7 @@ struct ControlVouchTests {
 }
 
 @Suite(.timeLimit(.minutes(1)))
-struct ControlSetupTests {
+struct ControlSetupTests: Sendable {
     private let bench = ControlBench()
 
     private func code() async -> String { await bench.host.openControlSetup(for: bench.device.id) }
@@ -340,7 +340,7 @@ struct ControlSetupTests {
 }
 
 @Suite(.timeLimit(.minutes(1)))
-struct ControlRecoveryTests {
+struct ControlRecoveryTests: Sendable {
     private let bench = ControlBench()
     private let typed = "tmtp n2n9 fjvy obmf xdkp me9y yr"
     private let bytes = Data(hex: "d5356a8aa97cb7e02e8feb676a393ef6")!
@@ -427,7 +427,7 @@ struct ControlRecoveryTests {
         await bench.host.setControl { [bytes] in $0.code = bytes }
         await bench.host.fault("control_recover", fault)
         if statusFails { for _ in 0..<2 { await bench.host.fault("control_status", .refuse("The store could not be read", code: nil)) } }
-        let made = { bench.keyring.made }
+        let made: @Sendable () -> [KeyID] = { [bench] in bench.keyring.made }
         #expect(try await bench.access.recover(typed: typed) == .unconfirmed(made()[1]))
         #expect(bench.keyring.keys(for: bench.hostID) == made())
         try await bench.afterReconnect(connection)

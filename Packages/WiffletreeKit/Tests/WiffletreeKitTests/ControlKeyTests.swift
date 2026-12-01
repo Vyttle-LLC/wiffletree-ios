@@ -8,7 +8,7 @@ private let codeBytes = Data(hex: "d5356a8aa97cb7e02e8feb676a393ef6")!
 
 /// A host never has a key this phone lost: one change of them at a time, and what a deletion may take.
 @Suite(.timeLimit(.minutes(1)))
-struct ControlKeyTests {
+struct ControlKeyTests: Sendable {
     private let bench = ControlBench()
 
     private var keys: [KeyID] { bench.keyring.keys(for: bench.hostID) }
@@ -52,13 +52,13 @@ struct ControlKeyTests {
     @Test func aRecoveryDuringASetupIsRefused() async throws {
         let connection = try await connect()
         defer { connection.close() }
-        let refused = Mutex(0)
-        bench.keyring.whileMaking { [bench] in
+        let refused = Locked(0)
+        bench.keyring.whileMaking { [bench, refused] in
             bench.keyring.whileMaking(nil)
-            do { _ = try await bench.access.recover(typed: typedCode) } catch ControlError.keyChangeRunning { refused.withLock { $0 += 1 } } catch {}
+            do { _ = try await bench.access.recover(typed: typedCode) } catch ControlError.keyChangeRunning { refused.change { $0 += 1 } } catch {}
         }
         let setup = try await bench.access.setUp(scanned: await code())
-        #expect(refused.withLock { $0 } == 1)
+        #expect(refused.value == 1)
         #expect(await bench.count("control_recover") == 0)
         await bench.host.allowPendingControl()
         _ = try await bench.access.status()
@@ -138,7 +138,7 @@ struct ControlKeyTests {
         defer { connection.close() }
         let (gate, hold) = AsyncStream<Void>.makeStream()
         defer { hold.finish() }
-        bench.keyring.whileAsking { await Task { for await _ in gate {} }.value }
+        bench.keyring.whileAsking { await outlast(gate) }
         let other = Task { _ = try await connection.request(AnyChange(), from: ControlTap()) }
         try await eventually { bench.prompts == 1 }
         let scanned = await code()
@@ -531,8 +531,7 @@ struct ControlKeyTests {
         defer { connection.close() }
         let scanned = await code()
         let (gate, hold) = AsyncStream<Void>.makeStream()
-        // Not `for await`, which a cancelled task ends at once.
-        bench.keyring.whileMaking { await Task { for await _ in gate {} }.value }
+        bench.keyring.whileMaking { await outlast(gate) }
         let task = Task { try await change(name, scanned) }
         try await eventually { bench.keyring.made.count == 2 }
         task.cancel()
@@ -547,7 +546,7 @@ struct ControlKeyTests {
 /// Setups, recoveries, forgettings and statuses over one another, the human's Allow at any moment,
 /// and the app ended at any step: the host never has a key this phone lost.
 struct ControlKeyOverlapTests {
-    struct Random: RandomNumberGenerator {
+    struct Random: RandomNumberGenerator, Sendable {
         var state: UInt64
 
         mutating func next() -> UInt64 {
@@ -567,6 +566,15 @@ struct ControlKeyOverlapTests {
         var forgotten = 0
         var refusedTurns = 0
         var ended = 0
+
+        mutating func add(_ other: Tally) {
+            lockOuts += other.lockOuts
+            twoPrompts += other.twoPrompts
+            replaced += other.replaced
+            forgotten += other.forgotten
+            refusedTurns += other.refusedTurns
+            ended += other.ended
+        }
     }
 
     /// Each seed chooses what overlaps and when. The scheduler has its say too, so a seed that fails
@@ -576,30 +584,18 @@ struct ControlKeyOverlapTests {
         let first = ProcessInfo.processInfo.environment["CONTROL_SEED"].flatMap(UInt64.init) ?? .random(in: 0 ..< 1 << 32)
         let seeds = 2000
         print("overlap, \(isFaulty ? "faulty" : "honest") host: seeds from \(first), CONTROL_SEED=\(first) to repeat")
-        let total = Mutex(Tally())
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            let lanes = 64
+        let lanes = 64
+        // Each lane tallies its own, so that the lanes share nothing.
+        let tally = try await withThrowingTaskGroup(of: Tally.self) { group in
             for lane in 0..<lanes {
-                group.addTask {
-                    for offset in stride(from: lane, to: seeds, by: lanes) {
-                        let seed = first &+ UInt64(offset)
-                        let world = World(seed: seed, isFaulty: isFaulty)
-                        try await world.run()
-                        let (lockedOut, most, made, forgotten, refused, ended) = await world.outcome()
-                        total.withLock { tally in
-                            if lockedOut { tally.lockOuts.append(seed) }
-                            if most > 1 { tally.twoPrompts.append(seed) }
-                            tally.replaced += made
-                            tally.forgotten += forgotten
-                            tally.refusedTurns += refused
-                            tally.ended += ended
-                        }
-                    }
+                group.addTask { [first, seeds, lanes, isFaulty] in
+                    try await Self.tally(of: stride(from: lane, to: seeds, by: lanes), from: first, isFaulty)
                 }
             }
-            try await group.waitForAll()
+            var total = Tally()
+            for try await tally in group { total.add(tally) }
+            return total
         }
-        let tally = total.withLock { $0 }
         print("overlap: replaced \(tally.replaced), forgotten \(tally.forgotten), refused turns \(tally.refusedTurns), app ended \(tally.ended)")
         #expect(tally.lockOuts.isEmpty, "seeds \(tally.lockOuts.prefix(20)), \(tally.lockOuts.count) of \(seeds)")
         #expect(tally.twoPrompts.isEmpty, "seeds \(tally.twoPrompts.prefix(20))")
@@ -607,6 +603,23 @@ struct ControlKeyOverlapTests {
         #expect(tally.forgotten > seeds / 50)
         #expect(tally.refusedTurns > seeds / 20)
         #expect(tally.ended > seeds / 4)
+    }
+
+    private static func tally(of offsets: StrideTo<Int>, from first: UInt64, _ isFaulty: Bool) async throws -> Tally {
+        var tally = Tally()
+        for offset in offsets {
+            let seed = first &+ UInt64(offset)
+            let world = World(seed: seed, isFaulty: isFaulty)
+            try await world.run()
+            let (lockedOut, most, made, forgotten, refused, ended) = await world.outcome()
+            if lockedOut { tally.lockOuts.append(seed) }
+            if most > 1 { tally.twoPrompts.append(seed) }
+            tally.replaced += made
+            tally.forgotten += forgotten
+            tally.refusedTurns += refused
+            tally.ended += ended
+        }
+        return tally
     }
 
     /// One phone and one host, over two runs of the app.
@@ -658,19 +671,14 @@ struct ControlKeyOverlapTests {
                 for _ in 0 ..< 3 + pick(4) {
                     let operation = pick(8)
                     let goes = pick(8) == 0
-                    group.addTask {
-                        let task = Task { await self.perform(operation, access, connection) }
-                        if goes {
-                            await self.takeTime()
-                            task.cancel()
-                        }
-                        await task.value
+                    group.addTask { [self, access, connection, operation, goes] in
+                        await perform(operation, access, connection, andGo: goes)
                     }
                 }
-                group.addTask { await self.human() }
-                if isFaulty { group.addTask { await self.faults() } }
+                group.addTask { [self] in await human() }
+                if isFaulty { group.addTask { [self] in await faults() } }
                 if endsEarly {
-                    group.addTask {
+                    group.addTask { [self, keyring, connection] in
                         for _ in 0 ..< self.pick(4) { await self.takeTime() }
                         keyring.end()
                         connection.close()
@@ -681,6 +689,15 @@ struct ControlKeyOverlapTests {
             if !endsEarly { _ = try? await access.status() }
             keyring.end()
             connection.close()
+        }
+
+        private func perform(_ operation: Int, _ access: ControlAccess, _ connection: RemoteHostConnection, andGo goes: Bool) async {
+            let task = Task { await perform(operation, access, connection) }
+            if goes {
+                await takeTime()
+                task.cancel()
+            }
+            await task.value
         }
 
         private func perform(_ operation: Int, _ access: ControlAccess, _ connection: RemoteHostConnection) async {
@@ -732,7 +749,7 @@ struct ControlKeyOverlapTests {
         /// Runs at once and answers late, or is lost and runs later.
         private func late(_ command: String) -> FakeControl.Fault {
             let (gate, hold) = AsyncStream<Void>.makeStream()
-            Task {
+            Task { [self, hold] in
                 for _ in 0 ..< 1 + pick(20) { await takeTime() }
                 hold.finish()
             }

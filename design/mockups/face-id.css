@@ -72,3 +72,123 @@
 .msheet .pick small { display: block; color: var(--subtle); }
 .msheet .acts { display: flex; justify-content: flex-end; gap: 8px; }
 .mac .scrim { z-index: 5; }
+
+/* ---------- Parts, marks and the tables of both pages ---------- */
+
+.part { padding: 28px 32px 0; max-width: 820px; }
+.part h2 { margin: 0 0 6px; font-size: 22px; }
+.part p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--subtle); }
+.sizes { display: inline-flex; gap: 12px; font-size: 13px; }
+.sizes a { color: var(--subtle); }
+.sizes a[aria-current="true"] { color: var(--text); font-weight: 600; text-decoration: none; }
+.mark { margin-left: 4px; padding: 1px 7px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.mark.new { background: var(--tint-green); color: var(--green); }
+.mark.changed { background: var(--tint-yellow); color: var(--yellow); }
+.flows { padding: 0 32px 16px; overflow-x: auto; }
+.flow { border-collapse: collapse; font-size: 13px; line-height: 1.4; max-width: 1100px; }
+.flow th, .flow td { text-align: left; vertical-align: top; padding: 6px 10px; border-bottom: 1px solid var(--edge); }
+.flow th { color: var(--subtle); font-weight: 600; }
+
+/* ---------- The Mac, changed and new ---------- */
+
+.fake-qr.still { position: static; transform: none; opacity: 1; width: 140px; height: 140px; flex: none; }
+.mwarn { display: flex; gap: 8px; padding: 10px 12px; border-radius: 8px; background: var(--tint-yellow); line-height: 1.45; }
+.mwarn > .i { flex: none; margin-top: 2px; font-size: 16px; color: var(--yellow); }
+.mbtn, .mrow .lnk { flex: none; }
+.lnk { color: var(--accent); white-space: nowrap; }
+.strong { color: var(--text); }
+.fidtbl { grid-template-columns: 1fr 132px 216px 96px 66px; }
+.fidtbl .state { font-size: 13px; }
+.mac .notes { padding: 18px 22px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; line-height: 1.45; }
+.mtoast { align-self: flex-end; max-width: 460px; display: flex; gap: 8px; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--red); background: var(--surface); line-height: 1.4; }
+.mtoast .i { flex: none; margin-top: 2px; color: var(--red); }
+
+/* ---------- The phone, changed and new ---------- */
+
+/* A phone grows with what it shows, so that nothing is hidden in a picture. */
+.fid-phone:not(.fixed) { height: auto; min-height: 852px; }
+.fid-phone .content { overflow: visible; flex: 1 0 auto; padding-bottom: 50px; }
+.fid-phone .explainer { padding-bottom: 60px; }
+.fid-phone .explainer .points p { margin: 0; }
+.fid-phone .explainer.short { padding-top: 0; }
+.fid-phone .explainer .points { margin-bottom: 24px; }
+.fid-phone .fold { position: absolute; z-index: 1; left: 0; right: 0; top: 852px; border-top: 2px dashed var(--muted); }
+.fid-phone.fixed .fold { display: none; }
+.fid-phone .keyid.typed { line-height: 1.6; white-space: normal; }
+.btn-pad { padding: 16px 16px 0; }
+.explainer .btn-pad { padding: 16px 0 0; }
+.sheet .btn-pad { padding: 4px 16px 0; }
+.section-foot.lead { padding: 0 24px 14px; font-size: 15px; }
+.sheet .list + .section-foot.lead { padding-top: 12px; }
+.composer .err { flex: 1 0 100%; color: var(--red); font-size: 14px; line-height: 1.4; }
+.group-head { padding: 4px 20px 10px; font-size: 17px; font-weight: 600; }
+.fid-note { display: flex; gap: 12px; }
+.fid-note .detail { margin: 0; }
+
+.strips { width: 393px; margin: 12px; padding: 16px 6px; border-radius: 24px; background: var(--base); border: 1px solid var(--edge); display: flex; flex-direction: column; gap: 14px; }
+.strip .when { padding: 0 14px 6px; font-size: 13px; color: var(--subtle); }
+.strip .notice, .strip .working-bar { margin: 0 8px; }
+
+/* A host's warning: on its Settings, and above its conversations. */
+.warnings { flex: none; padding: 10px 16px 4px; display: flex; flex-direction: column; gap: 10px; }
+.warning { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; padding: 12px 14px; border-radius: 14px; background: var(--tint-yellow); font-size: 15px; line-height: 1.35; }
+.warning .i { margin-top: 2px; font-size: 20px; color: var(--yellow); }
+.warning p { margin: 0; }
+.warning .dismiss { grid-column: 2; justify-self: start; min-height: 32px; display: flex; align-items: center; font-weight: 600; color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+
+/* iOS's largest text (AX5): body 53, subheadline 49, footnote 44, as page 13. Bars don't grow. */
+.ax5 .fid-phone, .ax5 .fid-phone.fixed { height: auto; min-height: 852px; font-size: 53px; line-height: 1.18; overflow-wrap: anywhere; }
+.ax5 .fid-phone .row { flex-wrap: wrap; padding: 16px 14px; }
+.ax5 .fid-phone .row .main { flex: 1 1 100%; }
+.ax5 .fid-phone .row .main .sub { font-size: 49px; line-height: 1.16; }
+.ax5 .fid-phone .row .value, .ax5 .fid-phone .row .state { font-size: 53px; }
+.ax5 .fid-phone .list { margin: 0 8px; }
+.ax5 .fid-phone .section-head { padding: 26px 16px 10px; font-size: 44px; letter-spacing: -0.01em; }
+.ax5 .fid-phone .section-foot { padding: 12px 16px; font-size: 44px; line-height: 1.18; }
+.ax5 .fid-phone .icon-tile { width: 48px; height: 48px; font-size: 30px; }
+.ax5 .fid-phone .btn { height: auto; min-height: 76px; padding: 10px; font-size: 53px; line-height: 1.12; }
+.ax5 .fid-phone .btn .i, .ax5 .fid-phone .state .i { font-size: 46px; }
+.ax5 .fid-phone .explainer { padding: 0 14px 60px; }
+.ax5 .fid-phone .explainer h2 { font-size: 60px; }
+.ax5 .fid-phone .explainer > p { font-size: 51px; line-height: 1.18; }
+.ax5 .fid-phone .points { gap: 30px; }
+.ax5 .fid-phone .points div { display: block; font-size: 49px; line-height: 1.18; }
+.ax5 .fid-phone .points .i { font-size: 44px; }
+.ax5 .fid-phone .points p { margin: 0; }
+.ax5 .fid-phone .scrim, .ax5 .fid-phone .behind { display: none; }
+.ax5 .fid-phone .sheet, .ax5 .fid-phone .action-sheet { position: relative; left: auto; right: auto; bottom: auto; margin-top: auto; padding-bottom: 50px; }
+.ax5 .fid-phone .sheet .sheet-title { padding: 10px 12px; }
+.ax5 .fid-phone .action-sheet { margin: 12px 8px 0; }
+.ax5 .fid-phone .action-sheet .group > div { font-size: 53px; }
+.ax5 .fid-phone .action-sheet .group .msg { font-size: 44px; line-height: 1.18; }
+.ax5 .fid-phone .nav small { font-size: 12px; }
+.ax5 .fid-phone .large-title { font-size: 60px; }
+.ax5 .fid-phone .seg { font-size: 22px; }
+.ax5 .fid-phone .group-head { font-size: 53px; padding: 4px 14px 14px; }
+.ax5 .fid-phone .fid-note { display: block; margin: 0 8px 14px; padding: 16px 14px; }
+.ax5 .fid-phone .fid-note .from { font-size: 44px; }
+.ax5 .fid-phone .fid-note .q { font-size: 51px; line-height: 1.16; }
+.ax5 .fid-phone .fid-note .detail { font-size: 49px; line-height: 1.16; }
+.ax5 .fid-phone .chat { font-size: 51px; line-height: 1.18; }
+.ax5 .fid-phone .msg-head { font-size: 44px; }
+.ax5 .fid-phone .msg-head .meta { font-size: 44px; }
+.ax5 .fid-phone .composer .field, .ax5 .fid-phone .composer .err { font-size: 51px; line-height: 1.16; min-height: 70px; }
+.ax5 .fid-phone .warnings { padding: 10px 8px 4px; }
+.ax5 .fid-phone .warning { display: block; font-size: 49px; line-height: 1.16; }
+.ax5 .fid-phone .warning .i { font-size: 44px; }
+.ax5 .fid-phone .warning .dismiss { min-height: 70px; }
+/* Above a conversation the warnings take at most half the screen, and scroll by themselves. */
+.ax5 .fid-phone.in-chat { height: 852px; }
+.ax5 .fid-phone.in-chat .warnings { max-height: 400px; overflow: hidden; position: relative; border-bottom: 0.5px solid var(--edge); }
+.ax5 .fid-phone.in-chat .warnings::after { content: ""; position: absolute; right: 2px; top: 8px; width: 5px; height: 120px; border-radius: 3px; background: var(--muted); }
+.ax5 .fid-phone.in-chat .fold { display: none; }
+.ax5 .fid-phone.in-chat .chat-fill { justify-content: flex-start; }
+.ax5 .strips .strip .when { font-size: 13px; }
+.ax5 .strips .notice { display: block; font-size: 49px; line-height: 1.16; overflow-wrap: anywhere; }
+.ax5 .strips .notice > .i { font-size: 44px; }
+.ax5 .strips .notice .go { display: inline-block; margin-top: 12px; padding: 10px 18px; border-radius: 30px; white-space: normal; }
+.ax5 .strips .working-bar { font-size: 49px; line-height: 1.16; align-items: flex-start; }
+.ax5 .strips .working-bar .i { font-size: 44px; }
+.warnings .two { display: none; }
+.ax5 .fid-phone.in-chat .warnings .two { display: block; flex: none; font-size: 49px; font-weight: 600; padding: 0 6px; }
+.ax5 .fid-phone .row > .i { font-size: 44px !important; }

@@ -71,6 +71,8 @@ final class InboxModel {
     private(set) var errors: [String: String] = [:]
     /// The same, when Face ID or the host's check had a part in it, or the answer may have arrived.
     private(set) var lines: [String: FaceIDLine] = [:]
+    /// Items whose line is for a dismissal, which its button tries again.
+    @ObservationIgnored private var failedDismissals: Set<String> = []
     /// Items whose answer is on its way.
     private(set) var sending: Set<String> = []
     /// What is entered for the open items and not sent, and answers not confirmed.
@@ -140,6 +142,15 @@ final class InboxModel {
         host.level == .control ? host.connectionNotice?.text : host.level.explanation
     }
 
+    /// A tap on a Face ID line's button: what failed, the dismissal or the answer, once more.
+    func retry(_ item: InboxItem) async {
+        if failedDismissals.contains(item.id) {
+            await dismiss(item)
+        } else {
+            await sendUnsent(item)
+        }
+    }
+
     /// Sends the answer that was not sent before, for a tap on its Send.
     func sendUnsent(_ item: InboxItem) async {
         guard unsentBlock == nil, let answer = unsentAnswer(to: item) else { return }
@@ -205,6 +216,7 @@ final class InboxModel {
         sending.insert(item.id)
         errors[item.id] = nil
         lines[item.id] = nil
+        failedDismissals.remove(item.id)
         let wasAttempted = attempted.contains(item.id)
         do {
             _ = try await request(host.connection, tap)
@@ -217,8 +229,10 @@ final class InboxModel {
                 return
             }
             let arrived = mayHaveArrived(error)
-            if let line = FaceIDLine(failure: error, ask: .answer(hasWords: !ownWords(for: item).isEmpty), host: host.name) {
+            let ask: FaceIDAsk = outcome == .dismissed ? .dismissal : .answer(hasWords: !ownWords(for: item).isEmpty)
+            if let line = FaceIDLine(failure: error, ask: ask, host: host.name) {
                 lines[item.id] = line
+                if ask == .dismissal { failedDismissals.insert(item.id) }
             } else if arrived && !item.isQuestion {
                 lines[item.id] = FaceIDLine(
                     title: "\(host.name)'s answer didn't come",

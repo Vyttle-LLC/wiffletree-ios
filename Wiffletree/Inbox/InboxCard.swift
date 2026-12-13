@@ -80,7 +80,7 @@ struct InboxCard: View {
                     switch action {
                     case .settings: if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     case .setUp: showSection(.settings)
-                    default: Task { await model.sendUnsent(item) }
+                    default: Task { await model.retry(item) }
                     }
                 }
                 .padding(.top, 8)

@@ -470,6 +470,21 @@ struct FaceIDWiringTests {
         #expect(model.history.first?.outcome == .elsewhere)
     }
 
+    /// A failed dismissal's "Try Face ID" dismisses again, and never sends an earlier unsent answer.
+    @Test func tryingAFailedDismissalAgainDismisses() async throws {
+        let connection = FakeConnection(snapshot: .with(open: 1))
+        let host = try await pairedHost(connection, capabilities: ["control-check"])
+        let model = InboxModel(host: host)
+        let item = try #require(model.open.first)
+        connection.fail(with: ControlKeyError.cancelled)
+        await model.answer(item, with: "Yes")
+        await model.dismiss(item)
+        #expect(model.lines[item.id]?.title == "Not dismissed")
+        await model.retry(item)
+        let types = connection.requested.map { $0.prefix { $0 != " " } }
+        #expect(types == ["resolve_attention", "dismiss_attention", "dismiss_attention"])
+    }
+
     @Test func controlNotesShowOnlyWhileTheConnectionOffersTheCheck() async throws {
         let note = #"{"note": "control", "id": "n1", "kind": "recovered", "device_name": "Old iPhone", "short_id": "2e90d7a5", "at": 1}"#
         let unknown = #"{"note": "control", "id": "n2", "kind": "from_the_future", "device_name": "", "short_id": "", "at": 1}"#

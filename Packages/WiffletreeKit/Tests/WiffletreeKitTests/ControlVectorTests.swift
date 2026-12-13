@@ -113,11 +113,17 @@ struct ControlVectorTests {
 
     @Test(arguments: [
         "refused_25_characters", "refused_26_with_one_dropped_letter", "refused_27_characters", "refused_letter_u",
-        "refused_not_ascii", "refused_punctuation", "wrong_last_bits"
+        "refused_not_ascii", "refused_punctuation"
     ])
     func eachRefusedFormIsRefused(_ form: String) throws {
         let text = try text("recovery_code", form)
         #expect(throws: ControlError.notARecoveryCode) { try ControlRecoveryCode(typed: text) }
+    }
+
+    /// The right form with last bits no code has: refused here, as a wrong code is.
+    @Test func wrongLastBitsAreAWrongCode() throws {
+        let text = try text("recovery_code", "wrong_last_bits")
+        #expect(throws: ControlError.wrongRecoveryCode) { try ControlRecoveryCode(typed: text) }
     }
 
     @Test(arguments: ["", " ", "-", "\n", "0000-0000-0000-0000-0000-0000-0", "0000-0000-0000-0000-0000-0000-000", "TMTP-N2N9-FJVY-0BMF-XDKP-ME9Y-YR\n", "TMTP-N2N9-FJVY-0BMF-XDKP-ME9Y-Yß", "ıMTP-N2N9-FJVY-0BMF-XDKP-ME9Y-YR"])

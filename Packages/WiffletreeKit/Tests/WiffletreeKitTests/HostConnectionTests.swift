@@ -87,6 +87,13 @@ struct RemoteHostConnectionTests {
         #expect(error == .unexpectedMessage("the reply to snapshot") && error?.wasAnswered == true)
     }
 
+    /// A refusal with a code came from the host too: asking again would bring the same.
+    @Test func aRefusalSaysThatItCame() {
+        let errors: [ConnectionError] = [.refused("Face ID is needed for this on Studio Mac", .faceIDNeeded), .commandFailed("No")]
+        for error in errors { #expect(error.wasAnswered) }
+        #expect(!ConnectionError.timedOut.wasAnswered && !ConnectionError.notConnected.wasAnswered)
+    }
+
     @Test func answersTheChallengeAndReadsTheWorkspace() async throws {
         let connection = await connect()
         defer { connection.close() }

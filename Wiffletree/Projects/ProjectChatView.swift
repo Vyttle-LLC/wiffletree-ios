@@ -408,7 +408,16 @@ private struct Composer: View {
             if !chat.losses.isEmpty {
                 Losses(texts: chat.losses, dismiss: chat.dismissLosses)
             }
-            if let line = chat.faceIDFailure, !chat.isSending {
+            if chat.isResendingByItself {
+                Label {
+                    Text("Sending the same message again")
+                } icon: {
+                    ProgressView()
+                }
+                .font(.footnote)
+                .foregroundStyle(Tidal.subtle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else if let line = chat.faceIDFailure, !chat.isSending {
                 FaceIDLineView(line: line, act: faceIDAction)
             } else if let unsent = chat.separateUnsent ?? chat.strandedUnsent, !chat.isSending {
                 SendFailure(

@@ -111,6 +111,13 @@ struct ControlNotesSection: View {
     let notes: [ControlNote]
     let hostName: String
 
+    /// Only a "not saved" note is taken back by the host, once the change is saved.
+    var footer: String {
+        let dismiss = "Only \(hostName) can dismiss these."
+        guard notes.contains(where: { $0.kind == .notSaved }) else { return dismiss }
+        return "\(dismiss) Saving that change later takes its \"not saved\" note away."
+    }
+
     var body: some View {
         Section {
             ForEach(notes) { note in
@@ -121,7 +128,7 @@ struct ControlNotesSection: View {
                         .listRowSeparator(.hidden)
                 }
             }
-            Text(verbatim: "Only \(hostName) can dismiss these. A change that is saved later takes its own note away.")
+            Text(verbatim: footer)
                 .font(.footnote)
                 .foregroundStyle(Tidal.subtle)
                 .listRowBackground(Color.clear)

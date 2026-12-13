@@ -341,6 +341,37 @@ struct DraftTests {
         #expect(mac.posted == ["Look"])
     }
 
+    /// Its answer was lost: once the connection is back it goes once more by itself.
+    @Test func aMessageWhoseAnswerWasLostGoesAgainByItself() async throws {
+        mac.failSend(.lost)
+        let chat = try await phone.launch().chat(of: "p")
+        chat.draft = "Once"
+        await chat.send()
+        #expect(mac.requests == 1 && mac.sends.isEmpty)
+        mac.fail(nil)
+        let running = Task { await chat.run() }
+        try await eventually { mac.posted == ["Once"] }
+        running.cancel()
+        #expect(mac.sends.count == 1)
+    }
+
+    /// Lost again, it waits for a tap: only one goes by itself.
+    @Test func aMessageGoesAgainByItselfOnlyOnce() async throws {
+        mac.failSend(.lost)
+        let chat = try await phone.launch().chat(of: "p")
+        chat.draft = "Once"
+        await chat.send()
+        for _ in 0..<2 {
+            let running = Task { await chat.run() }
+            try await Task.sleep(for: .milliseconds(300))
+            running.cancel()
+        }
+        #expect(mac.requests == 2)
+        mac.fail(nil)
+        await chat.send()
+        #expect(mac.posted == ["Once"])
+    }
+
     @Test func aStoredMessageWhoseUploadsAreGoneIsNotPostedAgain() async throws {
         mac.failSend(.replyLost)
         let first = try await phone.launch().chat(of: "p")

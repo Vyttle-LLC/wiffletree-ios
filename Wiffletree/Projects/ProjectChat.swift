@@ -113,6 +113,10 @@ final class ProjectChat {
     private(set) var faceIDFailure: FaceIDLine?
     /// The tap needed this iPhone's key, and iOS no longer gives it.
     var isShowingLostKey = false
+    /// The last send's answer was lost: the message goes once more by itself when the connection is back.
+    @ObservationIgnored private var resendsWhenBack = false
+    /// The message whose answer was lost is going again, with no tap.
+    private(set) var isResendingByItself = false
     private(set) var isSending = false
     /// The message a previous launch did not see arrive is back in the composer. It goes only
     /// when the person sends it.
@@ -190,6 +194,15 @@ final class ProjectChat {
 
     var hasSomethingToSend: Bool { !body.isEmpty || !photos.isEmpty }
 
+    /// Sends once more, with no tap, a message whose answer was lost, now that the connection is
+    /// back. It never prompts: one that needs Face ID stays unsent, saying so.
+    private func resendByItself() async {
+        guard resendsWhenBack, unsent?.mayBeStored == true else { return }
+        isResendingByItself = true
+        defer { isResendingByItself = false }
+        await send(tap: .withoutPrompt())
+    }
+
     /// Whether a tap on Retry, or on an unsent message's Send, sends it.
     var canRetry: Bool { separateUnsent == nil ? canSend : !isSending && sendBlock == nil }
 
@@ -263,6 +276,7 @@ final class ProjectChat {
     func run() async {
         let events = host.events()
         await reloadAll()
+        await resendByItself()
         for await event in events {
             switch event.kind {
             case .steps(let sessions) where sessions.contains(coordinator?.id ?? ""):
@@ -297,14 +311,18 @@ final class ProjectChat {
     /// After a failure, sending again resumes where it stopped. A message whose place in the
     /// composer the next one has taken goes by itself. Called only for a tap.
     func send() async {
+        // The one tap this send is, for the message and its photos alike.
+        await send(tap: ControlTap(reason: "Face ID to send to \(overview?.project.name ?? host.name)"))
+    }
+
+    private func send(tap: ControlTap) async {
         guard canRetry, let coordinator else { return }
         isSending = true
         defer { isSending = false }
+        resendsWhenBack = false
         sendFailure = nil
         faceIDFailure = nil
         isRestoredUnsent = false
-        // The one tap this send is, for the message and its photos alike.
-        let tap = ControlTap(reason: "Face ID to send to \(overview?.project.name ?? host.name)")
         do {
             let message = prepareMessage(to: coordinator)
             do {
@@ -317,6 +335,8 @@ final class ProjectChat {
             faceIDFailure = FaceIDLine(failure: error, ask: .message, host: host.name)
             isShowingLostKey = error as? ControlKeyError == .lost
             sendFailure = faceIDFailure?.title ?? (error as? SendProblem)?.text ?? host.failureText(error)
+            // Its answer was lost: the host stores it once by its id, so it goes again by itself.
+            resendsWhenBack = mayHaveArrived(error) && unsent?.mayBeStored == true && !tap.isWithoutPrompt
             let left = ifNotSent()
             unsent = left.unsent
             rewrite(left.text)

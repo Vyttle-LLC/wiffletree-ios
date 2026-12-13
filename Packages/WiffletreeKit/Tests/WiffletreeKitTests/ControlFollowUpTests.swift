@@ -140,6 +140,17 @@ struct ControlFollowUpTests: Sendable {
         #expect(setup.vouch(at: early.askedAt) == .unknown)
     }
 
+    /// What the app sends again by itself never prompts: one that needs a check stays refused.
+    @Test func aTapWithoutPromptNeverPrompts() async throws {
+        let connection = try await bench.required()
+        defer { connection.close() }
+        await #expect(throws: ConnectionError.refused(FakeControl.words, .faceIDNeeded)) {
+            _ = try await send(connection, id: "m1", tap: .withoutPrompt())
+        }
+        #expect(bench.prompts == 0)
+        #expect(await bench.count("send") == 1)
+    }
+
     /// Each prompt says what the tap was for.
     @Test func thePromptSaysWhatTheTapWasFor() async throws {
         let connection = try await bench.required()

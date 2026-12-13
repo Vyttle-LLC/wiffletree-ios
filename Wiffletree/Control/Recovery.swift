@@ -93,6 +93,8 @@ final class RecoveryFlow {
 
     static func failure(_ error: any Error) -> FaceIDLine {
         switch error {
+        case ControlError.wrongRecoveryCode:
+            refusal("That recovery code doesn't work")
         case ControlError.notARecoveryCode:
             FaceIDLine(title: "Check the code", text: "A recovery code has 26 letters and numbers, and none is a U.", icon: .warning)
         case is ControlKeyError:

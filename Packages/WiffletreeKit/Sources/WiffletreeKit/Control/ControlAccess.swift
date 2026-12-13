@@ -29,7 +29,21 @@ public final class ControlTap: Sendable {
 
     public init(reason: String = "Face ID for Control") {
         self.reason = reason
+        isWithoutPrompt = false
     }
+
+    private init(withoutPrompt: Void) {
+        reason = ""
+        isWithoutPrompt = true
+        prompted.set()
+    }
+
+    /// For what the app sends again by itself, with no one tapping: it never prompts, so a change
+    /// that needs a check stays refused.
+    public static func withoutPrompt() -> ControlTap { ControlTap(withoutPrompt: ()) }
+
+    /// Whether it was made never to prompt.
+    public let isWithoutPrompt: Bool
 
     /// True only the first time.
     func prompts() -> Bool { prompted.set() }

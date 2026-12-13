@@ -268,6 +268,7 @@ private final class PictureBench {
         [
             ("Not a code. Nothing is sent", RecoveryFlow.failure(ControlError.notARecoveryCode)),
             ("Refused by the Mac", RecoveryFlow.refusal("That recovery code doesn't work")),
+            ("26 characters whose last two bits no code has. Nothing is sent", RecoveryFlow.failure(ControlError.wrongRecoveryCode)),
             ("The face not recognised", RecoveryFlow.failure(ControlKeyError.notMatched)),
             ("The Mac could not save it", RecoveryFlow.refusal("The store could not be written")),
             ("The Mac refused the new key", RecoveryFlow.refusal("Use a new key for Face ID for Control")),

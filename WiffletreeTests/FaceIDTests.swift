@@ -254,6 +254,24 @@ struct FaceIDChangeTests {
         #expect(RecoveryFlow.refusal("The store could not be read").title == "It didn't work")
     }
 
+    /// Last bits no code has: told as a wrong code is, not as a code of the wrong length.
+    @Test func wrongLastBitsAreAWrongCode() {
+        #expect(RecoveryFlow.failure(ControlError.wrongRecoveryCode) == RecoveryFlow.refusal("That recovery code doesn't work"))
+    }
+
+    @Test func onlyANotSavedNoteIsSaidToBeTakenBack() throws {
+        func notes(_ kinds: [String]) throws -> [ControlNote] {
+            try kinds.map {
+                let json = #"{"id": "\#($0)", "kind": "\#($0)", "device_name": "Old iPhone", "short_id": "2e90d7a5", "at": 1}"#
+                return try HostJSONForTests.controlDecoder.decode(ControlNote.self, from: Data(json.utf8))
+            }
+        }
+        #expect(ControlNotesSection(notes: try notes(["recovered", "switch_lost"]), hostName: "Studio Mac").footer
+            == "Only Studio Mac can dismiss these.")
+        #expect(ControlNotesSection(notes: try notes(["recovered", "not_saved"]), hostName: "Studio Mac").footer
+            == "Only Studio Mac can dismiss these. Saving that change later takes its \"not saved\" note away.")
+    }
+
     @Test func aLostAnswerToTheCodeKeepsAskingUntilTheHostSaysWhichKey() async throws {
         let key = bench.key
         bench.service.change { $0.recovery = .success(.unconfirmed(key)) }

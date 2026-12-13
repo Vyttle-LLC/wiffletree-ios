@@ -13,6 +13,9 @@ public protocol HostConnection: Sendable {
     /// reached it throws `notConnected` rather than waiting for the next try, and while a try is
     /// in progress it waits only briefly for it.
     func request<Command: HostCommand>(_ command: Command) async throws -> Command.Reply
+    /// The same for a change that a person's tap asked for. If the host needs Face ID for it, this
+    /// prompts, at most once for each tap, and sends the change once more as it was.
+    func request<Command: ChangeCommand>(_ command: Command, from tap: ControlTap) async throws -> Command.Reply
     /// The app is back in the foreground: try again now if waiting, else check the connection
     /// survived the time the app was suspended.
     func reconnectNow()
@@ -25,6 +28,9 @@ public protocol HostConnection: Sendable {
 extension HostConnection {
     public var isDemo: Bool { false }
     public func reconnectNow() {}
+    public func request<Command: ChangeCommand>(_ command: Command, from tap: ControlTap) async throws -> Command.Reply {
+        try await request(command)
+    }
 }
 
 public enum ConnectionState: Equatable, Sendable {
@@ -83,6 +89,7 @@ public final class RemoteHostConnection: HostConnection {
     private let race: AddressRace
     private let appVersion: String
     private let options: Options
+    private let control: ControlAccess?
     private let shared: Mutex<Shared>
 
     private struct Shared {
@@ -115,7 +122,8 @@ public final class RemoteHostConnection: HostConnection {
 
     /// Starts connecting at once. Call `close()` when done; until then the connection keeps
     /// trying. `terminals` is the only way to this host's terminals: the connection itself
-    /// refuses their commands, so whoever holds it for anything else cannot reach them.
+    /// refuses their commands, so whoever holds it for anything else cannot reach them. Without
+    /// `control` nothing asks for Face ID.
     public init(
         host: PairedHost,
         deviceKey: DeviceKey,
@@ -123,15 +131,20 @@ public final class RemoteHostConnection: HostConnection {
         appVersion: String,
         dialer: any ChannelDialer = NetworkDialer(),
         options: Options = Options(),
-        terminals: TerminalAccess? = nil
+        terminals: TerminalAccess? = nil,
+        control: ControlAccess? = nil
     ) {
-        defer { terminals?.run(over: self) }
+        defer {
+            terminals?.run(over: self)
+            control?.run(over: self)
+        }
         (events, eventSink) = AsyncStream.makeStream()
         (states, stateSink) = AsyncStream.makeStream()
         self.deviceKey = deviceKey
         self.store = store
         self.appVersion = appVersion
         self.options = options
+        self.control = control
         race = AddressRace(dialer: dialer, headStart: options.headStart)
         shared = Mutex(Shared(host: host))
         stateSink.yield(.connecting)
@@ -149,6 +162,19 @@ public final class RemoteHostConnection: HostConnection {
 
     public func request<Command: HostCommand>(_ command: Command) async throws -> Command.Reply {
         try await currentSession().request(command)
+    }
+
+    public func request<Command: ChangeCommand>(_ command: Command, from tap: ControlTap) async throws -> Command.Reply {
+        guard let control else { return try await request(command) }
+        let session = try await currentSession()
+        return try await control.change(on: session, from: tap) { () async throws(ConnectionError) in
+            try await session.request(command)
+        }
+    }
+
+    /// The live connection for Face ID for Control, or why there is none, as `request` waits for it.
+    func controlLink() async throws -> HostSession {
+        try await currentSession()
     }
 
     /// The live connection for a terminal to run over, or why there is none, as `request` waits
@@ -271,13 +297,21 @@ public final class RemoteHostConnection: HostConnection {
         shared.withLock { $0.pause = nil }
     }
 
-    /// Races the host's addresses, answers the challenge, says `Hello` and subscribes after the
-    /// last cursor, then remembers the address that answered and the level the host gave.
+    /// Races the host's addresses, answers the challenge, says `Hello`, resumes the Face ID check
+    /// before any other command and subscribes after the last cursor, then remembers the address that answered and the level the host gave.
     private func connect() async throws(ConnectionError) -> HostSession {
         let host = self.host
         let (address, channel) = try await race.open(host.addresses, path: ChannelPath.v1, hostKey: host.publicKey)
-        let session = try await HostSession.open(channel, host: host, deviceKey: deviceKey, appVersion: appVersion) { [weak self] event in
+        let session = try await HostSession.open(
+            channel, host: host, deviceKey: deviceKey, appVersion: appVersion, listsControl: control != nil
+        ) { [weak self] event in
             self?.receive(event)
+        }
+        do throws(ConnectionError) {
+            try await control?.resume(on: session)
+        } catch {
+            await session.close()
+            throw error
         }
         if session.welcome.capabilities.contains("events") {
             let after = shared.withLock { $0.cursor }
@@ -307,6 +341,7 @@ public final class RemoteHostConnection: HostConnection {
             throw .closed
         }
         stateSink.yield(connected)
+        control?.arrived(on: session)
         for waiter in waiters { waiter.resume(returning: session) }
         return session
     }

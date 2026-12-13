@@ -22,6 +22,8 @@ actor FakeHost {
     var capabilities = ["events", "files"]
     /// The terminals, in `FakeHostTerminals.swift`.
     var terminals = FakeTerminals()
+    /// Face ID for Control, in `FakeHostControl.swift`.
+    var control = FakeControl()
 
     private(set) var devices: [KeyID: Data] = [:]
     private(set) var deviceNames: [String] = []
@@ -144,9 +146,9 @@ actor FakeHost {
             try await channel.send("\"unpaired\"")
             return channel.close(with: .unpaired)
         }
-        try await channel.send(Self.line(["accepted": ["level": "control"]]))
+        try await channel.send(Self.line(["accepted": ["level": control.level]]))
         let hello = try JSONSerialization.jsonObject(with: Data(try await channel.receive().utf8)) as! [String: Any]
-        precondition(hello["hello"] != nil)
+        control.hellos.append((hello["hello"] as! [String: Any])["capabilities"] as! [String])
         try await channel.send(Self.line(["welcome": [
             "protocol": 2, "host_id": id.hex, "host_version": "0.9.0", "epoch": epoch,
             "capabilities": capabilities, "binary": "/usr/local/bin/wiffletree-host", "added_later": true
@@ -162,6 +164,7 @@ actor FakeHost {
         let command = request["command"] as! [String: Any]
         let type = command["type"] as! String
         commands.append(type)
+        if try await controlAnswered(type, command, id: id, from: device, on: channel) { return }
         let reply: [String: Any]
         switch type {
         case _ where type.hasPrefix("terminal_"):

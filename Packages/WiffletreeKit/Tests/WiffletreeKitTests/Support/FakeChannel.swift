@@ -28,6 +28,8 @@ final class PipeEnd: MessageChannel {
     /// How many times this end's own side closed it.
     var closes: Int { closeCount.withLock { $0 } }
     private let closeCount = Mutex(0)
+    /// Whether either end closed it.
+    var isClosed: Bool { outbox.isFinished }
 
     func close() {
         closeCount.withLock { $0 += 1 }
@@ -50,6 +52,8 @@ private final class Mailbox: Sendable {
     }
 
     private let state = Mutex(State())
+
+    var isFinished: Bool { state.withLock { $0.finished != nil } }
 
     func put(_ text: String) throws(ConnectionError) {
         let result: Result<CheckedContinuation<String, any Error>?, ConnectionError> = state.withLock { state in

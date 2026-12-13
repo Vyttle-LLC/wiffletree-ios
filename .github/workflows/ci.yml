@@ -33,7 +33,7 @@ jobs:
         # Pin to the version that generated the committed project: pbxproj
         # output differs across versions and would fail the sync check.
         run: |
-          curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip
+          curl -fsSL --retry 5 --retry-all-errors -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip
           unzip -q /tmp/xcodegen.zip -d /tmp/xcg
           echo "/tmp/xcg/xcodegen/bin" >> "$GITHUB_PATH"
       - name: Regenerate project and verify it is committed in sync

@@ -54,13 +54,20 @@ public struct Uploader: Sendable {
     private let patience: Duration
     private let sleep: @Sendable (Duration) async throws -> Void
 
+    /// - Parameter tap: The tap that began the send, which may prompt for Face ID once, between any
+    ///   two pieces.
     public init(
         connection: any HostConnection,
+        tap: ControlTap? = nil,
         pause: Duration = .seconds(1),
         patience: Duration = .seconds(60),
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
-        self.init(store: { try await connection.request($0) }, pause: pause, patience: patience, sleep: sleep)
+        let store: @Sendable (UploadAttachmentCommand) async throws -> Uploaded = { piece in
+            guard let tap else { return try await connection.request(piece) }
+            return try await connection.request(piece, from: tap)
+        }
+        self.init(store: store, pause: pause, patience: patience, sleep: sleep)
     }
 
     init(
@@ -117,7 +124,7 @@ extension ConnectionError {
     /// The command may have reached the host although no reply came.
     public var mayHaveArrived: Bool {
         switch self {
-        case .notConnected, .commandFailed: false
+        case .notConnected, .commandFailed, .refused, .controlNotOffered: false
         default: true
         }
     }

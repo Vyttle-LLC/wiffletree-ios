@@ -46,9 +46,7 @@ struct TerminalSetupCode {
     /// What the proof covers: a label, then the terminal key and the host's and the device's ids
     /// as raw bytes, each behind its length as 4 bytes big-endian.
     static func message(publicKey: Data, hostID: KeyID, deviceID: KeyID) -> Data {
-        var message = Data("wiffletree-terminal-enroll-v1".utf8)
-        for field in [publicKey, hostID.bytes, deviceID.bytes] { message.appendWithLength(field) }
-        return message
+        .framed("wiffletree-terminal-enroll-v1", [publicKey, hostID.bytes, deviceID.bytes])
     }
 
     private struct Wire: Decodable {

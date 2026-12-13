@@ -308,7 +308,7 @@ struct ControlCheckTests: Sendable {
         defer { connection.close() }
         await #expect(throws: refusedForFaceID) { try await send(connection) }
         #expect(refusedForFaceID.errorDescription == FakeControl.words && !refusedForFaceID.mayHaveArrived)
-        #expect(await bench.host.control.hellos == [["terminal"]])
+        #expect(await bench.host.control.hellos == [["terminal", "councils"]])
         #expect(await !bench.host.commands.contains { $0.hasPrefix("control_") })
     }
 
@@ -316,7 +316,7 @@ struct ControlCheckTests: Sendable {
         let connection = await bench.connect()
         defer { connection.close() }
         try await bench.afterReconnect(connection)
-        #expect(await bench.host.control.hellos == [["terminal", "control-check"]])
+        #expect(await bench.host.control.hellos == [["terminal", "control-check", "councils"]])
     }
 }
 

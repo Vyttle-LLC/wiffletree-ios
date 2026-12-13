@@ -13,7 +13,7 @@ struct TerminalNoteTests {
     @Test func theHelloListsTerminal() throws {
         let hello = try HostJSON.encoder.encode(HelloLine(appVersion: "1.0"))
         let json = try #require(JSONSerialization.jsonObject(with: hello) as? [String: [String: Any]])
-        #expect(json["hello"]?["capabilities"] as? [String] == ["terminal"])
+        #expect(json["hello"]?["capabilities"] as? [String] == ["terminal", "councils"])
     }
 
     @Test func aTerminalNoteIsRead() throws {

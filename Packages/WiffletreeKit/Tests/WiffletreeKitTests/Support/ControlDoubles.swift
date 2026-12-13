@@ -13,6 +13,7 @@ final class SoftwareKeyring: ControlKeyring {
         var active = true
         var cancels = false
         var promptedKeys: [KeyID] = []
+        var reasons: [String] = []
         var made: [KeyID] = []
         var before: (@Sendable () async -> Void)?
         var whileMaking: (@Sendable () async -> Void)?
@@ -26,6 +27,8 @@ final class SoftwareKeyring: ControlKeyring {
     var promptCount: Int { promptedKeys.count }
     var promptedKeys: [KeyID] { state.withLock { $0.promptedKeys } }
     var made: [KeyID] { state.withLock { $0.made } }
+    /// What each prompt said it was for.
+    var reasons: [String] { state.withLock { $0.reasons } }
 
     func setActive(_ active: Bool) { state.withLock { $0.active = active } }
     func cancel(_ cancels: Bool) { state.withLock { $0.cancels = cancels } }
@@ -65,9 +68,10 @@ final class SoftwareKeyring: ControlKeyring {
         return KeyID(publicKey: key.publicKey.x963Representation)
     }
 
-    func sign(_ message: Data, with key: KeyID, for host: KeyID) async throws -> Data {
+    func sign(_ message: Data, with key: KeyID, for host: KeyID, reason: String) async throws -> Data {
         let (found, cancels, before) = state.withLock { state in
             state.promptedKeys.append(key)
+            state.reasons.append(reason)
             state.prompting += 1
             state.mostPrompting = max(state.mostPrompting, state.prompting)
             let found = state.keys[host, default: []].first { KeyID(publicKey: $0.publicKey.x963Representation) == key }
@@ -111,7 +115,7 @@ final class BlockedKeyring: ControlKeyring {
     }
 
     func make(for host: KeyID) async throws -> Data { throw CancellationError() }
-    func sign(_ message: Data, with key: KeyID, for host: KeyID) async throws -> Data { throw CancellationError() }
+    func sign(_ message: Data, with key: KeyID, for host: KeyID, reason: String) async throws -> Data { throw CancellationError() }
     func delete(_ key: KeyID, for host: KeyID) {}
 }
 
@@ -140,9 +144,9 @@ final class RunKeyring: ControlKeyring {
         return key
     }
 
-    func sign(_ message: Data, with key: KeyID, for host: KeyID) async throws -> Data {
+    func sign(_ message: Data, with key: KeyID, for host: KeyID, reason: String) async throws -> Data {
         guard !ended.isSet else { throw CancellationError() }
-        return try await keys.sign(message, with: key, for: host)
+        return try await keys.sign(message, with: key, for: host, reason: reason)
     }
 
     func delete(_ key: KeyID, for host: KeyID) {

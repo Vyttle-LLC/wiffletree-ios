@@ -90,6 +90,8 @@ actor HostSession {
     /// after `limit`, and the connection stays for everything else.
     func controlRequest<Command: ControlCommand>(_ command: Command, within limit: Duration) async throws(ConnectionError) -> Command.Reply {
         guard offersControlCheck else { throw .controlNotOffered }
+        // Nothing leaves a connection that has ended.
+        guard endedWith == nil else { throw .notConnected }
         let line = requestLine(command)
         let timer = Task {
             try await Task.sleep(for: limit)

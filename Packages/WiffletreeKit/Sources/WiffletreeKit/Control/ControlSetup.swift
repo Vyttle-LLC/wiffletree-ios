@@ -34,9 +34,11 @@ public struct ControlSetup: Equatable, Sendable {
     /// When the latest answer was asked for, or an asking failed.
     private var toldAt: ContinuousClock.Instant?
 
-    init(keyID: KeyID, codeWasUsed: Bool) {
+    /// - Parameter sentAt: When the request was sent: no status asked for before it vouches.
+    init(keyID: KeyID, codeWasUsed: Bool, sentAt: ContinuousClock.Instant) {
         self.keyID = keyID
         self.codeWasUsed = codeWasUsed
+        toldAt = sentAt
     }
 
     /// The host answered. An answer to an earlier asking never takes a later one's place.

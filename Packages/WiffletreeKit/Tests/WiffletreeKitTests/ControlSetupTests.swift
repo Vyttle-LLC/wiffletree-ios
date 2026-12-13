@@ -20,7 +20,7 @@ struct ControlVouchTests {
     private let key = DeviceKey().id
     private let other = DeviceKey().id
 
-    private func setup(codeWasUsed: Bool = false) -> ControlSetup { ControlSetup(keyID: key, codeWasUsed: codeWasUsed) }
+    private func setup(codeWasUsed: Bool = false) -> ControlSetup { ControlSetup(keyID: key, codeWasUsed: codeWasUsed, sentAt: start) }
 
     private func answer(_ pending: KeyID?, inForce: KeyID? = nil, after: Duration = .zero) throws -> ControlAnswer {
         ControlAnswer(status: try controlStatus(keyID: inForce, pending: pending), askedAt: start + after)

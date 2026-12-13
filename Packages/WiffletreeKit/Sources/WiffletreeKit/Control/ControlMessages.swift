@@ -6,9 +6,7 @@ enum ControlSignature {
     /// What the Control key signs: a label, then the action, the host's nonce, the host's and the
     /// device's ids as raw bytes and an empty field, each behind its length as 4 bytes big-endian.
     static func message(nonce: Data, hostID: KeyID, deviceID: KeyID) -> Data {
-        var message = Data("wiffletree-control-v1".utf8)
-        for field in [Data("check".utf8), nonce, hostID.bytes, deviceID.bytes, Data()] { message.appendWithLength(field) }
-        return message
+        .framed("wiffletree-control-v1", [Data("check".utf8), nonce, hostID.bytes, deviceID.bytes, Data()])
     }
 }
 
@@ -47,9 +45,7 @@ struct ControlSetupCode {
     /// What the proof covers: a label, then the Control key and the host's and the device's ids as
     /// raw bytes, each behind its length as 4 bytes big-endian.
     static func message(publicKey: Data, hostID: KeyID, deviceID: KeyID) -> Data {
-        var message = Data("wiffletree-control-enroll-v1".utf8)
-        for field in [publicKey, hostID.bytes, deviceID.bytes] { message.appendWithLength(field) }
-        return message
+        .framed("wiffletree-control-enroll-v1", [publicKey, hostID.bytes, deviceID.bytes])
     }
 
     private struct Wire: Decodable {

@@ -8,6 +8,7 @@ struct InboxCard: View {
     let item: InboxItem
     let model: InboxModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.showSection) private var showSection
 
     private var ownWords: Binding<String> {
         Binding(get: { model.ownWords(for: item) }, set: { model.setOwnWords($0, for: item) })
@@ -74,7 +75,16 @@ struct InboxCard: View {
                         .foregroundStyle(Tidal.subtle)
                 }
             }
-            if let error = model.errors[item.id] {
+            if let line = model.lines[item.id] {
+                FaceIDLineView(line: line) { action in
+                    switch action {
+                    case .settings: if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    case .setUp: showSection(.settings)
+                    default: Task { await model.sendUnsent(item) }
+                    }
+                }
+                .padding(.top, 8)
+            } else if let error = model.errors[item.id] {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .labelStyle(.tight)
                     .font(.footnote)

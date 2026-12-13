@@ -11,6 +11,7 @@ final class FakeConnection: HostConnection {
     private let stateSink: AsyncStream<ConnectionState>.Continuation
     private let shared: Mutex<(snapshot: Snapshot, isClosed: Bool, reconnects: Int, failure: ConnectionError, requested: [String])>
     private let held: AsyncStream<Void>?
+    private let other = Mutex<(thrown: (any Error)?, reasons: [String])>((nil, []))
 
     /// - Parameter held: When given, a request other than `snapshot` fails only once this
     ///   yields or ends.
@@ -44,6 +45,19 @@ final class FakeConnection: HostConnection {
         eventSink.yield(HostEvent(cursor: Cursor(epoch: "test", seq: 1), kind: kind))
     }
 
+    /// Thrown instead of `failure`, such as a cancelled prompt's own error.
+    func fail(with error: any Error) {
+        other.withLock { $0.thrown = error }
+    }
+
+    /// What each tap that a change came with was for.
+    var tapReasons: [String] { other.withLock { $0.reasons } }
+
+    func request<Command: ChangeCommand>(_ command: Command, from tap: ControlTap) async throws -> Command.Reply {
+        other.withLock { $0.reasons.append(tap.reason) }
+        return try await request(command)
+    }
+
     /// What every request other than `snapshot` throws.
     var failure: ConnectionError {
         get { shared.withLock { $0.failure } }
@@ -57,6 +71,7 @@ final class FakeConnection: HostConnection {
             let sent = "\(Command.type) \(String(decoding: try encoder.encode(command), as: UTF8.self))"
             shared.withLock { $0.requested.append(sent) }
             if let held { for await _ in held { break } }
+            if let thrown = other.withLock({ $0.thrown }) { throw thrown }
             throw failure
         }
         return shared.withLock { $0.snapshot } as! Command.Reply

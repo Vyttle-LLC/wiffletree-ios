@@ -4,7 +4,7 @@ import WiffletreeKit
 extension AppModel.Dependencies {
     /// The real network, the Keychain and Application Support.
     @MainActor
-    static func live(terminals: Terminals) -> Self {
+    static func live(terminals: Terminals, controls: Controls) -> Self {
         let store = FilePairedHostStore()
         let keyStore = KeychainKeyStore()
         let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
@@ -15,7 +15,7 @@ extension AppModel.Dependencies {
             connect: { host in
                 RemoteHostConnection(
                     host: host, deviceKey: try keyStore.deviceKey(), store: store, appVersion: appVersion,
-                    terminals: terminals.access(to: host))
+                    terminals: terminals.access(to: host), control: controls.access(to: host))
             },
             demo: { DemoHostConnection() },
             pair: { payload in
@@ -23,7 +23,11 @@ extension AppModel.Dependencies {
             },
             deviceName: deviceName,
             drafts: DraftStore(),
-            removed: { terminals.removed($0) }
+            removed: { id in
+                terminals.removed(id)
+                controls.removed(id)
+            },
+            controls: controls
         )
     }
 }

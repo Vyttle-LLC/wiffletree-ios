@@ -109,6 +109,10 @@ final class ProjectChat {
     /// Why the last send failed, until one succeeds, the message turns out to be stored, or the
     /// person discards it or empties the composer; sending again retries it.
     private(set) var sendFailure: String?
+    /// The same, when Face ID or the host's check had a part in it: what happened, and what a tap does next.
+    private(set) var faceIDFailure: FaceIDLine?
+    /// The tap needed this iPhone's key, and iOS no longer gives it.
+    var isShowingLostKey = false
     private(set) var isSending = false
     /// The message a previous launch did not see arrive is back in the composer. It goes only
     /// when the person sends it.
@@ -297,17 +301,22 @@ final class ProjectChat {
         isSending = true
         defer { isSending = false }
         sendFailure = nil
+        faceIDFailure = nil
         isRestoredUnsent = false
+        // The one tap this send is, for the message and its photos alike.
+        let tap = ControlTap(reason: "Face ID to send to \(overview?.project.name ?? host.name)")
         do {
             let message = prepareMessage(to: coordinator)
             do {
-                try await deliver(message)
+                try await deliver(message, tap: tap)
             } catch let error as ConnectionError where error.isUploadGone {
-                try await deliver(startOver(message, to: coordinator))
+                try await deliver(startOver(message, to: coordinator), tap: tap)
             }
         } catch {
             if settleIfStored() { return }
-            sendFailure = (error as? SendProblem)?.text ?? host.failureText(error)
+            faceIDFailure = FaceIDLine(failure: error, ask: .message, host: host.name)
+            isShowingLostKey = error as? ControlKeyError == .lost
+            sendFailure = faceIDFailure?.title ?? (error as? SendProblem)?.text ?? host.failureText(error)
             let left = ifNotSent()
             unsent = left.unsent
             rewrite(left.text)
@@ -351,6 +360,7 @@ final class ProjectChat {
         }
         unsent = nil
         sendFailure = nil
+        faceIDFailure = nil
         isRestoredUnsent = false
         save()
         Task { try? await persist() }
@@ -412,30 +422,32 @@ final class ProjectChat {
     /// so a retry after iOS ended the app knows that the host may hold it. One that may have
     /// arrived goes again unchanged: its photos were all uploaded. Only its first send can show
     /// that it did not arrive, since a later one says nothing of those before it.
-    private func deliver(_ message: UnsentMessage) async throws {
+    private func deliver(_ message: UnsentMessage, tap: ControlTap) async throws {
         try await persist()
         if message.mayBeStored {
-            settle(try await host.connection.request(message.command))
+            settle(try await host.connection.request(message.command, from: tap))
             return
         }
-        try await uploadPhotos(of: message)
+        try await uploadPhotos(of: message, tap: tap)
         unsent?.mayBeStored = true
         do {
             try await persist()
-            settle(try await host.connection.request(message.command))
+            settle(try await host.connection.request(message.command, from: tap))
         } catch {
             if (error as? ConnectionError)?.mayHaveArrived != true { unsent?.mayBeStored = false }
             throw error
         }
     }
 
-    private func uploadPhotos(of message: UnsentMessage) async throws {
-        let uploader = Uploader(connection: host.connection)
+    private func uploadPhotos(of message: UnsentMessage, tap: ControlTap) async throws {
+        let uploader = Uploader(connection: host.connection, tap: tap)
         for photo in photos where message.uploads.contains(photo.upload.id) && !photo.upload.isComplete {
             do {
                 let uploaded = try await uploader.send(photo.upload) { @MainActor upload in self.update(upload) }
                 update(uploaded)
             } catch let error as ConnectionError where error.isUploadGone {
+                throw error
+            } catch where FaceIDLine(failure: error, ask: .message, host: host.name) != nil {
                 throw error
             } catch {
                 throw SendProblem(text: "Couldn't upload \(photo.upload.name): \(host.failureText(error))")
@@ -461,6 +473,7 @@ final class ProjectChat {
         if photos.isEmpty { photosNamed = 0 }
         unsent = nil
         sendFailure = nil
+        faceIDFailure = nil
         isRestoredUnsent = false
         if !messages.contains(where: { $0.id == sent.id }) { messages.append(sent) }
         save()
@@ -489,6 +502,7 @@ final class ProjectChat {
         let isEmptied = body.isEmpty && photos.isEmpty && !isSending && separateUnsent == nil && strandedUnsent == nil
         if isEmptied {
             sendFailure = nil
+            faceIDFailure = nil
             isRestoredUnsent = false
         }
         guard let drafts = host.drafts, let draftKey else { return }

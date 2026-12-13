@@ -12,7 +12,10 @@ struct ProjectChatView: View {
     @State private var isShowingAgents = false
 
     var body: some View {
-        ChatContent(chat: chat, isShowingAgents: $isShowingAgents)
+        // The proposed height, read and never fed back: the warnings take at most half of it.
+        GeometryReader { proxy in
+            ChatContent(chat: chat, isShowingAgents: $isShowingAgents, warningsHeight: proxy.size.height / 2)
+        }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Tidal.base)
             .navigationTitle(chat.overview?.project.name ?? "")
@@ -46,10 +49,16 @@ private struct ChatContent: View {
     @Binding var isShowingAgents: Bool
     @State private var isShowingTickets = false
     @State private var openedFile: OpenedFile?
+    /// The most the warnings above the conversation may take before they scroll.
+    let warningsHeight: CGFloat
 
     var body: some View {
         VStack(spacing: 0) {
             ConnectionBanner(host: host)
+            if let control = host.control {
+                // At the largest text at most half the screen, scrolling, its Dismiss at its end.
+                SwitchWarningsView(control: control, maxHeight: warningsHeight)
+            }
             if let coordinator = chat.coordinator, let table = host.snapshot?.ticketTable(of: coordinator.id, ready: host.ready), !table.isEmpty {
                 PinnedTicketsLine(table: table) { isShowingTickets = true }
                     .padding(.horizontal, 12)
@@ -392,13 +401,16 @@ private struct Composer: View {
     @State private var isChoosingPhotos = false
     @State private var isTakingPhoto = false
     @State private var chosen: [PhotosPickerItem] = []
+    @State private var isSettingUpFaceID = false
 
     var body: some View {
         VStack(spacing: 6) {
             if !chat.losses.isEmpty {
                 Losses(texts: chat.losses, dismiss: chat.dismissLosses)
             }
-            if let unsent = chat.separateUnsent ?? chat.strandedUnsent, !chat.isSending {
+            if let line = chat.faceIDFailure, !chat.isSending {
+                FaceIDLineView(line: line, act: faceIDAction)
+            } else if let unsent = chat.separateUnsent ?? chat.strandedUnsent, !chat.isSending {
                 SendFailure(
                     text: chat.sendFailure ?? "Not sent", message: chat.sendFailure == nil ? unsent.summary : "Not sent: \(unsent.summary)",
                     action: chat.sendFailure == nil ? "Send" : "Retry", canSend: chat.canRetry, send: send, discard: chat.askToDiscard
@@ -447,6 +459,12 @@ private struct Composer: View {
             .ignoresSafeArea()
         }
         .onDisappear { dictation.cancel() }
+        .sheet(isPresented: $isSettingUpFaceID) {
+            if let control = host.control { FaceIDSetupView(control: control) }
+        }
+        .sheet(isPresented: $chat.isShowingLostKey) {
+            if let control = host.control { LostKeySheet(control: control) }
+        }
         .onChange(of: chat.rewrites) { dictation.cancel() }
         .confirmationDialog(
             chat.discarding?.discardQuestion ?? "",
@@ -459,8 +477,20 @@ private struct Composer: View {
     }
 
     private func send() {
+        // What is in the field is what is sent: dictation stops before any prompt.
         dictation.cancel()
         Task { await chat.send() }
+    }
+
+    private func faceIDAction(_ action: FaceIDLine.Action) {
+        switch action {
+        case .settings:
+            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+        case .setUp:
+            isSettingUpFaceID = true
+        default:
+            send()
+        }
     }
 
     private var attachMenu: some View {

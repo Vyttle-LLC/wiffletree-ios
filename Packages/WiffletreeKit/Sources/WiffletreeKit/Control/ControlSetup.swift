@@ -5,6 +5,11 @@ import Foundation
 public struct ControlAnswer: Equatable, Sendable {
     public let status: ControlStatus
     public let askedAt: ContinuousClock.Instant
+
+    public init(status: ControlStatus, askedAt: ContinuousClock.Instant) {
+        self.status = status
+        self.askedAt = askedAt
+    }
 }
 
 /// A request to let this device use Control with a new key, and what the phone may say of it. Ask
@@ -35,7 +40,7 @@ public struct ControlSetup: Equatable, Sendable {
     private var toldAt: ContinuousClock.Instant?
 
     /// - Parameter sentAt: When the request was sent: no status asked for before it vouches.
-    init(keyID: KeyID, codeWasUsed: Bool, sentAt: ContinuousClock.Instant) {
+    public init(keyID: KeyID, codeWasUsed: Bool, sentAt: ContinuousClock.Instant) {
         self.keyID = keyID
         self.codeWasUsed = codeWasUsed
         toldAt = sentAt

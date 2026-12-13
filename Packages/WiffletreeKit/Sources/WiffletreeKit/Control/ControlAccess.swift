@@ -525,7 +525,7 @@ public final class ControlAccess: Sendable {
 
 extension ConnectionError {
     /// The host's words when it refused a command, which then did nothing.
-    var refusal: String? {
+    public var refusal: String? {
         switch self {
         case .commandFailed(let words), .refused(let words, _): words
         default: nil

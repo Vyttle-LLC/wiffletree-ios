@@ -29,6 +29,8 @@ final class LiveHost: Identifiable {
     private var snapshotConnection: Int?
     /// Why the last try failed, until a try connects.
     private(set) var lastFailure: ConnectionError?
+    /// Face ID for Control on this host; nil for the demo.
+    let control: HostControl?
 
     @ObservationIgnored private let connect: () throws -> any HostConnection
     @ObservationIgnored private let reload: () -> PairedHost?
@@ -62,6 +64,7 @@ final class LiveHost: Identifiable {
         drafts: DraftStore? = nil,
         connect: @escaping () throws -> any HostConnection,
         reload: @escaping () -> PairedHost? = { nil },
+        control: HostControl? = nil,
         now: @escaping () -> Date = Date.init,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         onSeen: @escaping (Date) -> Void = { _ in },
@@ -73,6 +76,7 @@ final class LiveHost: Identifiable {
         self.drafts = drafts
         self.connect = connect
         self.reload = reload
+        self.control = control
         self.now = now
         self.sleep = sleep
         self.onSeen = onSeen
@@ -105,6 +109,18 @@ final class LiveHost: Identifiable {
         if case .connected(_, _, let capabilities) = state { capabilities } else { [] }
     }
 
+    /// Whether the live connection offers Face ID for Control to this iPhone.
+    var offersControlCheck: Bool {
+        !isDemo && level == .control && capabilities.contains("control-check")
+    }
+
+    /// The notes about Face ID for Control: only while the live connection offers the check, since
+    /// a snapshot from before may outlast it. None of a kind this app does not know.
+    var controlNotes: [ControlNote] {
+        guard offersControlCheck else { return [] }
+        return snapshot?.controlNotes.filter { $0.kind != .unknown } ?? []
+    }
+
     /// Open Inbox items, which need an answer.
     var openAttentionCount: Int {
         snapshot?.attention.count { $0.answer == nil } ?? 0
@@ -123,7 +139,7 @@ final class LiveHost: Identifiable {
 
     /// All the Inbox shows: that, and the notes about terminals, once each.
     var inboxCount: Int {
-        needYouCount + (snapshot?.terminalNotes.count ?? 0)
+        needYouCount + (snapshot?.terminalNotes.count ?? 0) + controlNotes.count
     }
 
     /// The connection a web page's files come from now. Pages need `folders` to check symlinks,
@@ -225,11 +241,14 @@ final class LiveHost: Identifiable {
             if let stored = reload() { paired = stored }
             seen()
             refreshSnapshot()
+            if offersControlCheck, let control { Task { await control.refresh() } }
         case .failed(let error):
+            control?.disconnected()
             lastFailure = error
             if wasConnected { seen() }
             onStopped(error)
         case .waiting(_, let error):
+            control?.disconnected()
             lastFailure = error
             if wasConnected { seen() }
         case .closed:

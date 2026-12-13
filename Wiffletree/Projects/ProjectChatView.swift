@@ -50,7 +50,7 @@ private struct ChatContent: View {
     var body: some View {
         VStack(spacing: 0) {
             ConnectionBanner(host: host)
-            if let coordinator = chat.coordinator, let table = host.snapshot?.ticketTable(of: coordinator.id), !table.isEmpty {
+            if let coordinator = chat.coordinator, let table = host.snapshot?.ticketTable(of: coordinator.id, ready: host.ready), !table.isEmpty {
                 PinnedTicketsLine(table: table) { isShowingTickets = true }
                     .padding(.horizontal, 12)
                     .padding(.top, 8)

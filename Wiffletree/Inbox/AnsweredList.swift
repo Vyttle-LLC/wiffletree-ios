@@ -23,7 +23,7 @@ struct AnsweredList: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(decided.item.title)
                                         .foregroundStyle(Tidal.text)
-                                    if let marked = decided.item.approval?.marked {
+                                    if let marked = decided.item.marked {
                                         MarkedWords(marked: marked)
                                             .padding(.vertical, 4)
                                     }

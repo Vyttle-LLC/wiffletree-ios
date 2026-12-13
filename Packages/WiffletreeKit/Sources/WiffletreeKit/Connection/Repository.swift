@@ -53,6 +53,8 @@ public struct Repository: Decodable, Identifiable, Sendable {
 public struct GitHubRepository: Decodable, Sendable {
     /// Nil until GitHub has answered.
     public let facts: Facts?
+    public var owner: String?
+    public var name: String?
 
     public struct Facts: Decodable, Sendable {
         public let branches: Branches?

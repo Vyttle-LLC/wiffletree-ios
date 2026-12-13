@@ -167,7 +167,7 @@ final class ProjectChat {
         restore()
     }
 
-    var overview: ProjectOverview? { host.snapshot?.overview(of: projectID) }
+    var overview: ProjectOverview? { host.snapshot?.overview(of: projectID, ready: host.ready) }
     var coordinator: Session? { overview?.coordinator }
     var entries: [ChatEntry] { ChatEntry.fold(messages) }
 

@@ -122,6 +122,15 @@ extension ConnectionError {
         }
     }
 
+    /// The host answered: with a refusal, or with something this app can't read. Asking again
+    /// would bring the same.
+    public var wasAnswered: Bool {
+        switch self {
+        case .commandFailed, .unexpectedMessage: true
+        default: false
+        }
+    }
+
     /// The host refused an answer because the Inbox item already has one.
     public var isAlreadyResolved: Bool {
         if case .commandFailed(let reason) = self { reason.hasPrefix("Request already resolved") } else { false }

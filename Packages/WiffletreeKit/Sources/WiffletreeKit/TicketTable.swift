@@ -71,10 +71,14 @@ public struct TicketTable: Sendable {
     /// How many tickets are done, from how many the coordinator owns, so it counts those only in
     /// the archive too.
     public let doneCount: Int
-    /// The tickets with an approval waiting on the human in the Inbox.
+    /// The ready pull requests of done tickets the snapshot leaves out.
+    public let readyElsewhere: [PullRequestAnswer]
+    /// The tickets with an approval waiting on the human in the Inbox, or a pull request that is
+    /// ready to merge.
     public let needingYou: Set<String>
 
-    public init(tickets: [Ticket], owned: Int?, openItems: Set<String>) {
+    /// - Parameter ready: The coordinator's ready pull requests.
+    public init(tickets: [Ticket], owned: Int?, openItems: Set<String>, ready: [PullRequestAnswer] = []) {
         var inProgress: [Ticket] = []
         var done: [Ticket] = []
         var open = 0
@@ -88,8 +92,11 @@ public struct TicketTable: Sendable {
         }
         self.inProgress = inProgress
         self.done = done
-        doneCount = max((owned ?? 0) - open, done.count)
+        let listed = Set(tickets.map(\.id))
+        readyElsewhere = ready.filter { !listed.contains($0.ticketID) }
+        doneCount = max((owned ?? 0) - open, done.count + readyElsewhere.count)
         needingYou = Set(tickets.filter { $0.waitingItems.contains(where: openItems.contains) }.map(\.id))
+            .union(ready.map(\.ticketID))
     }
 
     public var isEmpty: Bool { inProgress.isEmpty && doneCount == 0 }
@@ -106,16 +113,21 @@ public struct TicketTable: Sendable {
     public func needsYou(_ ticket: Ticket) -> Bool { needingYou.contains(ticket.id) }
 
     /// How many done tickets need you, which the folded done row says.
-    public var doneNeedingYou: Int { done.count(where: needsYou) }
+    public var doneNeedingYou: Int { done.count(where: needsYou) + readyElsewhere.count }
+
+    /// How many done tickets are only in the archive.
+    public var archivedCount: Int { doneCount - done.count - readyElsewhere.count }
 }
 
 extension Snapshot {
     /// The coordinator's tickets as its pinned panel lists them.
-    public func ticketTable(of coordinatorID: String) -> TicketTable {
-        TicketTable(
+    public func ticketTable(of coordinatorID: String, ready: ReadyPullRequests) -> TicketTable {
+        let projectID = sessions.first { $0.id == coordinatorID }?.projectID
+        return TicketTable(
             tickets: tickets.filter { $0.coordinatorID == coordinatorID },
             owned: ticketsOwned?[coordinatorID],
-            openItems: Set(attention.filter { $0.answer == nil }.map(\.id))
+            openItems: Set(attention.filter { $0.answer == nil }.map(\.id)),
+            ready: projectID.map(ready.of) ?? []
         )
     }
 }

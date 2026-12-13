@@ -47,7 +47,7 @@ private struct InboxScreen: View {
             }
             Picker("Show", selection: $section) {
                 // Before a first snapshot, nobody knows how many.
-                Text(model.host.snapshot == nil ? "Needs you" : "Needs you · \(model.open.count + model.terminalNotes.count)")
+                Text(model.host.snapshot == nil ? "Needs you" : "Needs you · \(model.open.count + model.terminalNotes.count + model.host.ready.count)")
                     .tag(Section.needsYou)
                 Text("Answered").tag(Section.answered)
             }
@@ -114,7 +114,7 @@ struct NeedsYouList: View {
                     .listRowSeparator(.hidden)
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                         if item.canDismiss && model.canAnswer {
-                            Button("Dismiss", systemImage: "xmark") {
+                            Button(item.handCheck == nil ? "Dismiss" : "Dismiss unanswered", systemImage: "xmark") {
                                 Task { await model.dismiss(item) }
                             }
                             .tint(Tidal.subtle)
@@ -127,6 +127,7 @@ struct NeedsYouList: View {
                 }
                 HumanMergeRows(
                     list: merges.list, ask: { if merges.ask(about: $0) { openChat($0.projectID) } },
+                    openedText: merges.openedText, opened: merges.noteOpened,
                     showLeftOut: { isShowingLeftOut = true })
             }
             .listStyle(.plain)

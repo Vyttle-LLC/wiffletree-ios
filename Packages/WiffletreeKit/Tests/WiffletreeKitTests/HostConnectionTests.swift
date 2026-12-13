@@ -40,6 +40,12 @@ struct QRPairingFlowTests {
     }
 }
 
+/// The snapshot, as a version that expects something else would ask for it.
+private struct OtherSnapshotCommand: HostCommand {
+    static let type = SnapshotCommand.type
+    typealias Reply = [Int]
+}
+
 @Suite(.timeLimit(.minutes(1)))
 struct RemoteHostConnectionTests {
     private let host = FakeHost()
@@ -71,6 +77,14 @@ struct RemoteHostConnectionTests {
             host: paired, deviceKey: device, store: store, appVersion: "1.0",
             dialer: dialer ?? FakeDialer(addresses, host: host), options: options
         )
+    }
+
+    /// Not as a dropped request is, which is worth asking for again.
+    @Test func anAnswerThatCannotBeReadSaysThatItCame() async throws {
+        let connection = await connect()
+        defer { connection.close() }
+        let error = await #expect(throws: ConnectionError.self) { _ = try await connection.request(OtherSnapshotCommand()) }
+        #expect(error == .unexpectedMessage("the reply to snapshot") && error?.wasAnswered == true)
     }
 
     @Test func answersTheChallengeAndReadsTheWorkspace() async throws {

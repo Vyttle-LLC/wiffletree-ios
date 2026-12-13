@@ -23,17 +23,29 @@ final class LiveHost: Identifiable {
     @ObservationIgnored private(set) var drafts: DraftStore?
     /// `stop()` ended the connection for good: nothing more is sent to the host.
     @ObservationIgnored private(set) var isStopped = false
+    /// Counts the connections made, so that a snapshot asked for on an earlier one is told apart.
+    private var connections = 0
+    /// Which connection the shown snapshot was asked for on.
+    private var snapshotConnection: Int?
     /// Why the last try failed, until a try connects.
     private(set) var lastFailure: ConnectionError?
 
     @ObservationIgnored private let connect: () throws -> any HostConnection
     @ObservationIgnored private let reload: () -> PairedHost?
     @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
+    /// Counts the times a read grew too old for its pull request to be ready, so that what shows
+    /// `ready` asks again: time passing is no change to see.
+    private var expiries = 0
+    @ObservationIgnored private var expiring: Task<Void, Never>?
     @ObservationIgnored private let onSeen: (Date) -> Void
     @ObservationIgnored private let onStopped: (ConnectionError) -> Void
     @ObservationIgnored private var watchers: [Task<Void, Never>] = []
     @ObservationIgnored private var refresher: Task<Void, Never>?
     @ObservationIgnored private var wantsSnapshot = false
+    /// Waits to fetch again after a failed fetch.
+    @ObservationIgnored private var retrying: Task<Void, Never>?
+    @ObservationIgnored private var failedFetches = 0
     @ObservationIgnored private var subscribers: [UUID: AsyncStream<HostEvent>.Continuation] = [:]
     @ObservationIgnored private var chats: [String: ProjectChat] = [:]
 
@@ -51,6 +63,7 @@ final class LiveHost: Identifiable {
         connect: @escaping () throws -> any HostConnection,
         reload: @escaping () -> PairedHost? = { nil },
         now: @escaping () -> Date = Date.init,
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         onSeen: @escaping (Date) -> Void = { _ in },
         onStopped: @escaping (ConnectionError) -> Void = { _ in }
     ) {
@@ -61,6 +74,7 @@ final class LiveHost: Identifiable {
         self.connect = connect
         self.reload = reload
         self.now = now
+        self.sleep = sleep
         self.onSeen = onSeen
         self.onStopped = onStopped
         connection = Self.open(connect)
@@ -78,6 +92,9 @@ final class LiveHost: Identifiable {
         if case .connected = state { true } else { false }
     }
 
+    /// Whether the shown snapshot was asked for on the connection that is up now.
+    var hasAnswered: Bool { isConnected && snapshotConnection == connections }
+
     /// What the host lets this iPhone do: as the live connection says, else as last stored.
     var level: AccessLevel {
         if case .connected(_, let level, _) = state { level } else { paired?.level ?? .control }
@@ -93,9 +110,20 @@ final class LiveHost: Identifiable {
         snapshot?.attention.count { $0.answer == nil } ?? 0
     }
 
-    /// All the Inbox shows: its open items, and the notes about terminals, once each.
+    /// The pull requests that are ready to merge now. Every list, count and mark of them is of these.
+    /// None is until this connection has answered: a hold may have been set while it was down.
+    var ready: ReadyPullRequests {
+        _ = expiries
+        guard let snapshot else { return .none }
+        return ReadyPullRequests(in: snapshot, isConnected: hasAnswered, at: now())
+    }
+
+    /// What Home's card counts: open Inbox items and ready pull requests, once each.
+    var needYouCount: Int { openAttentionCount + ready.count }
+
+    /// All the Inbox shows: that, and the notes about terminals, once each.
     var inboxCount: Int {
-        openAttentionCount + (snapshot?.terminalNotes.count ?? 0)
+        needYouCount + (snapshot?.terminalNotes.count ?? 0)
     }
 
     /// The connection a web page's files come from now. Pages need `folders` to check symlinks,
@@ -163,6 +191,10 @@ final class LiveHost: Identifiable {
         watchers = []
         refresher?.cancel()
         refresher = nil
+        expiring?.cancel()
+        expiring = nil
+        retrying?.cancel()
+        retrying = nil
         subscribers.values.forEach { $0.finish() }
         subscribers = [:]
         connection.close()
@@ -187,6 +219,8 @@ final class LiveHost: Identifiable {
         self.state = state
         switch state {
         case .connected:
+            connections += 1
+            failedFetches = 0
             lastFailure = nil
             if let stored = reload() { paired = stored }
             seen()
@@ -221,21 +255,60 @@ final class LiveHost: Identifiable {
     }
 
     /// Fetches the snapshot, once more after the current fetch when another change arrives
-    /// meanwhile, so the newest always lands last.
+    /// meanwhile, so the newest always lands last. One that gets no answer while connected is tried
+    /// again; one whose answer can't be used waits for the next change or a screen's minute.
     private func refreshSnapshot() {
         wantsSnapshot = true
+        retrying?.cancel()
+        retrying = nil
         guard refresher == nil else { return }
         let connection = connection
         refresher = Task { [weak self] in
             while let self, self.wantsSnapshot, !Task.isCancelled {
                 self.wantsSnapshot = false
                 let asked = self.now()
-                guard let snapshot = try? await connection.request(SnapshotCommand()), !Task.isCancelled else { break }
+                let askedOn = self.connections
+                let snapshot: Snapshot
+                do {
+                    snapshot = try await connection.request(SnapshotCommand())
+                } catch {
+                    guard !Task.isCancelled else { break }
+                    let wasAnswered = (error as? ConnectionError)?.wasAnswered == true
+                    if !self.wantsSnapshot && !wasAnswered { self.retryLater() }
+                    continue
+                }
+                guard !Task.isCancelled else { break }
+                self.failedFetches = 0
                 self.snapshotAt = asked
+                self.snapshotConnection = askedOn
                 self.snapshot = snapshot.withoutClosedProjects()
+                self.watchExpiry()
             }
             // A cancelled fetch's slot may already hold the next connection's.
             if !Task.isCancelled { self?.refresher = nil }
+        }
+    }
+
+    /// Without a connection there is nothing to ask, and the next one asks.
+    private func retryLater() {
+        guard isConnected else { return }
+        failedFetches += 1
+        retrying = Task { [weak self, sleep, delay = Backoff().delay(after: failedFetches)] in
+            guard (try? await sleep(delay)) != nil, !Task.isCancelled else { return }
+            self?.refresh()
+        }
+    }
+
+    /// Waits until the first ready pull request's read is too old, then for the next.
+    private func watchExpiry() {
+        expiring?.cancel()
+        guard let expires = ready.expires else { return }
+        // A moment later, so that it has passed for certain.
+        let wait = max(0, expires.timeIntervalSince(now())) + 0.1
+        expiring = Task { [weak self, sleep] in
+            guard (try? await sleep(.seconds(wait))) != nil, !Task.isCancelled, let self else { return }
+            self.expiries += 1
+            self.watchExpiry()
         }
     }
 

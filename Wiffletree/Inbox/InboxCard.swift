@@ -1,5 +1,6 @@
 import SwiftUI
 import WiffletreeDesignSystem
+import WiffletreeKit
 
 /// One open item: where it comes from, what it asks, and its actions. The glyph and words say
 /// the kind, so the accent is only on the actions.
@@ -30,9 +31,12 @@ struct InboxCard: View {
                     .font(.subheadline)
                     .foregroundStyle(Tidal.subtle)
             }
-            if let marked = item.approval?.marked {
+            if let marked = item.marked {
                 MarkedWords(marked: marked)
                     .padding(.top, 4)
+            }
+            if item.handCheck != nil {
+                HandCheckFacts(item: item, canAnswer: model.canAnswer)
             }
             PublishWordsRow(words: item.words)
             if model.canAnswer {
@@ -152,6 +156,32 @@ struct InboxCard: View {
     private func sendOwnWords() {
         let words = ownWords.wrappedValue
         Task { await model.answer(item, with: words) }
+    }
+}
+
+/// What a hand check is about and what an answer does, in the app's own words.
+private struct HandCheckFacts: View {
+    let item: InboxItem
+    let canAnswer: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let place = item.handCheckPlace { Text(verbatim: place) }
+            if let url = item.handCheckURL {
+                Link("Open on GitHub", destination: url)
+                    .fontWeight(.semibold)
+                    .multilineTextAlignment(.leading)
+                    .foregroundStyle(Tidal.accent)
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
+                    .buttonStyle(.borderless)
+            }
+            Text(verbatim: HandCheck.consequence)
+            if canAnswer { Text(verbatim: HandCheck.dismissal) }
+        }
+        .font(.subheadline)
+        .foregroundStyle(Tidal.subtle)
+        .padding(.top, 8)
     }
 }
 

@@ -2,12 +2,14 @@ import SwiftUI
 import WiffletreeDesignSystem
 import WiffletreeKit
 
-/// The Inbox's "Only you can merge" (design call 23), as `HumanMergeList` words it, with the way
-/// to what it leaves out. Nothing is called ready, so nothing is green and no button offers to
-/// merge.
+/// The Inbox's pull requests that only the human can merge (design calls 23 and 29), as
+/// `HumanMergeList` words them, with the way to what the list leaves out. Only a row the host
+/// answers ready has green, and no button offers to merge: a page on GitHub does.
 struct HumanMergeRows: View {
     let list: HumanMergeList
     let ask: (HumanMergeList.Row) -> Void
+    var openedText: (HumanMergeList.Row) -> String? = { _ in nil }
+    var opened: (HumanMergeList.Row) -> Void = { _ in }
     let showLeftOut: () -> Void
 
     var body: some View {
@@ -19,14 +21,15 @@ struct HumanMergeRows: View {
                 .pullRequestListRow(spaceAbove: 10)
         }
         if !list.rows.isEmpty {
-            let title = Text(HumanMergeList.title).font(.headline).foregroundStyle(Tidal.text)
+            let title = Text(list.title).font(.headline).foregroundStyle(Tidal.text)
             Text("\(title)  \(Text(list.rows.count, format: .number).font(.subheadline))")
                 .foregroundStyle(Tidal.subtle)
                 .padding(.horizontal, 4)
                 .accessibilityAddTraits(.isHeader)
                 .pullRequestListRow(spaceAbove: 14)
             ForEach(list.rows) { row in
-                PullRequestCard(row: row, ask: ask)
+                PullRequestCard(
+                    row: row, isAnswered: list.isAnswered, openedText: openedText(row), ask: ask, opened: { opened(row) })
                     .pullRequestListRow(spaceAbove: 4)
             }
         }
@@ -143,8 +146,12 @@ struct NoticeBox: View {
 /// A pull request only the human can merge: its ticket's title, where it is, what is known.
 private struct PullRequestCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.openURL) private var openURL
     let row: HumanMergeList.Row
+    let isAnswered: Bool
+    let openedText: String?
     let ask: (HumanMergeList.Row) -> Void
+    let opened: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -155,15 +162,9 @@ private struct PullRequestCard: View {
                 .font(.subheadline)
                 .foregroundStyle(Tidal.subtle)
                 .padding(.top, 2)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: "checkmark")
-                    .imageScale(.small)
-                    .accessibilityHidden(true)
-                Text(row.facts)
-            }
-            .font(.subheadline)
-            .foregroundStyle(Tidal.subtle)
-            .padding(.top, 6)
+            fact(row.facts, systemImage: row.tone == .caution ? "exclamationmark.triangle" : "checkmark", color: color)
+            if let said = row.said { fact(said, systemImage: "bubble.left") }
+            if let openedText { fact(openedText, systemImage: "clock") }
             if row.canAsk || row.url != nil {
                 buttons
                     .padding(.top, 10)
@@ -171,6 +172,26 @@ private struct PullRequestCard: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .card()
+    }
+
+    private var color: Color {
+        switch row.tone {
+        case .plain: Tidal.subtle
+        case .good: Tidal.green
+        case .caution: Tidal.yellow
+        }
+    }
+
+    private func fact(_ text: String, systemImage: String, color: Color = Tidal.subtle) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: systemImage)
+                .imageScale(.small)
+                .accessibilityHidden(true)
+            Text(verbatim: text)
+        }
+        .font(.subheadline)
+        .foregroundStyle(color)
+        .padding(.top, 6)
     }
 
     private var buttons: some View {
@@ -184,7 +205,16 @@ private struct PullRequestCard: View {
                     .buttonStyle(PullRequestButtonStyle(foreground: Tidal.text, background: Tidal.overlay))
                     .accessibilityHint("Puts a question about #\(row.number) in the project's chat, unsent")
             }
-            if let url = row.url {
+            if let url = row.url, isAnswered {
+                Button {
+                    opened()
+                    openURL(url)
+                } label: {
+                    Text("Open on GitHub \(Text(Image(systemName: "arrow.up.right")).font(.caption.weight(.semibold)))")
+                }
+                .buttonStyle(PullRequestButtonStyle(foreground: Tidal.onAccent, background: Tidal.accent))
+                .accessibilityLabel("Open #\(row.number) on GitHub")
+            } else if let url = row.url {
                 Link(destination: url) {
                     Text("GitHub \(Text(Image(systemName: "arrow.up.right")).font(.caption.weight(.semibold)))")
                 }

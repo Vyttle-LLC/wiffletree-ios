@@ -29,9 +29,14 @@ extension Ticket {
 extension PullRequest {
     /// Where the pull request opens: its page on github.com, spelled exactly as GitHub does, and
     /// nothing else the saved address may hold.
-    var githubURL: URL? {
+    var githubURL: URL? { URL(gitHubPage: url, of: number) }
+}
+
+extension URL {
+    /// A pull request's page on github.com, spelled exactly as GitHub does; nil for anything else.
+    init?(gitHubPage url: String, of number: Int) {
         let page = /https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/(?<number>[0-9]+)/
         guard let match = url.wholeMatch(of: page), Int(match.number) == number else { return nil }
-        return URL(string: url)
+        self.init(string: url)
     }
 }

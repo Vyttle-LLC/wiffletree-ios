@@ -19,8 +19,8 @@ const screen = (id, name, note, draw) => { SCREENS[id] = { id, name, note, draw 
 // ---- The phone's parts
 
 const appIcon = '<span class="app-icon"><svg><use href="#i-symbol"/></svg></span>';
-const notif = (title, say, when, { stacked = false } = {}) =>
-  `<div class="notif${stacked ? ' stacked' : ''}">${appIcon}<div class="body"><b>${title}<span class="meta">${when}</span></b><span class="say">${say}</span></div></div>`;
+const notif = (title, say, when) =>
+  `<div class="notif">${appIcon}<div class="body"><b>${title}<span class="meta">${when}</span></b><span class="say">${say}</span></div></div>`;
 
 const lockButtons = `<div class="lock-buttons"><span>${icon('flash')}</span><span>${icon('camera')}</span></div>`;
 const lock = (time, notifs, { head = '' } = {}) => `<div class="phone lock fid-phone nt-lock" data-status="icons">
@@ -42,7 +42,7 @@ const inboxTop = (count) => `<div class="nav"><div class="lead"></div><div></div
 const question = (opened) => `<div class="ask${opened ? ' opened' : ''}">
   <div class="from">${icon('question')}Station map · Coordinator<span class="meta">12 min</span></div>
   <div class="q">Which map tiles should the station page use?</div>
-  <div class="options"><div class="opt">OpenStreetMap<small>Same tiles on web and app</small></div><div class="opt">Apple Maps<small>Native look, token for the web</small></div></div>
+  <div class="options"><div class="opt">Open<wbr>Street<wbr>Map<small>Same tiles on web and app</small></div><div class="opt">Apple Maps<small>Native look, token for the web</small></div></div>
   <div class="answer-own">Answer in your own words…</div></div>`;
 const secondQuestion = `<div class="ask"><div class="from">${icon('question')}Tide alerts · Coordinator<span class="meta">40 min</span></div>
   <div class="q">Keep alerts for stations that went quiet?</div>
@@ -102,7 +102,7 @@ screen('b1', 'B1 · A banner',
 screen('c1', 'C1 · Notification Center',
   'One notification per Mac, the newest, since each replaces the last. Nothing piles up over a day, and nothing from an earlier day stays.',
   () => lock('14:20',
-    notif(`${HOST} · 2 new`, 'A question in Tide alerts and shoreline #88 to merge · 3 wait in all', '13:05', { stacked: true }) +
+    notif(`${HOST} · 2 new`, 'A question in Tide alerts and shoreline #88 to merge · 3 wait in all', '13:05') +
     notif(`Today on ${HOST2}`, 'Answer 1 question', '8:00'),
     { head: '<div class="nc-head">Notification Center<span>Clear</span></div>' }));
 

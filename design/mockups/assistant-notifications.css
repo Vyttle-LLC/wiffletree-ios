@@ -4,9 +4,6 @@
 .nt-lock .notif-stack { position: static; margin: 26px 8px 130px; }
 .notif .body .say { display: block; }
 .notif .body .meta { margin-left: 8px; white-space: nowrap; }
-/* A Mac's stack: the newest on top, the rest drawn as edges behind it. */
-.notif.stacked { position: relative; margin-bottom: 12px; }
-.notif.stacked::after { content: ""; position: absolute; z-index: -1; left: 14px; right: 14px; bottom: -8px; height: 20px; border-radius: 0 0 16px 16px; background: color-mix(in srgb, var(--surface) 70%, transparent); }
 .nc-head { display: flex; justify-content: space-between; align-items: baseline; padding: 0 12px; color: var(--paper); font-size: 20px; font-weight: 700; }
 .nc-head span { font-size: 15px; font-weight: 500; }
 
@@ -51,7 +48,9 @@
 .ax5 .fid-phone .ask { margin: 0 8px 14px; padding: 16px 14px; }
 .ax5 .fid-phone .ask .from { font-size: 44px; flex-wrap: wrap; }
 .ax5 .fid-phone .ask .q { font-size: 51px; line-height: 1.16; }
-.ax5 .fid-phone .ask .opt { font-size: 49px; line-height: 1.16; }
+.ax5 .fid-phone .ask .opt { font-size: 49px; line-height: 1.16; overflow-wrap: normal; }
+/* Whole words: iOS shrinks a large title to fit rather than breaking it. */
+.ax5 .fid-phone .large-title { font-size: 46px; overflow-wrap: normal; }
 .ax5 .fid-phone .ask .opt small { font-size: 44px; }
 .ax5 .fid-phone .ask .answer-own { font-size: 49px; }
 .ax5 .fid-phone .ask .btn-row { flex-direction: column; }

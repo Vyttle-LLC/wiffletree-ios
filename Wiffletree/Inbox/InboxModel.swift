@@ -236,7 +236,8 @@ final class InboxModel {
             } else if arrived && !item.isQuestion {
                 lines[item.id] = FaceIDLine(
                     title: "\(host.name)'s answer didn't come",
-                    text: "It may have been approved. Reading the item again before you decide.", icon: .offline)
+                    text: "It may have been \(outcome == .denied ? "denied" : "approved"). Reading the item again before you decide.",
+                    icon: .offline)
                 host.refresh()
             }
             errors[item.id] = lines[item.id]?.title ?? host.failureText(error)

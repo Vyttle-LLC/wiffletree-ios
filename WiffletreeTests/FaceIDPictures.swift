@@ -291,6 +291,8 @@ private final class PictureBench {
             let ask: FaceIDAsk = index == cases.count - 1 ? .answer(hasWords: true) : .message
             return FaceIDLine(failure: entry.1, ask: ask, host: host).map { (entry.0, $0) }
         } + [("An approval's answer was lost", FaceIDLine(
-            title: "\(host)'s answer didn't come", text: "It may have been approved. Reading the item again before you decide.", icon: .offline))]
+            title: "\(host)'s answer didn't come", text: "It may have been approved. Reading the item again before you decide.", icon: .offline)),
+            ("A denial's answer was lost (new)", FaceIDLine(
+                title: "\(host)'s answer didn't come", text: "It may have been denied. Reading the item again before you decide.", icon: .offline))]
     }
 }

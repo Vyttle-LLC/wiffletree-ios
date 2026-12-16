@@ -196,11 +196,30 @@ final class ProjectChat {
 
     /// Sends once more, with no tap, a message whose answer was lost, now that the connection is
     /// back. It never prompts: one that needs Face ID stays unsent, saying so.
+    /// Exactly the message whose answer was lost, by its id, body, recipient and uploads: one
+    /// edited since, or with photos added, is the person's to send.
     private func resendByItself() async {
-        guard resendsWhenBack, unsent?.mayBeStored == true else { return }
+        guard resendsWhenBack else { return }
+        resendsWhenBack = false
+        guard !isSending, let message = unsent, message.mayBeStored, message.recipient == coordinator?.id,
+              message.isSeparate || isInComposer(message)
+        else { return }
+        isSending = true
         isResendingByItself = true
-        defer { isResendingByItself = false }
-        await send(tap: .withoutPrompt())
+        defer {
+            isSending = false
+            isResendingByItself = false
+        }
+        sendFailure = nil
+        faceIDFailure = nil
+        do {
+            try await deliver(message, tap: .withoutPrompt())
+        } catch {
+            if settleIfStored() { return }
+            faceIDFailure = FaceIDLine(failure: error, ask: .message, host: host.name)
+            sendFailure = faceIDFailure?.title ?? host.failureText(error)
+            save()
+        }
     }
 
     /// Whether a tap on Retry, or on an unsent message's Send, sends it.
@@ -336,7 +355,7 @@ final class ProjectChat {
             isShowingLostKey = error as? ControlKeyError == .lost
             sendFailure = faceIDFailure?.title ?? (error as? SendProblem)?.text ?? host.failureText(error)
             // Its answer was lost: the host stores it once by its id, so it goes again by itself.
-            resendsWhenBack = mayHaveArrived(error) && unsent?.mayBeStored == true && !tap.isWithoutPrompt
+            resendsWhenBack = mayHaveArrived(error) && unsent?.mayBeStored == true
             let left = ifNotSent()
             unsent = left.unsent
             rewrite(left.text)

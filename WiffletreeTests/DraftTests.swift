@@ -355,6 +355,22 @@ struct DraftTests {
         #expect(mac.sends.count == 1)
     }
 
+    /// Edited after its answer was lost, or with a photo added, it is the person's to send: nothing goes by itself.
+    @Test(arguments: [false, true])
+    func aMessageEditedSinceItsAnswerWasLostDoesNotGoByItself(addsPhoto: Bool) async throws {
+        mac.failSend(.lost)
+        let chat = try await phone.launch().chat(of: "p")
+        chat.draft = "Once"
+        await chat.send()
+        if addsPhoto { chat.attach(try photo()) } else { chat.draft = "Once more" }
+        mac.fail(nil)
+        let running = Task { await chat.run() }
+        try await Task.sleep(for: .milliseconds(300))
+        running.cancel()
+        #expect(mac.requests == 1)
+        #expect(mac.posted.isEmpty)
+    }
+
     /// Lost again, it waits for a tap: only one goes by itself.
     @Test func aMessageGoesAgainByItselfOnlyOnce() async throws {
         mac.failSend(.lost)

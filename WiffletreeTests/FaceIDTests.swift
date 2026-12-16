@@ -17,6 +17,9 @@ final class FakeControlService: ControlService {
         var setUpHangs = false
         var setUpCancelled = false
         var statusAsked = 0
+        /// `recover` answers only once this ends, whatever cancels it.
+        var recoverGate: AsyncStream<Void>?
+        var recoverStarted = false
     }
 
     let state = Mutex(State())
@@ -46,6 +49,13 @@ final class FakeControlService: ControlService {
     }
 
     func recover(typed: String) async throws -> ControlRecovery {
+        if let gate = state.withLock({ state -> AsyncStream<Void>? in
+            state.recoverStarted = true
+            return state.recoverGate
+        }) {
+            // As the Kit's request does: its answer comes whether its asker has gone or not.
+            await Task { for await _ in gate {} }.value
+        }
         guard let result = state.withLock({ $0.recovery }) else { throw ConnectionError.notConnected }
         return try result.get()
     }
@@ -243,6 +253,51 @@ struct FaceIDChangeTests {
         #expect(relaunched.recovered == nil)
         await bench.control().refresh()
         #expect(bench.control().recovered == nil)
+    }
+
+    /// Its sheet went while the request was out, and the host recovered: the person is still told.
+    @Test func aRecoveryAnsweredAfterItsSheetWentIsStillTold() async throws {
+        let key = bench.key
+        let (gate, open) = AsyncStream<Void>.makeStream()
+        bench.service.change {
+            $0.recoverGate = gate
+            $0.recovery = .success(.recovered(key))
+        }
+        let control = bench.control()
+        let flow = RecoveryFlow(control: control)
+        flow.continue(with: "TMTP-N2N9-FJVY-0BMF-XDKP-ME9Y-YR")
+        try await eventually { bench.service.state.withLock { $0.recoverStarted } }
+        flow.end()
+        open.finish()
+        try await eventually { control.recovered == key }
+        #expect(flow.step == .working)
+    }
+
+    /// The same with an unheard answer: the key's id is remembered.
+    @Test func anUnheardRecoveryAfterItsSheetWentIsRemembered() async throws {
+        let key = bench.key
+        let (gate, open) = AsyncStream<Void>.makeStream()
+        bench.service.change {
+            $0.recoverGate = gate
+            $0.recovery = .success(.unconfirmed(key))
+        }
+        let flow = RecoveryFlow(control: bench.control())
+        flow.continue(with: "TMTP-N2N9-FJVY-0BMF-XDKP-ME9Y-YR")
+        try await eventually { bench.service.state.withLock { $0.recoverStarted } }
+        flow.end()
+        open.finish()
+        try await eventually { RecoveryMemory(bench.defaults).key(of: bench.hostID) == key }
+    }
+
+    /// While its own screen shows, the screen takes it, and the host's screen shows nothing more.
+    @Test func aRecoveryWhoseSheetShowsIsToldThere() async throws {
+        let key = bench.key
+        bench.service.change { $0.recovery = .success(.recovered(key)) }
+        let control = bench.control()
+        let flow = RecoveryFlow(control: control)
+        flow.continue(with: "TMTP-N2N9-FJVY-0BMF-XDKP-ME9Y-YR")
+        try await eventually { flow.step == .recovered }
+        #expect(control.recovered == nil)
     }
 
     @Test func recoveryLinesSayWhatTheHostSaid() {
@@ -468,6 +523,22 @@ struct FaceIDWiringTests {
         host.refresh()
         try await eventually { model.history.first?.id == item.id }
         #expect(model.history.first?.outcome == .elsewhere)
+    }
+
+    /// A lost answer to an approval says what was asked: approved or denied.
+    @Test(arguments: [true, false])
+    func aLostApprovalSaysWhatWasAsked(approves: Bool) async throws {
+        let json = #"{"projects": [{"id": "p", "name": "Tide alerts"}], "sessions": [{"id": "s", "projectId": "p", "name": "Tide alerts", "role": "project_orchestrator", "provider": "claude", "status": "ready"}], "attention": [{"id": "a", "projectId": "p", "sessionId": "s", "operationId": "permission:1", "prompt": "Run it?", "approval": {"permission": {}}}]}"#
+        let snapshot = try JSONDecoder().decode(Snapshot.self, from: Data(json.utf8))
+        let connection = FakeConnection(snapshot: snapshot)
+        let host = try await pairedHost(connection, capabilities: ["control-check"])
+        let model = InboxModel(host: host)
+        let item = try #require(model.open.first)
+        try #require(!item.isQuestion)
+        connection.failure = .timedOut
+        if approves { await model.approve(item) } else { await model.deny(item) }
+        #expect(model.lines[item.id]?.text
+            == "It may have been \(approves ? "approved" : "denied"). Reading the item again before you decide.")
     }
 
     /// A failed dismissal's "Try Face ID" dismisses again, and never sends an earlier unsent answer.

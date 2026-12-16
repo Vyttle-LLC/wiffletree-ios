@@ -159,9 +159,10 @@ final class HostControl {
     /// A recovery ended. The code is said to be spent only once the host has said which key it has.
     func recovery(ended outcome: ControlRecovery) {
         switch outcome {
-        case .recovered:
-            // The recovery's own screen tells the person.
+        case .recovered(let key):
+            // Told by the recovery's own screen while it shows, which takes it, and else by the host's.
             memory.setKey(nil, of: hostID)
+            recovered = key
         case .unconfirmed(let key):
             memory.setKey(key, of: hostID)
         case .refused:

@@ -59,8 +59,12 @@ final class RecoveryFlow {
         do {
             let outcome = try await control.service.recover(typed: code)
             control.recovery(ended: outcome)
+            // A sheet that went is told nothing: the host's own screen tells the person.
+            guard !Task.isCancelled else { return }
             switch outcome {
-            case .recovered: step = .recovered
+            case .recovered:
+                _ = control.takeRecovered()
+                step = .recovered
             case .unconfirmed(let key): step = .unconfirmed(key)
             case .refused(let words):
                 line = Self.refusal(words)
@@ -118,7 +122,8 @@ struct RecoveryView: View {
         NavigationStack {
             RecoveryContent(flow: flow, scan: { isScanning = true }, close: close)
         }
-        .interactiveDismissDisabled(flow.step == .recovered)
+        // Once the request may be out, the sheet stays until it is answered or its 30 seconds run out.
+        .interactiveDismissDisabled(flow.step == .recovered || flow.step == .working)
         // The code is on the screen while it is typed.
         .privacyCover("Recovery code")
         .onDisappear { flow.end() }
@@ -190,8 +195,11 @@ struct RecoveryContent: View {
         .navigationTitle("Recovery code")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel", action: close)
+            // While the face is asked and the request may be out, there is no Cancel.
+            if flow.step != .working {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", action: close)
+                }
             }
         }
     }

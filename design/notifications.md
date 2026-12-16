@@ -188,6 +188,7 @@ iOS has its own setting, Settings › Notifications › Show Previews (Always, W
 This is for the build tickets, and none of it is built.
 
 - A `notifications` capability, and commands for a device to read and set its own settings and to hand over its key, its user record name and its time zone.
+- Each new device command listed by its class in the paired-device fuzz lists, `crates/workspace-host/tests/fuzz_remote/paired.rs`. A device sets its own notifications at View only too, so these commands go in `VIEW_ONLY`. Otherwise the fuzz target treats them as refused at that level and fails.
 - A per-device schedule, and the bundling rules above, from the Inbox and `pull_request_answers` counts it already keeps.
 - The helper (B), and its signing in `release.yml`.
 - Nothing of a card, a hand check or an agent's words in a record, an event or a log, sealed or not.

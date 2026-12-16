@@ -628,6 +628,8 @@ struct ControlKeyOverlapTests {
         private let isFaulty: Bool
         private let random: Mutex<Random>
         private let counts = Mutex((forgotten: 0, refused: 0, ended: 0))
+        /// One for the phone, as the app has: a prompt still showing from a run that ended holds it.
+        private let prompts = PromptTurn()
 
         init(seed: UInt64, isFaulty: Bool) {
             self.isFaulty = isFaulty
@@ -664,7 +666,7 @@ struct ControlKeyOverlapTests {
 
         private func runOfTheApp() async throws {
             let keyring = RunKeyring(bench.keyring)
-            let access = ControlBench.access(keyring, bench.records, bench.clock, .milliseconds(40), KeyChanges())
+            let access = ControlBench.access(keyring, bench.records, bench.clock, .milliseconds(40), KeyChanges(), prompts)
             let connection = bench.open(access: access)
             let endsEarly = pick(2) == 0
             await withTaskGroup(of: Void.self) { group in

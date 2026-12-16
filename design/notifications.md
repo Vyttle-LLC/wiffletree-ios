@@ -56,7 +56,7 @@ A single new item names it: "**Station map has a question** · On Studio Mac · 
 
 ### Bundling
 
-**A Mac has one notification on the lock screen: its newest.** Every summary and nudge from a Mac has the same collapse id, the Mac's key id ([`collapseIDKey`](https://developer.apple.com/documentation/cloudkit/cksubscription/notificationinfo-swift.class/collapseidkey)), so a new one replaces the one before rather than adding to the stack. A nudge therefore names what is new and says how many wait in all, so that nothing the summary said is lost: "· 5 wait in all". The Notification Service Extension also sets a thread id per Mac, so two Macs' notifications stand apart.
+**A Mac has one notification on the lock screen: its newest.** Every summary and nudge from a Mac has the same collapse id, its `slot` ([`collapseIDKey`](https://developer.apple.com/documentation/cloudkit/cksubscription/notificationinfo-swift.class/collapseidkey)), so a new one replaces the one before rather than adding to the stack. A nudge therefore names what is new and says how many wait in all, so that nothing the summary said is lost: "· 5 wait in all". The Notification Service Extension also sets a thread id per Mac, so two Macs' notifications stand apart.
 
 The Mac keeps one record per device in iCloud and writes over it. iCloud never holds a history.
 

@@ -30,6 +30,7 @@ final class RecoveryFlow {
 
     /// "Continue with Face ID". The code goes nowhere but the request.
     func `continue`(with code: String) {
+        control.recoveryShows = true
         line = nil
         step = .working
         running?.cancel()
@@ -53,6 +54,23 @@ final class RecoveryFlow {
     func end() {
         running?.cancel()
         running = nil
+        control.recoveryShows = false
+    }
+
+    /// While the answer is unheard, a status asked for anywhere that names the key ends it here.
+    private func watchRecovered(_ key: KeyID) {
+        withObservationTracking {
+            _ = control.recovered
+        } onChange: {
+            Task { @MainActor [weak self] in self?.noticeRecovered(key) }
+        }
+    }
+
+    private func noticeRecovered(_ key: KeyID) {
+        guard step == .unconfirmed(key) else { return }
+        guard control.recovered == key else { return watchRecovered(key) }
+        _ = control.takeRecovered()
+        step = .recovered
     }
 
     private func run(_ code: String) async {
@@ -65,7 +83,9 @@ final class RecoveryFlow {
             case .recovered:
                 _ = control.takeRecovered()
                 step = .recovered
-            case .unconfirmed(let key): step = .unconfirmed(key)
+            case .unconfirmed(let key):
+                step = .unconfirmed(key)
+                watchRecovered(key)
             case .refused(let words):
                 line = Self.refusal(words)
                 step = .typing

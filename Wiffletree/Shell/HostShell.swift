@@ -34,7 +34,7 @@ struct HostShell: View {
         .environment(\.chatsOpened, chatsOpened)
         .environment(\.showSection, ShowSectionAction { [binding = $section] in binding.wrappedValue = $0 })
         // A recovery whose answer was lost, that a status later confirmed: told once, until the person says so.
-        .sheet(isPresented: Binding(get: { host.control?.recovered != nil }, set: { _ in })) {
+        .sheet(isPresented: Binding(get: { host.control.map { $0.recovered != nil && !$0.recoveryShows } ?? false }, set: { _ in })) {
             NavigationStack {
                 RecoveredView(hostName: host.name) { host.control?.destroyedCode() }
             }

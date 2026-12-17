@@ -258,6 +258,8 @@ private final class PictureBench {
         [
             ("The Mac refused, in its words", HostControl.forgetFailure(ConnectionError.commandFailed("Face ID is needed for this on Studio Mac"))),
             ("Cancelled, or the face not recognised", HostControl.forgetFailure(ControlKeyError.cancelled)),
+            ("Another change of this key still runs (new)", HostControl.forgetFailure(ControlError.keyChangeRunning)),
+            ("iOS no longer gives the key (new)", HostControl.forgetFailure(ControlKeyError.lost)),
             ("The answer was lost", FaceIDLine(
                 title: "Studio Mac's answer didn't come", text: "It may have been forgotten. This iPhone keeps its key until it has asked.",
                 action: .askNow, icon: .offline)),

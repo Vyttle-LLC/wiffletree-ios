@@ -88,6 +88,8 @@ final class HostControl {
     /// How the last forgetting ended, when it did not as asked.
     var forgetLine: FaceIDLine?
     private(set) var isForgetting = false
+    /// A recovery's own sheet shows, which tells of its key itself.
+    var recoveryShows = false
     /// How many times the connection dropped, for a screen that must stop vouching at once.
     private(set) var drops = 0
 
@@ -204,10 +206,17 @@ final class HostControl {
     }
 
     static func forgetFailure(_ error: any Error) -> FaceIDLine {
-        if let refusal = (error as? ConnectionError)?.refusal {
-            return FaceIDLine(title: "Not forgotten", text: refusal, icon: .warning)
+        switch error {
+        case let error as ConnectionError where error.refusal != nil:
+            FaceIDLine(title: "Not forgotten", text: error.refusal ?? "", icon: .warning)
+        // Its own words, and no retry: another change of the key still runs.
+        case let error as ControlError:
+            FaceIDLine(title: "Not forgotten", text: error.localizedDescription, icon: .warning)
+        case ControlKeyError.lost, ControlKeyError.notKept, ControlKeyError.unreadable:
+            FaceIDLine(title: "This iPhone's key no longer works", text: FaceIDWords.keyLost, icon: .warning)
+        default:
+            FaceIDLine(title: "Not forgotten", text: "The key is as it was.", action: .tryFaceID)
         }
-        return FaceIDLine(title: "Not forgotten", text: "The key is as it was.", action: .tryFaceID)
     }
 }
 

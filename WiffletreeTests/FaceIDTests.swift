@@ -300,6 +300,34 @@ struct FaceIDChangeTests {
         #expect(control.recovered == nil)
     }
 
+    /// Its answer unheard, its own sheet still up: a status asked for anywhere that names the key
+    /// tells it there, and not on the host's screen too.
+    @Test func anUnheardRecoveryIsToldOnItsOwnSheetOnceAStatusNamesItsKey() async throws {
+        let key = bench.key
+        bench.service.change { $0.recovery = .success(.unconfirmed(key)) }
+        let control = bench.control()
+        let flow = RecoveryFlow(control: control)
+        flow.continue(with: "TMTP-N2N9-FJVY-0BMF-XDKP-ME9Y-YR")
+        try await eventually { flow.step == .unconfirmed(key) }
+        #expect(control.recoveryShows)
+        bench.answering(try faceIDStatus(key: key, codeMade: false))
+        await control.refresh()
+        try await eventually { flow.step == .recovered }
+        #expect(control.recovered == nil)
+        flow.end()
+        #expect(!control.recoveryShows)
+    }
+
+    @Test func aForgettingThatDidNotGoSaysWhy() {
+        let running = HostControl.forgetFailure(ControlError.keyChangeRunning)
+        #expect(running == FaceIDLine(title: "Not forgotten", text: ControlError.keyChangeRunning.localizedDescription, icon: .warning))
+        #expect(running.action == nil)
+        for error in [ControlKeyError.notKept, .unreadable, .lost] {
+            #expect(HostControl.forgetFailure(error) == FaceIDLine(title: "This iPhone's key no longer works", text: FaceIDWords.keyLost, icon: .warning))
+        }
+        #expect(HostControl.forgetFailure(ControlKeyError.cancelled).action == .tryFaceID)
+    }
+
     @Test func recoveryLinesSayWhatTheHostSaid() {
         #expect(RecoveryFlow.failure(ControlError.notARecoveryCode).text == "A recovery code has 26 letters and numbers, and none is a U.")
         #expect(RecoveryFlow.failure(ControlKeyError.notMatched).text == "Your face wasn't recognised. The code was not sent.")
@@ -537,6 +565,7 @@ struct FaceIDWiringTests {
         try #require(!item.isQuestion)
         connection.failure = .timedOut
         if approves { await model.approve(item) } else { await model.deny(item) }
+        #expect(connection.tapReasons == ["Face ID to \(approves ? "approve" : "deny") on Studio Mac"])
         #expect(model.lines[item.id]?.text
             == "It may have been \(approves ? "approved" : "denied"). Reading the item again before you decide.")
     }

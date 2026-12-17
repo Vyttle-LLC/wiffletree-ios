@@ -193,7 +193,8 @@ final class InboxModel {
         var answer = answers[item.id] ?? SavedAnswer()
         answer.unsent = text
         keep(answer, for: item.id)
-        let reason = item.isQuestion ? "Face ID to answer on \(host.name)" : "Face ID to approve on \(host.name)"
+        let asked = item.isQuestion ? "answer" : outcome == .denied ? "deny" : "approve"
+        let reason = "Face ID to \(asked) on \(host.name)"
         await send(item, outcome, tap: ControlTap(reason: reason)) { [host] connection, tap in
             if let paired = host.paired { await host.drafts?.saveAnswer(to: item.id, on: paired.id) }
             return try await connection.request(ResolveAttentionCommand(id: item.id, answer: text), from: tap)

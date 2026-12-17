@@ -216,9 +216,11 @@ struct FaceIDPageSections: View {
                 .disabled(control.isForgetting)
             if let line = control.forgetLine {
                 FaceIDLineView(line: line) { action in
-                    switch action {
-                    case .askNow: Task { await control.refresh() }
-                    default: forget()
+                    switch action.forgetStep {
+                    case .askAgain: Task { await control.refresh() }
+                    case .settings: if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    case .setUp: setUp()
+                    case .forgetAgain: forget()
                     }
                 }
                 .listRowInsets(EdgeInsets())
@@ -262,5 +264,19 @@ struct FaceIDRow: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+extension FaceIDLine.Action {
+    /// What a button of a forgetting's line does: only a retry asks to forget again.
+    enum ForgetStep: Equatable { case askAgain, settings, setUp, forgetAgain }
+
+    var forgetStep: ForgetStep {
+        switch self {
+        case .askNow: .askAgain
+        case .settings: .settings
+        case .setUp: .setUp
+        default: .forgetAgain
+        }
     }
 }

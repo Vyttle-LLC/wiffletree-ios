@@ -356,6 +356,17 @@ struct FaceIDChangeTests {
         #expect(line(ConnectionError.commandFailed("No")) == FaceIDLine(title: "Not forgotten", text: "No", icon: .warning))
     }
 
+    /// Settings opens iOS Settings and Set up opens setup: only a retry asks to forget again.
+    @Test func aForgettingLinesButtonsDoWhatTheySay() {
+        func step(_ error: any Error) -> FaceIDLine.Action.ForgetStep? {
+            HostControl.forgetFailure(error, host: "Studio Mac").action?.forgetStep
+        }
+        #expect(step(ControlKeyError.faceIDUnavailable) == .settings)
+        #expect(step(ConnectionError.refused("Set it up on Studio Mac", .faceIDNotSetUp)) == .setUp)
+        #expect(step(ControlKeyError.cancelled) == .forgetAgain)
+        #expect(FaceIDLine.Action.askNow.forgetStep == .askAgain)
+    }
+
     @Test func recoveryLinesSayWhatTheHostSaid() {
         #expect(RecoveryFlow.failure(ControlError.notARecoveryCode).text == "A recovery code has 26 letters and numbers, and none is a U.")
         #expect(RecoveryFlow.failure(ControlKeyError.notMatched).text == "Your face wasn't recognised. The code was not sent.")

@@ -33,6 +33,22 @@ struct ControlFollowUpTests: Sendable {
         #expect(keys.count == 1)
     }
 
+    /// The same, inside the token's life: the new connection's resume passed, which proves the key
+    /// is still in force, and no check follows.
+    @Test func aResumeAfterAnUnconfirmedForgettingKeepsTheKey() async throws {
+        let connection = try await bench.checked()
+        defer { connection.close() }
+        await bench.host.fault("control_forget", .dropBefore)
+        #expect(try await bench.access.forget(from: ControlTap()) == .unconfirmed)
+        try await bench.afterReconnect(connection)
+        _ = try await send(connection, id: "m2")
+        #expect(await bench.count("control_resume") == 1)
+        #expect(bench.prompts == 1)
+        await bench.host.setControl { $0.key = nil }
+        _ = try await bench.access.status()
+        #expect(keys.count == 1)
+    }
+
     // MARK: - The prompt's turn
 
     /// Another prompt shows: the status and the nonce are asked for meanwhile, and the face waits.

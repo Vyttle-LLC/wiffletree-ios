@@ -92,22 +92,28 @@ final class SoftwareKeyring: ControlKeyring {
 
 /// A keyring with no keys, which can be made not to answer.
 final class BlockedKeyring: ControlKeyring {
-    private let state = Mutex((isBlocked: false, isWaitedFor: false))
+    private let state = Mutex((isBlocked: false, waiting: 0))
     private let gate = DispatchSemaphore(value: 0)
 
     var isAppActive: Bool { true }
-    var isWaitedFor: Bool { state.withLock { $0.isWaitedFor } }
+    /// How many reads of the keys wait, such as a recovery's and a status's.
+    var waiting: Int { state.withLock { $0.waiting } }
 
     func block() { state.withLock { $0.isBlocked = true } }
 
+    /// Lets every waiting read go: one left waiting would hold its task for good.
     func letGo() {
-        state.withLock { $0.isBlocked = false }
-        gate.signal()
+        let waiting = state.withLock { state in
+            state.isBlocked = false
+            defer { state.waiting = 0 }
+            return state.waiting
+        }
+        for _ in 0..<waiting { gate.signal() }
     }
 
     func keys(for host: KeyID) -> [KeyID] {
         let isBlocked = state.withLock { state in
-            if state.isBlocked { state.isWaitedFor = true }
+            if state.isBlocked { state.waiting += 1 }
             return state.isBlocked
         }
         if isBlocked { gate.wait() }

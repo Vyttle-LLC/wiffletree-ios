@@ -92,6 +92,10 @@ final class HostControl {
     var recoveryShows = false
     /// How many times the connection dropped, for a screen that must stop vouching at once.
     private(set) var drops = 0
+    /// What the Face ID screen shows. Read again with each status, never on a redraw: reading the
+    /// keys asks the Keychain, and whether iOS still gives one asks Face ID.
+    private(set) var page = FaceIDPage.noAnswer
+    private var hasKeysHere = false
 
     @ObservationIgnored let service: any ControlService
     @ObservationIgnored private let keys: any ControlKeysHere
@@ -106,21 +110,21 @@ final class HostControl {
         self.records = records
         self.memory = memory
         warnings = records.warnings(of: hostID)
+        readKeys()
     }
 
     var hasFaceID: Bool { keys.hasFaceID }
 
-    var page: FaceIDPage {
-        FaceIDPage(
-            answer, keys: (try? keys.keys(for: hostID)) ?? [], isUsable: { [keys, hostID] in keys.isUsable($0, for: hostID) },
-            hasFaceID: keys.hasFaceID)
+    /// This iPhone's keys for the host. Asks the Keychain: never call it on a redraw.
+    func keysHere() -> [KeyID] {
+        (try? keys.keys(for: hostID)) ?? []
     }
 
     /// Whether the host's Settings show a Face ID section: only for a host that offers the check
     /// to a Control device, and that sets it up or has a key of this iPhone's.
     func isShown(offersCheck: Bool, level: AccessLevel) -> Bool {
         guard offersCheck, level == .control else { return false }
-        if !((try? keys.keys(for: hostID)) ?? []).isEmpty { return true }
+        if hasKeysHere { return true }
         guard let status = answer?.status else { return hasAsked }
         return status.available || status.standing != .noKey
     }
@@ -137,13 +141,27 @@ final class HostControl {
             answer = nil
         }
         hasAsked = true
+        readKeys()
         reloadWarnings()
+    }
+
+    /// iOS may have stopped giving a key meanwhile, as when Face ID was reset.
+    func returnedToForeground() {
+        readKeys()
+    }
+
+    /// Here the keys change only with a setup, recovery or forgetting, and each asks for a status after.
+    private func readKeys() {
+        let here = keysHere()
+        hasKeysHere = !here.isEmpty
+        page = FaceIDPage(answer, keys: here, isUsable: { [keys, hostID] in keys.isUsable($0, for: hostID) }, hasFaceID: keys.hasFaceID)
     }
 
     /// The connection dropped: what the host said no longer holds.
     func disconnected() {
         drops += 1
         answer = nil
+        page = .noAnswer
         hasAsked = false
     }
 

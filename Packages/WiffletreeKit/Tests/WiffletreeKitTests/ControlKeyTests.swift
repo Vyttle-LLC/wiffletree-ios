@@ -166,12 +166,15 @@ struct ControlKeyTests: Sendable {
         try await eventually { (try? await access.status()) != nil }
         blocked.block()
         let stuck = Task { _ = try? await access.recover(typed: typedCode) }
-        try await eventually { blocked.isWaitedFor }
+        // A status reads the keys too, as the connection's own may do at any time: both wait.
+        let asking = Task { _ = try? await access.status() }
+        try await eventually { blocked.waiting >= 2 }
         #expect(throws: Never.self) { try changes.begin(for: bench.hostID, keys: []) }
         #expect(throws: Never.self) { try changes.begin(for: DeviceKey().id, keys: []) }
         #expect(changes.deletable([], of: DeviceKey().id).isEmpty)
         blocked.letGo()
         await stuck.value
+        await asking.value
     }
 
     // MARK: - What a forgetting leaves
@@ -224,6 +227,8 @@ struct ControlKeyTests: Sendable {
         defer { connection.close() }
         await bench.host.fault("control_forget", .dropBefore)
         #expect(try await bench.access.forget(from: ControlTap()) == .unconfirmed)
+        // The check has ended, so no resume vouches for the key and the forgetting stays armed.
+        await bench.host.setControl { $0.now += FakeControl.life }
         try await bench.afterReconnect(connection)
         for _ in 0..<3 { _ = try await bench.access.status() }
         #expect(keys.count == 1)

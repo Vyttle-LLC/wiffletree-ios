@@ -77,6 +77,8 @@ public final class ControlAccess: Sendable {
         let bytes: TerminalBytes
         let hostID: KeyID
         let deviceID: KeyID
+        /// The key the check was signed with.
+        let key: KeyID
         /// The connection that was checked.
         let checked: ObjectIdentifier
         /// When it is let go: counted from when the check was sent, so no later than the host's own
@@ -194,7 +196,10 @@ public final class ControlAccess: Sendable {
             let until = shared.withLock { shared -> ContinuousClock.Instant? in
                 guard shared.token?.id == token.id else { return nil }
                 switch reply {
-                case .checked(_, let endsIn): shared.token?.until = min(token.until, asked + endsIn)
+                case .checked(_, let endsIn):
+                    // The same key is still in force, so a forgetting of it that was not confirmed was not done.
+                    changes.checked(with: token.key, of: token.hostID)
+                    shared.token?.until = min(token.until, asked + endsIn)
                 case .faceIDNeeded: shared.token = nil
                 }
                 return shared.token?.until
@@ -374,7 +379,7 @@ public final class ControlAccess: Sendable {
         guard case .checked(let bytes, let endsIn) = try await session.controlRequest(check, within: limit) else { throw refused }
         changes.checked(with: key, of: session.hostID)
         let token = Token(
-            bytes: bytes, hostID: session.hostID, deviceID: session.deviceID, checked: ObjectIdentifier(session),
+            bytes: bytes, hostID: session.hostID, deviceID: session.deviceID, key: key, checked: ObjectIdentifier(session),
             until: asked + endsIn)
         shared.withLock { $0.token = token }
         expire(token.id, at: token.until)

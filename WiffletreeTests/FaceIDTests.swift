@@ -16,6 +16,8 @@ final class FakeControlService: ControlService {
         /// `setUp` waits until cancelled.
         var setUpHangs = false
         var setUpCancelled = false
+        /// Done as `setUp` runs, as the Kit makes the key before it sends.
+        var whileSettingUp: (@Sendable () -> Void)?
         var statusAsked = 0
         /// `recover` answers only once this ends, whatever cancels it.
         var recoverGate: AsyncStream<Void>?
@@ -44,6 +46,7 @@ final class FakeControlService: ControlService {
                 throw CancellationError()
             }
         }
+        state.withLock { $0.whileSettingUp }?()
         guard let result = state.withLock({ $0.setUp }) else { throw ConnectionError.notConnected }
         return try result.get()
     }
@@ -68,10 +71,20 @@ final class FakeControlService: ControlService {
 
 final class FakeKeysHere: ControlKeysHere {
     let state = Mutex<(keys: [KeyID], lost: Set<KeyID>, hasFaceID: Bool)>(([], [], true))
+    /// How many times the keys were read, each of which asks the Keychain in the app.
+    let reads = Mutex(0)
 
     var hasFaceID: Bool { state.withLock { $0.hasFaceID } }
-    func keys(for host: KeyID) throws -> [KeyID] { state.withLock { $0.keys } }
-    func isUsable(_ key: KeyID, for host: KeyID) -> Bool { state.withLock { !$0.lost.contains(key) } }
+
+    func keys(for host: KeyID) throws -> [KeyID] {
+        reads.withLock { $0 += 1 }
+        return state.withLock { $0.keys }
+    }
+
+    func isUsable(_ key: KeyID, for host: KeyID) -> Bool {
+        reads.withLock { $0 += 1 }
+        return state.withLock { !$0.lost.contains(key) }
+    }
 }
 
 final class FakeWarnings: SwitchWarnings {
@@ -122,8 +135,8 @@ private struct Bench {
 }
 
 @MainActor
-private func eventually(_ condition: () -> Bool) async throws {
-    for _ in 0..<300 where !condition() {
+private func eventually(tries: Int = 300, _ condition: () -> Bool) async throws {
+    for _ in 0..<tries where !condition() {
         try await Task.sleep(for: .milliseconds(10))
     }
     #expect(condition())
@@ -189,7 +202,36 @@ struct FaceIDPageTests {
         // A version that can't set up, and no key: nothing.
         #expect(!control.isShown(offersCheck: true, level: .control))
         bench.keyHere()
+        await control.refresh()
         #expect(control.isShown(offersCheck: true, level: .control))
+    }
+
+    /// A redraw reads the page and the section again; neither asks the Keychain or Face ID.
+    @Test func aRedrawReadsNoKeys() async throws {
+        bench.keyHere()
+        bench.answering(try faceIDStatus(key: bench.key))
+        let control = bench.control()
+        await control.refresh()
+        let reads = bench.keys.reads.withLock { $0 }
+        for _ in 0..<5 {
+            #expect(control.page == .setUp(required: true, hasCode: true, key: bench.key))
+            #expect(control.isShown(offersCheck: true, level: .control))
+        }
+        #expect(bench.keys.reads.withLock { $0 } == reads)
+        await control.refresh()
+        #expect(bench.keys.reads.withLock { $0 } > reads)
+    }
+
+    /// Face ID was reset while the app was away, over a connection that stayed: shown on return.
+    @Test func aKeyLostWhileAwayShowsOnReturn() async throws {
+        bench.keyHere()
+        bench.answering(try faceIDStatus(key: bench.key))
+        let control = bench.control()
+        await control.refresh()
+        #expect(control.page == .setUp(required: true, hasCode: true, key: bench.key))
+        bench.keys.state.withLock { $0.lost = [bench.key] }
+        control.returnedToForeground()
+        #expect(control.page == .keyLost(hasCode: true))
     }
 
     @Test func anErrorVouchesForNothing() async throws {
@@ -378,6 +420,13 @@ struct FaceIDChangeTests {
         #expect(RecoveryFlow.refusal("The store could not be read").title == "It didn't work")
     }
 
+    /// Face ID turned off for Wiffletree: setup's words and its way to iOS Settings, not a retry that can't work.
+    @Test func aRecoveryWithoutFaceIDSendsToSettings() {
+        let line = RecoveryFlow.failure(ControlKeyError.faceIDUnavailable)
+        #expect(line.text == "Wiffletree may not use Face ID. Turn it on in iOS Settings.")
+        #expect(line.action == .settings)
+    }
+
     /// Last bits no code has: told as a wrong code is, not as a code of the wrong length.
     @Test func wrongLastBitsAreAWrongCode() {
         #expect(RecoveryFlow.failure(ControlError.wrongRecoveryCode) == RecoveryFlow.refusal("That recovery code doesn't work"))
@@ -468,6 +517,28 @@ struct FaceIDSetupTests {
         let flow = try await waiting(ControlSetup(keyID: bench.key, codeWasUsed: true, sentAt: .now))
         try await eventually { flow.vouch == .decline }
         #expect(flow.setup?.codeWasUsed == true)
+        flow.end()
+    }
+
+    /// The reply was lost and the key kept: no button while the host doesn't answer, Scan once it
+    /// does, and set up if it allows the key later.
+    @Test(arguments: [ConnectionError.closed, .timedOut])
+    func aLostReplyKeepsWatching(_ error: ConnectionError) async throws {
+        let key = bench.key
+        let keys = bench.keys
+        bench.service.change {
+            $0.setUp = .failure(error)
+            $0.whileSettingUp = { keys.state.withLock { $0.keys = [key] } }
+        }
+        let flow = FaceIDSetupFlow(control: bench.control())
+        flow.scan()
+        flow.scanned("{}")
+        let closed = FaceIDLine(title: "Not set up", text: "The connection closed", icon: .offline)
+        try await eventually { flow.step == .waiting && flow.lostLine == closed }
+        bench.answering(try faceIDStatus(standing: "no_key"))
+        try await eventually(tries: 1000) { flow.lostLine?.action == .scan }
+        bench.answering(try faceIDStatus(key: key))
+        try await eventually(tries: 1000) { flow.step == .allowed(required: true, key: key) }
         flow.end()
     }
 

@@ -12,7 +12,7 @@ final class FaceIDSetupFlow {
         case explainer, scanning
         /// Making the key, trying it with Face ID, and asking the host.
         case working
-        /// The host answered `waiting` or `already_used`: what it has is asked every 2 seconds.
+        /// The host answered `waiting` or `already_used`, or its reply was lost: what it has is asked every 2 seconds.
         case waiting
         /// The host has the new key in force.
         case allowed(required: Bool, key: KeyID)
@@ -25,6 +25,8 @@ final class FaceIDSetupFlow {
     /// What the phone may say of the request, as of the last tick.
     private(set) var vouch = ControlSetup.Vouch.unknown
     private(set) var setup: ControlSetup?
+    /// The request's reply was lost: it may wait at the host, or never have arrived.
+    private(set) var replyWasLost = false
     let control: HostControl
     /// The code just read, for a retry of the face with it; gone with the sheet.
     @ObservationIgnored private var scanned: String?
@@ -69,12 +71,15 @@ final class FaceIDSetupFlow {
 
     private func start(with text: String) {
         scanned = text
+        replyWasLost = false
         step = .working
         running?.cancel()
         running = Task { await run(text) }
     }
 
     private func run(_ text: String) async {
+        let keysBefore = control.keysHere()
+        let sent = clock()
         do {
             let setup = try await control.service.setUp(scanned: text)
             self.setup = setup
@@ -84,7 +89,29 @@ final class FaceIDSetupFlow {
             return
         } catch {
             guard !Task.isCancelled else { return }
+            // The Kit keeps the key of a lost reply, since the host may allow it yet: watch for that.
+            if mayHaveArrived(error), let key = control.keysHere().first(where: { !keysBefore.contains($0) }) {
+                setup = ControlSetup(keyID: key, codeWasUsed: false, sentAt: sent)
+                replyWasLost = true
+                step = .waiting
+                await watch()
+                return
+            }
             step = .failed(Self.failure(error, scanned: text, host: hostName))
+        }
+    }
+
+    /// After a lost reply, until a status says that the host has the key: no button while the host
+    /// doesn't answer, and Scan once it does.
+    var lostLine: FaceIDLine? {
+        replyWasLost ? Self.lostLine(vouch) : nil
+    }
+
+    static func lostLine(_ vouch: ControlSetup.Vouch) -> FaceIDLine? {
+        switch vouch {
+        case .unknown: return FaceIDLine(title: "Not set up", text: "The connection closed", icon: .offline)
+        case .ended: return FaceIDLine(title: "Not set up", text: "The connection closed", action: .scan, icon: .offline)
+        case .hasOurKey, .decline, .allowed: return nil
         }
     }
 
@@ -208,22 +235,30 @@ struct FaceIDSetupContent: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Tidal.base)
         case .waiting:
-            TidalList { scannedSection }
-                .navigationTitle("Face ID")
-                .navigationBarTitleDisplayMode(.inline)
+            if let line = flow.lostLine {
+                failed(line)
+            } else {
+                TidalList { scannedSection }
+                    .navigationTitle("Face ID")
+                    .navigationBarTitleDisplayMode(.inline)
+            }
         case .allowed(let required, let key):
             allowed(required: required, key: key)
         case .failed(let line):
-            TidalList {
-                Section {
-                    FaceIDLineView(line: line, act: act)
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                }
-            }
-            .navigationTitle("Face ID")
-            .navigationBarTitleDisplayMode(.inline)
+            failed(line)
         }
+    }
+
+    private func failed(_ line: FaceIDLine) -> some View {
+        TidalList {
+            Section {
+                FaceIDLineView(line: line, act: act)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            }
+        }
+        .navigationTitle("Face ID")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func act(_ action: FaceIDLine.Action) {

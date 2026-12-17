@@ -85,7 +85,9 @@ extension FaceIDLine {
                     text: kept("iOS locked it after too many tries. Lock this iPhone, unlock it with your passcode, then come back."),
                     action: .tryFaceID)
             case .lost, .notKept, .unreadable:
-                self.init(title: "This iPhone's key no longer works", text: kept(FaceIDWords.keyLost), icon: .warning)
+                // A forgetting keeps nothing of a key iOS no longer gives: 13f's sentence alone.
+                let text = ask == .forgetting ? FaceIDWords.keyLost : kept(FaceIDWords.keyLost)
+                self.init(title: "This iPhone's key no longer works", text: text, icon: .warning)
             }
         case is CancellationError:
             self.init(title: title, text: ask.kept ?? "", action: .tryFaceID)

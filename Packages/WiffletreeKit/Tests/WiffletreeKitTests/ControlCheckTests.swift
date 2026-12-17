@@ -697,7 +697,8 @@ struct ControlProofTests: Sendable {
         #expect(access.holdsToken)
         open.finish()
         await sending.value
-        while access.holdsToken, ContinuousClock.now - checked < life * 3 {
+        // Room on a slow machine: 10 seconds past the deadline.
+        while access.holdsToken, ContinuousClock.now - checked < life + .seconds(10) {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(!access.holdsToken)

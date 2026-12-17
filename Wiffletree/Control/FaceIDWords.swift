@@ -39,12 +39,15 @@ enum FaceIDAsk: Equatable {
     case answer(hasWords: Bool)
     /// An Inbox item's dismissal.
     case dismissal
+    /// Forgetting this iPhone's key at the host.
+    case forgetting
 
     var notDone: String {
         switch self {
         case .message: "Not sent"
         case .answer: "Not answered"
         case .dismissal: "Not dismissed"
+        case .forgetting: "Not forgotten"
         }
     }
 
@@ -54,6 +57,7 @@ enum FaceIDAsk: Equatable {
         case .message: "Your message is kept."
         case .answer(let hasWords): hasWords ? "Your words are kept." : nil
         case .dismissal: nil
+        case .forgetting: "The key is as it was."
         }
     }
 }

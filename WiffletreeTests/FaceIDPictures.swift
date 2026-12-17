@@ -256,10 +256,12 @@ private final class PictureBench {
 
     func forgetLines() -> [(String, FaceIDLine)] {
         [
-            ("The Mac refused, in its words", HostControl.forgetFailure(ConnectionError.commandFailed("Face ID is needed for this on Studio Mac"))),
-            ("Cancelled, or the face not recognised", HostControl.forgetFailure(ControlKeyError.cancelled)),
-            ("Another change of this key still runs (new)", HostControl.forgetFailure(ControlError.keyChangeRunning)),
-            ("iOS no longer gives the key (new)", HostControl.forgetFailure(ControlKeyError.lost)),
+            ("The Mac refused, in its words", HostControl.forgetFailure(ConnectionError.commandFailed("Face ID is needed for this on Studio Mac"), host: "Studio Mac")),
+            ("Cancelled, or the face not recognised", HostControl.forgetFailure(ControlKeyError.cancelled, host: "Studio Mac")),
+            ("Another change of this key still runs (new)", HostControl.forgetFailure(ControlError.keyChangeRunning, host: "Studio Mac")),
+            ("iOS no longer gives the key (new)", HostControl.forgetFailure(ControlKeyError.lost, host: "Studio Mac")),
+            ("Face ID is off for Wiffletree (new)", HostControl.forgetFailure(ControlKeyError.faceIDUnavailable, host: "Studio Mac")),
+            ("Locked by iOS (new)", HostControl.forgetFailure(ControlKeyError.lockedOut, host: "Studio Mac")),
             ("The answer was lost", FaceIDLine(
                 title: "Studio Mac's answer didn't come", text: "It may have been forgotten. This iPhone keeps its key until it has asked.",
                 action: .askNow, icon: .offline)),

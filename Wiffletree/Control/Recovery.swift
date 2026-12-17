@@ -58,19 +58,20 @@ final class RecoveryFlow {
     }
 
     /// While the answer is unheard, a status asked for anywhere that names the key ends it here.
+    /// Reads what a status already named, then watches for the next. Holds the flow weakly.
     private func watchRecovered(_ key: KeyID) {
+        guard step == .unconfirmed(key) else { return }
+        if control.recovered == key {
+            _ = control.takeRecovered()
+            step = .recovered
+            return
+        }
+        let control = control
         withObservationTracking {
             _ = control.recovered
-        } onChange: {
-            Task { @MainActor [weak self] in self?.noticeRecovered(key) }
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.watchRecovered(key) }
         }
-    }
-
-    private func noticeRecovered(_ key: KeyID) {
-        guard step == .unconfirmed(key) else { return }
-        guard control.recovered == key else { return watchRecovered(key) }
-        _ = control.takeRecovered()
-        step = .recovered
     }
 
     private func run(_ code: String) async {

@@ -318,14 +318,42 @@ struct FaceIDChangeTests {
         #expect(!control.recoveryShows)
     }
 
-    @Test func aForgettingThatDidNotGoSaysWhy() {
-        let running = HostControl.forgetFailure(ControlError.keyChangeRunning)
-        #expect(running == FaceIDLine(title: "Not forgotten", text: ControlError.keyChangeRunning.localizedDescription, icon: .warning))
-        #expect(running.action == nil)
-        for error in [ControlKeyError.notKept, .unreadable, .lost] {
-            #expect(HostControl.forgetFailure(error) == FaceIDLine(title: "This iPhone's key no longer works", text: FaceIDWords.keyLost, icon: .warning))
+    /// The same words as every other Face ID line, from one place.
+    /// A status named the key before the unheard answer came: the sheet tells it at once.
+    @Test func aKeyNamedBeforeTheWatchStartsIsToldAtOnce() async throws {
+        let key = bench.key
+        let (gate, open) = AsyncStream<Void>.makeStream()
+        bench.service.change {
+            $0.recoverGate = gate
+            $0.recovery = .success(.unconfirmed(key))
         }
-        #expect(HostControl.forgetFailure(ControlKeyError.cancelled).action == .tryFaceID)
+        let control = bench.control()
+        let flow = RecoveryFlow(control: control)
+        flow.continue(with: "TMTP-N2N9-FJVY-0BMF-XDKP-ME9Y-YR")
+        try await eventually { bench.service.state.withLock { $0.recoverStarted } }
+        RecoveryMemory(bench.defaults).setKey(key, of: bench.hostID)
+        bench.answering(try faceIDStatus(key: key, codeMade: false))
+        await control.refresh()
+        #expect(control.recovered == key)
+        open.finish()
+        try await eventually { flow.step == .recovered }
+        #expect(control.recovered == nil)
+    }
+
+    @Test func aForgettingThatDidNotGoSaysWhy() {
+        func line(_ error: any Error) -> FaceIDLine { HostControl.forgetFailure(error, host: "Studio Mac") }
+        let errors: [any Error] = [
+            ControlError.keyChangeRunning, ControlKeyError.notKept, ControlKeyError.unreadable, ControlKeyError.lost,
+            ControlKeyError.faceIDUnavailable, ControlKeyError.lockedOut, ControlKeyError.interrupted, ControlKeyError.cancelled,
+        ]
+        for error in errors {
+            #expect(line(error) == FaceIDLine(failure: error, ask: .forgetting, host: "Studio Mac"))
+        }
+        #expect(line(ControlError.keyChangeRunning).action == nil)
+        #expect(line(ControlKeyError.faceIDUnavailable).action == .settings)
+        #expect(line(ControlKeyError.lockedOut).title == "Face ID is locked")
+        #expect(line(ControlKeyError.cancelled) == FaceIDLine(title: "Not forgotten", text: "The key is as it was.", action: .tryFaceID))
+        #expect(line(ConnectionError.commandFailed("No")) == FaceIDLine(title: "Not forgotten", text: "No", icon: .warning))
     }
 
     @Test func recoveryLinesSayWhatTheHostSaid() {

@@ -200,23 +200,18 @@ final class HostControl {
                     text: "It may have been forgotten. This iPhone keeps its key until it has asked.", action: .askNow, icon: .offline)
             }
         } catch {
-            forgetLine = Self.forgetFailure(error)
+            forgetLine = Self.forgetFailure(error, host: hostName)
         }
         await refresh()
     }
 
-    static func forgetFailure(_ error: any Error) -> FaceIDLine {
-        switch error {
-        case let error as ConnectionError where error.refusal != nil:
-            FaceIDLine(title: "Not forgotten", text: error.refusal ?? "", icon: .warning)
-        // Its own words, and no retry: another change of the key still runs.
-        case let error as ControlError:
-            FaceIDLine(title: "Not forgotten", text: error.localizedDescription, icon: .warning)
-        case ControlKeyError.lost, ControlKeyError.notKept, ControlKeyError.unreadable:
-            FaceIDLine(title: "This iPhone's key no longer works", text: FaceIDWords.keyLost, icon: .warning)
-        default:
-            FaceIDLine(title: "Not forgotten", text: "The key is as it was.", action: .tryFaceID)
+    /// Why a forgetting did not go: in the words every Face ID line uses, else the host's.
+    static func forgetFailure(_ error: any Error, host: String) -> FaceIDLine {
+        if let line = FaceIDLine(failure: error, ask: .forgetting, host: host) { return line }
+        if let refusal = (error as? ConnectionError)?.refusal {
+            return FaceIDLine(title: FaceIDAsk.forgetting.notDone, text: refusal, icon: .warning)
         }
+        return FaceIDLine(title: FaceIDAsk.forgetting.notDone, text: FaceIDAsk.forgetting.kept ?? "", action: .tryFaceID)
     }
 }
 

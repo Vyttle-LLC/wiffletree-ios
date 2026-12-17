@@ -222,6 +222,18 @@ struct FaceIDPageTests {
         #expect(bench.keys.reads.withLock { $0 } > reads)
     }
 
+    /// Face ID was reset while the app was away, over a connection that stayed: shown on return.
+    @Test func aKeyLostWhileAwayShowsOnReturn() async throws {
+        bench.keyHere()
+        bench.answering(try faceIDStatus(key: bench.key))
+        let control = bench.control()
+        await control.refresh()
+        #expect(control.page == .setUp(required: true, hasCode: true, key: bench.key))
+        bench.keys.state.withLock { $0.lost = [bench.key] }
+        control.returnedToForeground()
+        #expect(control.page == .keyLost(hasCode: true))
+    }
+
     @Test func anErrorVouchesForNothing() async throws {
         bench.keyHere()
         bench.answering(try faceIDStatus(key: bench.key))

@@ -145,7 +145,12 @@ final class HostControl {
         reloadWarnings()
     }
 
-    /// The keys here change only with a setup, recovery or forgetting, and each asks for a status after.
+    /// iOS may have stopped giving a key meanwhile, as when Face ID was reset.
+    func returnedToForeground() {
+        readKeys()
+    }
+
+    /// Here the keys change only with a setup, recovery or forgetting, and each asks for a status after.
     private func readKeys() {
         let here = keysHere()
         hasKeysHere = !here.isEmpty

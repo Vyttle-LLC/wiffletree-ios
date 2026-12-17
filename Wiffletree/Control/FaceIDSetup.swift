@@ -12,7 +12,7 @@ final class FaceIDSetupFlow {
         case explainer, scanning
         /// Making the key, trying it with Face ID, and asking the host.
         case working
-        /// The host answered `waiting` or `already_used`: what it has is asked every 2 seconds.
+        /// The host answered `waiting` or `already_used`, or its reply was lost: what it has is asked every 2 seconds.
         case waiting
         /// The host has the new key in force.
         case allowed(required: Bool, key: KeyID)

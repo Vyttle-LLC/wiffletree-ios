@@ -129,7 +129,10 @@ final class AppModel {
     /// dropped the connections: each host tries again now, or checks its connection still works.
     func returnedToForeground() {
         dependencies.drafts?.readAgain()
-        hosts.forEach { $0.connection.reconnectNow() }
+        hosts.forEach { host in
+            host.connection.reconnectNow()
+            host.control?.returnedToForeground()
+        }
     }
 
     /// The iPhone was unlocked: drafts it would not let be read before can be now.

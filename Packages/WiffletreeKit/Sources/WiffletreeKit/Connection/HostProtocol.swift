@@ -52,8 +52,9 @@ struct HelloLine: Encodable {
             protocols: [hostProtocolVersion, hostProtocolVersion],
             appVersion: appVersion,
             client: .init(name: "Wiffletree for iPhone", kind: "iphone"),
-            // Asks for the notes about terminals, which an older client could not read.
-            capabilities: listsControl ? ["terminal", "control-check"] : ["terminal"]
+            // Asks for what an older client could not read: the notes about terminals and Face ID,
+            // and council members, method skills and the Council row.
+            capabilities: listsControl ? ["terminal", "control-check", "councils"] : ["terminal", "councils"]
         )
     }
 }

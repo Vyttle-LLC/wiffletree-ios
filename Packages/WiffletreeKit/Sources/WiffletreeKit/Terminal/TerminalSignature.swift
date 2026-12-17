@@ -16,10 +16,6 @@ enum TerminalSignature {
     /// device's ids as raw bytes and the terminal's id, each behind its length as 4 bytes
     /// big-endian. `terminalID` is empty for `open`.
     static func message(action: Action, nonce: Data, hostID: KeyID, deviceID: KeyID, terminalID: String = "") -> Data {
-        var message = Data("wiffletree-terminal-v1".utf8)
-        for field in [Data(action.rawValue.utf8), nonce, hostID.bytes, deviceID.bytes, Data(terminalID.utf8)] {
-            message.appendWithLength(field)
-        }
-        return message
+        .framed("wiffletree-terminal-v1", [Data(action.rawValue.utf8), nonce, hostID.bytes, deviceID.bytes, Data(terminalID.utf8)])
     }
 }

@@ -12,6 +12,13 @@ struct HostDetailView: View {
 
     var body: some View {
         TidalList {
+            if let control = host.control, !control.warnings.isEmpty {
+                Section {
+                    SwitchWarningsView(control: control)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
+            }
             if host.status.kind == .keyChanged {
                 Section {
                     KeyChangedCard(host: host) { dismiss() }
@@ -51,6 +58,10 @@ struct HostDetailView: View {
                 }
             }
 
+            if let control = host.control, control.isShown(offersCheck: host.offersControlCheck, level: host.level) {
+                FaceIDSection(control: control, terminal: terminals.terminal(of: host).map { $0.status?.enabled == true ? "On" : "Off" })
+            }
+
             if let terminal = terminals.terminal(of: host) {
                 TerminalSection(terminal: terminal, host: host)
             }
@@ -71,6 +82,10 @@ struct HostDetailView: View {
         }
         .navigationTitle(host.name)
         .navigationBarTitleDisplayMode(.inline)
+        // Asked when the host's Settings are opened.
+        .task(id: host.offersControlCheck) {
+            if host.offersControlCheck { await host.control?.refresh() }
+        }
         .confirmingRemoval(of: $removing) { dismiss() }
     }
 

@@ -9,7 +9,7 @@ struct WiffletreeApp: App {
     init() {
         let terminals = Terminals.live()
         self.terminals = terminals
-        _app = State(initialValue: AppModel(.live(terminals: terminals)))
+        _app = State(initialValue: AppModel(.live(terminals: terminals, controls: Controls())))
     }
 
     var body: some Scene {

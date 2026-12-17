@@ -56,6 +56,41 @@ struct FramingTests {
         #expect(snapshot.tickets.first?.ledger.isEmpty == true)
     }
 
+    /// What a host sends a client that lists `councils`: council members, a Council row and the method skills.
+    @Test func aSnapshotWithCouncilsDecodes() throws {
+        var snapshot = FakeHost.snapshot
+        snapshot["sessions"] = [
+            [
+                "id": "c1", "project_id": "p1", "parent_id": NSNull(), "repository_id": NSNull(), "name": "Coordinator",
+                "role": "project_orchestrator", "provider": "claude", "status": "working", "archived": false
+            ],
+            [
+                "id": "m1", "project_id": "p1", "parent_id": "c1", "repository_id": "r1", "name": "Council member",
+                "role": "council_member", "provider": "codex", "status": "working", "archived": false,
+                "focus": "council 1 · member 2"
+            ],
+        ]
+        snapshot["attention"] = [[
+            "id": "a2", "project_id": "p1", "session_id": "m1", "host": "local", "operation_id": "question:2",
+            "prompt": "Which commit?", "options": ["A", "B"], "answer": NSNull()
+        ]]
+        snapshot["jobs"] = [["id": "j1", "kind": "council", "name": "Council", "enabled": true]]
+        snapshot["skills"] = ["standard", "bake-off", "hill-climb"].map { ["name": $0, "kind": "method", "warnings": []] }
+        snapshot["councils"] = [["name": "bake-off", "warnings": []]]
+        let data = try JSONSerialization.data(withJSONObject: ["result": snapshot])
+        let decoded = try #require(try HostJSON.controlDecoder.decode(ResultBox<Snapshot>.self, from: data).result)
+        let roles: [Session.Role] = decoded.sessions.map(\.role)
+        #expect(roles == [.projectOrchestrator, .councilMember])
+        #expect(decoded.attention.first?.sessionID == "m1")
+    }
+
+    @Test func helloListsTerminalsFaceIDAndCouncils() throws {
+        let hello = try json(HelloLine(appVersion: "1", listsControl: true))["hello"] as? [String: Any]
+        #expect(hello?["capabilities"] as? [String] == ["terminal", "control-check", "councils"])
+        let older = try json(HelloLine(appVersion: "1"))["hello"] as? [String: Any]
+        #expect(older?["capabilities"] as? [String] == ["terminal", "councils"])
+    }
+
     @Test func aTicketCarriesItsReviewCyclesAndFindings() throws {
         let text = #"""
         {"id":"t1","coordinator_id":"c1","title":"Alert","brief":"…","worktree":"/w","branch":"b","state":"verifying",

@@ -34,11 +34,7 @@ public enum Pairing {
     /// the device's public key, the device's name (normalised here) and the host's name, each
     /// behind its length as 4 bytes big-endian.
     public static func transcript(hostKey: Data, deviceKey: Data, deviceName: String, hostName: String) -> Data {
-        var transcript = Data("wiffletree-pair-v1".utf8)
-        for field in [hostKey, deviceKey, Data(Self.deviceName(deviceName).utf8), Data(hostName.utf8)] {
-            transcript.appendWithLength(field)
-        }
-        return transcript
+        .framed("wiffletree-pair-v1", [hostKey, deviceKey, Data(Self.deviceName(deviceName).utf8), Data(hostName.utf8)])
     }
 
     /// HMAC-SHA256 under `key` over the side's label and the transcript. The `qr` method keys it
@@ -60,8 +56,16 @@ public enum Pairing {
 }
 
 extension Data {
+    /// The label's bytes, then each field behind its length as 4 bytes big-endian: what each signed
+    /// or proved message is. The label has no length before it, so labels must differ early.
+    static func framed(_ label: String, _ fields: [Data]) -> Data {
+        var message = Data(label.utf8)
+        for field in fields { message.appendWithLength(field) }
+        return message
+    }
+
     /// Appends `field` behind its length as 4 bytes big-endian, as signed messages hold fields.
-    mutating func appendWithLength(_ field: Data) {
+    private mutating func appendWithLength(_ field: Data) {
         Swift.withUnsafeBytes(of: UInt32(field.count).bigEndian) { append(contentsOf: $0) }
         append(field)
     }

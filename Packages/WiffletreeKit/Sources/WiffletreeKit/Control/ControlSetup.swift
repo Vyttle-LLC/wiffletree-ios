@@ -5,6 +5,11 @@ import Foundation
 public struct ControlAnswer: Equatable, Sendable {
     public let status: ControlStatus
     public let askedAt: ContinuousClock.Instant
+
+    public init(status: ControlStatus, askedAt: ContinuousClock.Instant) {
+        self.status = status
+        self.askedAt = askedAt
+    }
 }
 
 /// A request to let this device use Control with a new key, and what the phone may say of it. Ask
@@ -34,9 +39,11 @@ public struct ControlSetup: Equatable, Sendable {
     /// When the latest answer was asked for, or an asking failed.
     private var toldAt: ContinuousClock.Instant?
 
-    init(keyID: KeyID, codeWasUsed: Bool) {
+    /// - Parameter sentAt: When the request was sent: no status asked for before it vouches.
+    public init(keyID: KeyID, codeWasUsed: Bool, sentAt: ContinuousClock.Instant) {
         self.keyID = keyID
         self.codeWasUsed = codeWasUsed
+        toldAt = sentAt
     }
 
     /// The host answered. An answer to an earlier asking never takes a later one's place.

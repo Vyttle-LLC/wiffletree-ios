@@ -133,7 +133,7 @@ extension ConnectionError {
     /// would bring the same.
     public var wasAnswered: Bool {
         switch self {
-        case .commandFailed, .unexpectedMessage: true
+        case .commandFailed, .unexpectedMessage, .refused: true
         default: false
         }
     }

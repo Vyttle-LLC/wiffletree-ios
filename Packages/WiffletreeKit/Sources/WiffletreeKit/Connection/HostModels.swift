@@ -215,6 +215,7 @@ public struct Session: Decodable, Identifiable, Sendable {
         public static let implementer = Self(rawValue: "implementer")
         public static let tester = Self(rawValue: "tester")
         public static let reviewer = Self(rawValue: "reviewer")
+        public static let councilMember = Self(rawValue: "council_member")
     }
 
     public struct Status: OpenValue {

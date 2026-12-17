@@ -6,9 +6,7 @@ enum ControlSignature {
     /// What the Control key signs: a label, then the action, the host's nonce, the host's and the
     /// device's ids as raw bytes and an empty field, each behind its length as 4 bytes big-endian.
     static func message(nonce: Data, hostID: KeyID, deviceID: KeyID) -> Data {
-        var message = Data("wiffletree-control-v1".utf8)
-        for field in [Data("check".utf8), nonce, hostID.bytes, deviceID.bytes, Data()] { message.appendWithLength(field) }
-        return message
+        .framed("wiffletree-control-v1", [Data("check".utf8), nonce, hostID.bytes, deviceID.bytes, Data()])
     }
 }
 
@@ -47,9 +45,7 @@ struct ControlSetupCode {
     /// What the proof covers: a label, then the Control key and the host's and the device's ids as
     /// raw bytes, each behind its length as 4 bytes big-endian.
     static func message(publicKey: Data, hostID: KeyID, deviceID: KeyID) -> Data {
-        var message = Data("wiffletree-control-enroll-v1".utf8)
-        for field in [publicKey, hostID.bytes, deviceID.bytes] { message.appendWithLength(field) }
-        return message
+        .framed("wiffletree-control-enroll-v1", [publicKey, hostID.bytes, deviceID.bytes])
     }
 
     private struct Wire: Decodable {
@@ -75,7 +71,9 @@ struct ControlRecoveryCode {
             guard digits.count < Self.length, let digit = Self.digit(character) else { throw .notARecoveryCode }
             digits.append(digit)
         }
-        guard digits.count == Self.length, digits[Self.length - 1] & 0b11 == 0 else { throw .notARecoveryCode }
+        guard digits.count == Self.length else { throw .notARecoveryCode }
+        // Its form is right, so it is told as a wrong code is.
+        guard digits[Self.length - 1] & 0b11 == 0 else { throw .wrongRecoveryCode }
         var bytes = Data()
         var (bits, count) = (UInt16(0), 0)
         for digit in digits {
@@ -107,6 +105,9 @@ public enum ControlError: Error, Equatable, Sendable {
     case setupCodeForAnotherDevice
     /// What was typed is not a recovery code. Nothing was made or sent.
     case notARecoveryCode
+    /// What was typed has a recovery code's form, and no code has its last two bits. Nothing was
+    /// made or sent.
+    case wrongRecoveryCode
     /// The key the host has for this device is not on it, so Face ID was not asked.
     case keyNotHere
     /// Another setup, recovery or forgetting of this host's key still runs. Nothing was made or sent.
@@ -120,6 +121,7 @@ extension ControlError: LocalizedError {
         case .setupCodeForAnotherHost: "That code is for another Mac."
         case .setupCodeForAnotherDevice: "That code is for another device."
         case .notARecoveryCode: "That isn't a recovery code."
+        case .wrongRecoveryCode: "That recovery code doesn't work"
         case .keyNotHere: "This iPhone doesn't have the key the Mac expects."
         case .keyChangeRunning: "The last change of this iPhone's key is still finishing. Try again in a moment."
         }

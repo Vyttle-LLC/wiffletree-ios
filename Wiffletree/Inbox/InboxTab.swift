@@ -47,7 +47,7 @@ private struct InboxScreen: View {
             }
             Picker("Show", selection: $section) {
                 // Before a first snapshot, nobody knows how many.
-                Text(model.host.snapshot == nil ? "Needs you" : "Needs you · \(model.open.count + model.terminalNotes.count + model.host.ready.count)")
+                Text(model.host.snapshot == nil ? "Needs you" : "Needs you · \(model.open.count + model.terminalNotes.count + model.controlNotes.count + model.host.ready.count)")
                     .tag(Section.needsYou)
                 Text("Answered").tag(Section.answered)
             }
@@ -124,6 +124,9 @@ struct NeedsYouList: View {
                 // Above the pull requests, so that no long list of them hides a red one.
                 if !model.terminalNotes.isEmpty {
                     TerminalNotesSection(notes: model.terminalNotes, hostName: model.host.name, showAccess: showTerminalAccess)
+                }
+                if !model.controlNotes.isEmpty {
+                    ControlNotesSection(notes: model.controlNotes, hostName: model.host.name)
                 }
                 HumanMergeRows(
                     list: merges.list, ask: { if merges.ask(about: $0) { openChat($0.projectID) } },

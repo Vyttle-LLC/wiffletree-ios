@@ -22,6 +22,8 @@ final class AppModel {
         var now: () -> Date = Date.init
         /// Told when a host is forgotten, so nothing else of it is kept.
         var removed: @MainActor (KeyID) -> Void = { _ in }
+        /// Face ID for Control of each paired host; nil where nothing asks for Face ID.
+        var controls: Controls?
     }
 
     /// Why a host was forgotten without being asked, shown once.
@@ -152,6 +154,7 @@ final class AppModel {
             drafts: dependencies.drafts,
             connect: { try connect(host) },
             reload: { try? store.hosts().first { $0.id == id } },
+            control: dependencies.controls?.control(of: host),
             now: dependencies.now,
             onSeen: { preferences.setLastSeen($0, for: id) },
             onStopped: { [weak self] error in self?.stopped(id, name: host.name, error: error) }

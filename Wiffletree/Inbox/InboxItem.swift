@@ -88,7 +88,16 @@ struct InboxItem: Identifiable {
         kind = Self.kind(of: attention, in: snapshot)
         projectName = snapshot.projects.first { $0.id == attention.projectID }?.name ?? "Project"
         let session = snapshot.sessions.first { $0.id == attention.sessionID }
-        asker = session.map { $0.role == .projectOrchestrator ? "Coordinator" : $0.name } ?? "Agent"
+        asker = session.map(Self.asker) ?? "Agent"
+    }
+
+    /// The coordinator by its role, a council member as any agent, and every other by its name.
+    private static func asker(_ session: Session) -> String {
+        switch session.role {
+        case .projectOrchestrator: "Coordinator"
+        case .councilMember: "Agent"
+        default: session.name
+        }
     }
 
     private static func kind(of attention: Attention, in snapshot: Snapshot) -> Kind {

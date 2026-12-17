@@ -308,7 +308,7 @@ struct ControlCheckTests: Sendable {
         defer { connection.close() }
         await #expect(throws: refusedForFaceID) { try await send(connection) }
         #expect(refusedForFaceID.errorDescription == FakeControl.words && !refusedForFaceID.mayHaveArrived)
-        #expect(await bench.host.control.hellos == [["terminal"]])
+        #expect(await bench.host.control.hellos == [["terminal", "councils"]])
         #expect(await !bench.host.commands.contains { $0.hasPrefix("control_") })
     }
 
@@ -316,7 +316,7 @@ struct ControlCheckTests: Sendable {
         let connection = await bench.connect()
         defer { connection.close() }
         try await bench.afterReconnect(connection)
-        #expect(await bench.host.control.hellos == [["terminal", "control-check"]])
+        #expect(await bench.host.control.hellos == [["terminal", "control-check", "councils"]])
     }
 }
 
@@ -676,7 +676,7 @@ struct ControlProofTests: Sendable {
         try await eventually { !bench.access.holdsToken }
     }
 
-    /// By the phone's own clock, as in the app.
+    /// By the phone's own clock, as in the app: held once the check is answered, let go at its deadline.
     @Test func theRealClockTakesItToo() async throws {
         let access = ControlAccess(keyring: bench.keyring, records: bench.records)
         let key = try await bench.keyring.make(for: bench.hostID)
@@ -686,10 +686,24 @@ struct ControlProofTests: Sendable {
         let connection = bench.open(access: access)
         defer { connection.close() }
         let token = Data(count: 32).base64EncodedString()
-        await bench.host.fault("control_check", .answer(#"{"checked": {"resume_token": "\#(token)", "ends_in_ms": 300}}"#))
-        _ = try? await send(connection)
+        let life = Duration.seconds(3)
+        await bench.host.fault("control_check", .answer(#"{"checked": {"resume_token": "\#(token)", "ends_in_ms": 3000}}"#))
+        // The change sent again waits at the host, so the token is looked at as soon as the check is answered.
+        let (gate, open) = AsyncStream<Void>.makeStream()
+        await bench.host.fault("send", .refuse(FakeControl.words, code: faceIDNeeded), .late(gate))
+        let checked = ContinuousClock.now
+        let sending = Task { [connection] in _ = try? await send(connection) }
+        try await eventually { await bench.count("send") == 2 }
         #expect(access.holdsToken)
-        try await eventually { !access.holdsToken }
+        open.finish()
+        await sending.value
+        // Room on a slow machine: 10 seconds past the deadline.
+        while access.holdsToken, ContinuousClock.now - checked < life + .seconds(10) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(!access.holdsToken)
+        // Let go at its deadline, not before: the check was sent after `checked`.
+        #expect(ContinuousClock.now - checked >= life)
     }
 }
 

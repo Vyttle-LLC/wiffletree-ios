@@ -69,6 +69,10 @@ final class InboxModel {
     private(set) var history: [Decided] = []
     /// The host's refusal for each item, such as a stale answer, until it is tried again.
     private(set) var errors: [String: String] = [:]
+    /// The same, when Face ID or the host's check had a part in it, or the answer may have arrived.
+    private(set) var lines: [String: FaceIDLine] = [:]
+    /// Items whose line is for a dismissal, which its button tries again.
+    @ObservationIgnored private var failedDismissals: Set<String> = []
     /// Items whose answer is on its way.
     private(set) var sending: Set<String> = []
     /// What is entered for the open items and not sent, and answers not confirmed.
@@ -112,6 +116,8 @@ final class InboxModel {
 
     var terminalNotes: [TerminalNote] { host.snapshot?.terminalNotes ?? [] }
 
+    var controlNotes: [ControlNote] { host.controlNotes }
+
     /// Whether the host takes answers from this iPhone now. While it is not connected, its last
     /// known items stay, with nothing to approve.
     var canAnswer: Bool { host.level == .control && host.isConnected }
@@ -134,6 +140,15 @@ final class InboxModel {
     /// Why an answer that was not sent before can't be sent now.
     var unsentBlock: String? {
         host.level == .control ? host.connectionNotice?.text : host.level.explanation
+    }
+
+    /// A tap on a Face ID line's button: what failed, the dismissal or the answer, once more.
+    func retry(_ item: InboxItem) async {
+        if failedDismissals.contains(item.id) {
+            await dismiss(item)
+        } else {
+            await sendUnsent(item)
+        }
     }
 
     /// Sends the answer that was not sent before, for a tap on its Send.
@@ -178,39 +193,56 @@ final class InboxModel {
         var answer = answers[item.id] ?? SavedAnswer()
         answer.unsent = text
         keep(answer, for: item.id)
-        await send(item, outcome) { [host] connection in
+        let asked = item.isQuestion ? "answer" : outcome == .denied ? "deny" : "approve"
+        let reason = "Face ID to \(asked) on \(host.name)"
+        await send(item, outcome, tap: ControlTap(reason: reason)) { [host] connection, tap in
             if let paired = host.paired { await host.drafts?.saveAnswer(to: item.id, on: paired.id) }
-            return try await connection.request(ResolveAttentionCommand(id: item.id, answer: text))
+            return try await connection.request(ResolveAttentionCommand(id: item.id, answer: text), from: tap)
         }
     }
 
     /// Clears a question without answering it or waking its asker. The host refuses it for an
     /// approval, and the refusal shows on the card.
     func dismiss(_ item: InboxItem) async {
-        await send(item, .dismissed) { try await $0.request(DismissAttentionCommand(id: item.id)) }
+        await send(item, .dismissed, tap: ControlTap(reason: "Face ID to dismiss on \(host.name)")) {
+            try await $0.request(DismissAttentionCommand(id: item.id), from: $1)
+        }
     }
 
     private func send(
-        _ item: InboxItem, _ outcome: Decided.Outcome,
-        _ request: (any HostConnection) async throws -> Attention
+        _ item: InboxItem, _ outcome: Decided.Outcome, tap: ControlTap,
+        _ request: (any HostConnection, ControlTap) async throws -> Attention
     ) async {
         guard !sending.contains(item.id) else { return }
         sending.insert(item.id)
         errors[item.id] = nil
+        lines[item.id] = nil
+        failedDismissals.remove(item.id)
         let wasAttempted = attempted.contains(item.id)
         do {
-            _ = try await request(host.connection)
+            _ = try await request(host.connection, tap)
             sending.remove(item.id)
             decide(item, outcome, at: now())
         } catch {
             sending.remove(item.id)
-            let error = error as? ConnectionError ?? .unexpectedMessage(error.localizedDescription)
-            if wasAttempted && error.isAlreadyResolved {
+            if wasAttempted && (error as? ConnectionError)?.isAlreadyResolved == true {
                 decide(item, .alreadyAnswered, at: now())
                 return
             }
-            errors[item.id] = host.failureText(error)
-            if error.mayHaveArrived { attempted.insert(item.id) }
+            let arrived = mayHaveArrived(error)
+            let ask: FaceIDAsk = outcome == .dismissed ? .dismissal : .answer(hasWords: !ownWords(for: item).isEmpty)
+            if let line = FaceIDLine(failure: error, ask: ask, host: host.name) {
+                lines[item.id] = line
+                if ask == .dismissal { failedDismissals.insert(item.id) }
+            } else if arrived && !item.isQuestion {
+                lines[item.id] = FaceIDLine(
+                    title: "\(host.name)'s answer didn't come",
+                    text: "It may have been \(outcome == .denied ? "denied" : "approved"). Reading the item again before you decide.",
+                    icon: .offline)
+                host.refresh()
+            }
+            errors[item.id] = lines[item.id]?.title ?? host.failureText(error)
+            if arrived { attempted.insert(item.id) }
             // The item may have left the Inbox while its answer was on its way.
             if host.snapshot != nil { Task { noteSnapshot() } }
         }
@@ -237,6 +269,7 @@ final class InboxModel {
         guard let snapshot = host.snapshot else {
             history = []
             errors = [:]
+            lines = [:]
             seenOpen = [:]
             decidedIDs = []
             if host.isDemo {
@@ -267,6 +300,7 @@ final class InboxModel {
         attempted.remove(item.id)
         if answers[item.id] != nil { keep(SavedAnswer(), for: item.id) }
         errors[item.id] = nil
+        lines[item.id] = nil
         let decided = Decided(item: item, outcome: outcome, at: date)
         // Newest first; those decided before this iPhone saw them go last.
         if date == nil { history.append(decided) } else { history.insert(decided, at: 0) }

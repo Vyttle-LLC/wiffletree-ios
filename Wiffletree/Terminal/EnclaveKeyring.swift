@@ -123,7 +123,7 @@ extension EnclaveKey: CustomStringConvertible, CustomReflectable {
 }
 
 /// One Face ID prompt, and the one signature it allows.
-private struct FaceIDPrompt: @unchecked Sendable {
+struct FaceIDPrompt: @unchecked Sendable {
     // Invalidated from whichever thread cancels, which LAContext allows.
     let context = LAContext()
 

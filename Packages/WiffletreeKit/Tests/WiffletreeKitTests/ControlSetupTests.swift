@@ -20,7 +20,7 @@ struct ControlVouchTests {
     private let key = DeviceKey().id
     private let other = DeviceKey().id
 
-    private func setup(codeWasUsed: Bool = false) -> ControlSetup { ControlSetup(keyID: key, codeWasUsed: codeWasUsed) }
+    private func setup(codeWasUsed: Bool = false) -> ControlSetup { ControlSetup(keyID: key, codeWasUsed: codeWasUsed, sentAt: start) }
 
     private func answer(_ pending: KeyID?, inForce: KeyID? = nil, after: Duration = .zero) throws -> ControlAnswer {
         ControlAnswer(status: try controlStatus(keyID: inForce, pending: pending), askedAt: start + after)
@@ -388,7 +388,8 @@ struct ControlRecoveryTests: Sendable {
     func whatIsNotACodeMakesAndSendsNothing(_ text: String) async throws {
         let connection = try await connect()
         defer { connection.close() }
-        await #expect(throws: ControlError.notARecoveryCode) { _ = try await bench.access.recover(typed: text) }
+        let error = await #expect(throws: ControlError.self) { _ = try await bench.access.recover(typed: text) }
+        #expect(error == (text.hasSuffix("YS") ? .wrongRecoveryCode : .notARecoveryCode))
         #expect(await bench.count("control_recover") == 0)
         #expect(bench.keyring.made.count == 1)
     }

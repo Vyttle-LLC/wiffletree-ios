@@ -14,9 +14,9 @@ public protocol ControlKeyring: Sendable {
     /// Makes a new key, tries it, and keeps it beside those before: its public key, SEC1
     /// uncompressed, 65 bytes. Never one made before.
     func make(for host: KeyID) async throws -> Data
-    /// Prompts, and signs with ECDSA P-256 and SHA-256: raw `r ‖ s`, 64 bytes. Throws when the
-    /// person cancels.
-    func sign(_ message: Data, with key: KeyID, for host: KeyID) async throws -> Data
+    /// Prompts with `reason`, and signs with ECDSA P-256 and SHA-256: raw `r ‖ s`, 64 bytes.
+    /// Throws when the person cancels.
+    func sign(_ message: Data, with key: KeyID, for host: KeyID, reason: String) async throws -> Data
     func delete(_ key: KeyID, for host: KeyID)
 }
 
@@ -24,8 +24,26 @@ public protocol ControlKeyring: Sendable {
 /// that tap leads to.
 public final class ControlTap: Sendable {
     private let prompted = Latch()
+    /// What Face ID's prompt says it is for, such as "Face ID to send to Tide alerts".
+    public let reason: String
 
-    public init() {}
+    public init(reason: String = "Face ID for Control") {
+        self.reason = reason
+        isWithoutPrompt = false
+    }
+
+    private init(withoutPrompt: Void) {
+        reason = ""
+        isWithoutPrompt = true
+        prompted.set()
+    }
+
+    /// For what the app sends again by itself, with no one tapping: it never prompts, so a change
+    /// that needs a check stays refused.
+    public static func withoutPrompt() -> ControlTap { ControlTap(withoutPrompt: ()) }
+
+    /// Whether it was made never to prompt.
+    public let isWithoutPrompt: Bool
 
     /// True only the first time.
     func prompts() -> Bool { prompted.set() }
@@ -225,7 +243,8 @@ public final class ControlAccess: Sendable {
         } catch {
             guard case .refused(_, .faceIDNeeded) = error else { throw error }
             try await prove(on: session, for: tap, refused: error, unlessCheckedSince: token)
-            // Whoever asked for it may have gone while the face was asked.
+            // Whoever asked for it may have gone while the face was asked. A `CancellationError`
+            // from here is a refusal too: nothing was sent again.
             try Task.checkCancellation()
             return try await send()
         }
@@ -302,37 +321,63 @@ public final class ControlAccess: Sendable {
         abandoned?.cancel()
     }
 
-    /// Prompts in the phone's turn, taken before the nonce is asked for, which lives only a minute.
-    private func prompt(on session: HostSession, for tap: ControlTap, refused: ConnectionError) async throws -> Proof.Outcome {
-        try await prompts.hold { try await self.promptInTurn(on: session, for: tap, refused: refused) }
+    private enum PromptTurnOutcome: Sendable {
+        case signed(Data)
+        case tapSpent
+        /// The turn came too late for the nonce.
+        case staleNonce
     }
 
-    private func promptInTurn(on session: HostSession, for tap: ControlTap, refused: ConnectionError) async throws -> Proof.Outcome {
+    /// How old a nonce may be when its prompt's turn comes: it lives a minute at the host, and the
+    /// face and the check take some of that.
+    static let freshNonce = Duration.seconds(30)
+
+    /// Asks the host which key it has and for a nonce, then prompts in the phone's turn, which only
+    /// the face holds. A nonce that grew old while the turn was waited for is asked for again.
+    private func prompt(on session: HostSession, for tap: ControlTap, refused: ConnectionError) async throws -> Proof.Outcome {
         do {
             // Two keys are kept during a replacement, and only one is in force.
             guard let key = try await status(on: session).status.keyID, try keyring.keys(for: session.hostID).contains(key) else {
                 throw ControlError.keyNotHere
             }
-            let nonce = try await session.controlRequest(ControlNonceCommand(), within: limit).nonce
-            guard await keyring.isAppActive else { throw refused }
-            try Task.checkCancellation()
-            guard tap.prompts() else { return .tapSpent }
-            let message = ControlSignature.message(nonce: nonce.data, hostID: session.hostID, deviceID: session.deviceID)
-            let signature = try await keyring.sign(message, with: key, for: session.hostID)
-            try Task.checkCancellation()
-            let asked = elapsed()
-            let check = ControlCheckCommand(nonce: nonce, signature: TerminalBytes(signature))
-            guard case .checked(let bytes, let endsIn) = try await session.controlRequest(check, within: limit) else { throw refused }
-            let token = Token(
-                bytes: bytes, hostID: session.hostID, deviceID: session.deviceID, checked: ObjectIdentifier(session),
-                until: asked + endsIn)
-            shared.withLock { $0.token = token }
-            expire(token.id, at: token.until)
-            return .checked
+            while true {
+                let nonceAsked = elapsed()
+                let nonce = try await session.controlRequest(ControlNonceCommand(), within: limit).nonce
+                let turn = try await prompts.hold { () async throws -> PromptTurnOutcome in
+                    guard elapsed() - nonceAsked < Self.freshNonce else { return .staleNonce }
+                    guard await keyring.isAppActive else { throw refused }
+                    try Task.checkCancellation()
+                    guard tap.prompts() else { return .tapSpent }
+                    let message = ControlSignature.message(nonce: nonce.data, hostID: session.hostID, deviceID: session.deviceID)
+                    return .signed(try await keyring.sign(message, with: key, for: session.hostID, reason: tap.reason))
+                }
+                switch turn {
+                case .staleNonce: continue
+                case .tapSpent: return .tapSpent
+                case .signed(let signature):
+                    try Task.checkCancellation()
+                    try await check(nonce: nonce, signature: signature, with: key, on: session, refused: refused)
+                    return .checked
+                }
+            }
         } catch let error as ConnectionError where error.mayHaveArrived {
             // Of these only the check may have arrived. The change was refused, and did nothing.
             throw error.isLost && error != .timedOut ? ConnectionError.notConnected : refused
         }
+    }
+
+    private func check(
+        nonce: TerminalBytes, signature: Data, with key: KeyID, on session: HostSession, refused: ConnectionError
+    ) async throws(ConnectionError) {
+        let asked = elapsed()
+        let check = ControlCheckCommand(nonce: nonce, signature: TerminalBytes(signature))
+        guard case .checked(let bytes, let endsIn) = try await session.controlRequest(check, within: limit) else { throw refused }
+        changes.checked(with: key, of: session.hostID)
+        let token = Token(
+            bytes: bytes, hostID: session.hostID, deviceID: session.deviceID, checked: ObjectIdentifier(session),
+            until: asked + endsIn)
+        shared.withLock { $0.token = token }
+        expire(token.id, at: token.until)
     }
 
     // MARK: - Setting up and recovery
@@ -351,20 +396,28 @@ public final class ControlAccess: Sendable {
         defer { changes.end(for: host) }
         let (publicKey, key) = try await makeKey(for: host)
         let command = ControlEnrollCommand(publicKey: TerminalBytes(publicKey), proof: TerminalBytes(code.proof(publicKey: publicKey)))
+        let sent = elapsed()
         do throws(ConnectionError) {
             switch try await session.controlRequest(command, within: limit) {
             case .waiting:
                 changes.settled(key, for: host)
-                return ControlSetup(keyID: key, codeWasUsed: false)
+                return ControlSetup(keyID: key, codeWasUsed: false, sentAt: sent)
             case .alreadyUsed:
                 letGo(key, of: host, saying: try? await status().status)
-                return ControlSetup(keyID: key, codeWasUsed: true)
+                return ControlSetup(keyID: key, codeWasUsed: true, sentAt: sent)
             }
         } catch {
             // After a lost reply the human may allow it yet.
             if error.refusal != nil { letGo(key, of: host, saying: try? await status().status) }
+            if !error.mayHaveArrived && error.refusal == nil { unsent(key, of: host) }
             throw error
         }
+    }
+
+    /// Deletes a key that never left this device, as when its connection ended before the request.
+    private func unsent(_ key: KeyID, of host: KeyID) {
+        keyring.delete(key, for: host)
+        changes.settled(key, for: host)
     }
 
     /// A new key, about to be sent. No face is tried for an asker who has gone, and a key made
@@ -406,6 +459,11 @@ public final class ControlAccess: Sendable {
             let command = ControlRecoverCommand(code: code.bytes, publicKey: TerminalBytes(publicKey))
             _ = try await session.controlRequest(command, within: limit)
         } catch {
+            if !error.mayHaveArrived && error.refusal == nil {
+                unsent(key, of: host)
+                changes.recoveryIsOver(with: key, of: host)
+                throw error
+            }
             refusal = error.refusal
         }
         // Whatever it answered, only what it then has says whether the code is spent.
@@ -481,7 +539,7 @@ public final class ControlAccess: Sendable {
 
 extension ConnectionError {
     /// The host's words when it refused a command, which then did nothing.
-    var refusal: String? {
+    public var refusal: String? {
         switch self {
         case .commandFailed(let words), .refused(let words, _): words
         default: nil

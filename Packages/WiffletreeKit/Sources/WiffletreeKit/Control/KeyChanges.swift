@@ -56,6 +56,13 @@ final class KeyChanges: Sendable {
         hosts.withLock { $0[host, default: Host()].forgetting.formUnion(keys) }
     }
 
+    /// A check with the key passed, so a forgetting of it that was not confirmed was not done. A
+    /// later status without it, such as after a Forget at the host that was not saved, must not
+    /// delete it: the host would count it again once it restarts.
+    func checked(with key: KeyID, of host: KeyID) {
+        hosts.withLock { _ = $0[host]?.forgetting.remove(key) }
+    }
+
     /// Those of `keys` that a forgetting left to delete, once a status says that the host has none.
     func takeForgetting(_ keys: Set<KeyID>, of host: KeyID) -> Set<KeyID> {
         hosts.withLock { hosts in

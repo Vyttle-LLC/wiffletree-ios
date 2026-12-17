@@ -1,0 +1,72 @@
+/* Page 14: notifications through iCloud. Additions to styles.css, face-id.css and pull-requests.css. */
+
+/* The lock screen's notifications sit under the clock, newest first, as on iOS 26. */
+.nt-lock .notif-stack { position: static; margin: 26px 8px 130px; }
+.notif .body .say { display: block; }
+.notif .body .meta { margin-left: 8px; white-space: nowrap; }
+.nc-head { display: flex; justify-content: space-between; align-items: baseline; padding: 0 12px; color: var(--paper); font-size: 20px; font-weight: 700; }
+.nc-head span { font-size: 15px; font-weight: 500; }
+
+/* A banner over the home screen. */
+.banner-over { position: absolute; z-index: 25; top: 54px; left: 8px; right: 8px; }
+.banner-over .notif { background: var(--surface); box-shadow: 0 8px 28px color-mix(in srgb, var(--deep-teal) 30%, transparent); }
+
+/* The card a notification opened, outlined for a moment. */
+.ask.opened, .pr-item.opened { box-shadow: 0 0 0 2px var(--focus); }
+.host-line { padding: 0 16px 8px; margin-top: -4px; font-size: 15px; color: var(--subtle); }
+.since-line { margin: 0 16px 12px; padding: 10px 12px; border-radius: 12px; background: var(--overlay); font-size: 14px; line-height: 1.35; display: flex; gap: 8px; }
+.since-line .i { margin-top: 1px; color: var(--green); }
+
+/* Settings: a Mac's state under its section, and a notice at the top. */
+.section-foot .state-line { display: flex; gap: 6px; color: var(--text); }
+.section-foot .state-line .i { margin-top: 2px; }
+.section-foot .state-line.ok .i { color: var(--green); }
+.section-foot .state-line.warn .i { color: var(--yellow); }
+.row.off .main, .row.off .value { color: var(--subtle); }
+.top-notice { margin: 8px 16px 0; padding: 12px 14px; border-radius: 14px; background: var(--tint-yellow); font-size: 15px; line-height: 1.35; }
+.top-notice b { display: block; }
+.top-notice .btn { margin-top: 10px; }
+
+/* The Mac's Notifications page. */
+.nttbl { grid-template-columns: 1fr 120px 70px 110px 100px 92px; }
+.nttbl .on-off { color: var(--subtle); }
+.mok { display: flex; gap: 8px; line-height: 1.45; }
+.mok > .i { flex: none; margin-top: 2px; font-size: 16px; color: var(--green); }
+
+/* iOS's largest text (AX5), with face-id.css's rules for the lists: notifications grow too. */
+.ax5 .notif { padding: 16px 14px; }
+.ax5 .notif .app-icon { width: 52px; height: 52px; }
+.ax5 .notif .body { font-size: 44px; line-height: 1.16; overflow-wrap: anywhere; }
+.ax5 .notif .body b { display: block; font-size: 46px; }
+.ax5 .notif .body .meta { display: block; margin: 4px 0 6px; font-size: 40px; }
+.ax5 .nt-lock .clock .time { font-size: 92px; }
+.ax5 .nc-head { font-size: 46px; display: block; }
+.ax5 .nc-head span { display: block; font-size: 40px; }
+.ax5 .banner-over { position: relative; top: 0; left: 0; right: 0; margin: 0 8px; }
+.ax5 .fid-phone .springboard { display: none; }
+.ax5 .host-line { font-size: 44px; line-height: 1.16; }
+.ax5 .fid-phone .ask { margin: 0 8px 14px; padding: 16px 14px; }
+.ax5 .fid-phone .ask .from { font-size: 44px; flex-wrap: wrap; }
+.ax5 .fid-phone .ask .q { font-size: 51px; line-height: 1.16; }
+.ax5 .fid-phone .ask .opt { font-size: 49px; line-height: 1.16; overflow-wrap: normal; }
+/* Whole words: iOS shrinks a large title to fit rather than breaking it. */
+.ax5 .fid-phone .large-title { font-size: 46px; overflow-wrap: normal; }
+.ax5 .fid-phone .ask .opt small { font-size: 44px; }
+.ax5 .fid-phone .ask .answer-own { font-size: 49px; }
+.ax5 .fid-phone .ask .btn-row { flex-direction: column; }
+.ax5 .fid-phone .pr-item { margin: 0 8px 14px; padding: 16px 14px; }
+.ax5 .fid-phone .pr-item .title { font-size: 51px; line-height: 1.16; }
+.ax5 .fid-phone .pr-item .where, .ax5 .fid-phone .pr-item .facts { font-size: 46px; line-height: 1.16; }
+.ax5 .fid-phone .pr-item .facts .i { font-size: 40px; }
+.ax5 .fid-phone .since-line { margin: 0 8px 14px; font-size: 46px; line-height: 1.16; }
+.ax5 .fid-phone .since-line .i { font-size: 40px; }
+.ax5 .fid-phone .top-notice { margin: 8px 8px 0; font-size: 49px; line-height: 1.16; }
+.ax5 .fid-phone .section-foot .state-line { display: block; }
+
+/* ?only=<id>: one screen alone, for pictures. */
+.only .page-header { display: none; }
+.only .gallery { padding: 16px; }
+.ax5 .fid-phone .ask .meta { font-size: 40px; }
+.ax5 .fid-phone .group-head { font-size: 51px; padding: 14px 14px 10px; }
+.ax5 .fid-phone .group-head .n { font-size: 46px; }
+.row.off .switch { opacity: 0.5; }

@@ -224,6 +224,8 @@ struct ControlKeyTests: Sendable {
         defer { connection.close() }
         await bench.host.fault("control_forget", .dropBefore)
         #expect(try await bench.access.forget(from: ControlTap()) == .unconfirmed)
+        // The check has ended, so no resume vouches for the key and the forgetting stays armed.
+        await bench.host.setControl { $0.now += FakeControl.life }
         try await bench.afterReconnect(connection)
         for _ in 0..<3 { _ = try await bench.access.status() }
         #expect(keys.count == 1)

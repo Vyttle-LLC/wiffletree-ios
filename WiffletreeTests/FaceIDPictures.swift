@@ -251,7 +251,11 @@ private final class PictureBench {
             ("Another change of this key still runs (new)", ControlError.keyChangeRunning, "{}"),
             ("Face ID is off for Wiffletree (new)", ControlKeyError.faceIDUnavailable, "{}"),
         ]
-        return cases.map { ($0.0, FaceIDSetupFlow.failure($0.1, scanned: $0.2, host: host)) }
+        let lost = [
+            ("The reply was lost: until the Mac answers again", FaceIDSetupFlow.lostLine(.unknown)!),
+            ("The same, once it answers", FaceIDSetupFlow.lostLine(.ended)!),
+        ]
+        return cases.map { ($0.0, FaceIDSetupFlow.failure($0.1, scanned: $0.2, host: host)) } + lost
     }
 
     func forgetLines() -> [(String, FaceIDLine)] {
@@ -274,6 +278,7 @@ private final class PictureBench {
             ("Refused by the Mac", RecoveryFlow.refusal("That recovery code doesn't work")),
             ("26 characters whose last two bits no code has. Nothing is sent", RecoveryFlow.failure(ControlError.wrongRecoveryCode)),
             ("The face not recognised", RecoveryFlow.failure(ControlKeyError.notMatched)),
+            ("Face ID is off for Wiffletree", RecoveryFlow.failure(ControlKeyError.faceIDUnavailable)),
             ("The Mac could not save it", RecoveryFlow.refusal("The store could not be written")),
             ("The Mac refused the new key", RecoveryFlow.refusal("Use a new key for Face ID for Control")),
         ]

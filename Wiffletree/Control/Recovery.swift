@@ -122,6 +122,8 @@ final class RecoveryFlow {
             refusal("That recovery code doesn't work")
         case ControlError.notARecoveryCode:
             FaceIDLine(title: "Check the code", text: "A recovery code has 26 letters and numbers, and none is a U.", icon: .warning)
+        case ControlKeyError.faceIDUnavailable:
+            FaceIDLine(title: "Not sent", text: "Wiffletree may not use Face ID. Turn it on in iOS Settings.", action: .settings)
         case is ControlKeyError:
             FaceIDLine(title: "Not sent", text: "Your face wasn't recognised. The code was not sent.", action: .tryFaceID)
         default:
@@ -189,7 +191,11 @@ struct RecoveryContent: View {
                         .disabled(flow.step == .working)
                     if let line = flow.line {
                         FaceIDLineView(line: line) { action in
-                            if action == .scan { scan() } else { flow.continue(with: code) }
+                            switch action {
+                            case .scan: scan()
+                            case .settings: if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                            default: flow.continue(with: code)
+                            }
                         }
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
